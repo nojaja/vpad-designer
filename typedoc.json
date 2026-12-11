@@ -1,0 +1,10 @@
+{
+  "entryPointStrategy": "resolve",
+  "entryPoints": ["src/schema/types.ts", "src/schema/validator.ts", "src/schema/presets.ts", "src/runtime/ExpressionEval.ts", "src/runtime/VPadRuntime.ts", "src/runtime/InputRouter.ts", "src/runtime/WireframeRenderer.ts"],
+  "out": "docs/typedoc-md",
+  "plugin": ["typedoc-plugin-markdown"],
+  "readme": "none",
+  "excludePrivate": true,
+  "excludeInternal": true,
+  "exclude": []
+}

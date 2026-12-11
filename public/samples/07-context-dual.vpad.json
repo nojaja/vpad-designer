@@ -1,0 +1,76 @@
+{
+  "schemaVersion": "1.0.0",
+  "meta": {
+    "id": "context-dual",
+    "name": "07. オート照準＋コンテキスト兼用型",
+    "description": "大型攻撃ボタンが宝箱接近時に自動で [調べる / OPEN CHEST] へ色・ラベル・動作ごと変容するコンテキスト兼用設計。",
+    "tags": ["landscape", "context-morph", "auto-aim"]
+  },
+  "canvas": {
+    "orientation": "landscape",
+    "width": 760,
+    "height": 440,
+    "safeArea": { "top": 10, "right": 14, "bottom": 10, "left": 14 },
+    "hudClearanceZones": [{ "x": 0, "y": 0, "w": 760, "h": 52 }]
+  },
+  "initialState": { "leftHanded": false },
+  "actors": [
+    { "id": "player_1", "type": "actor_player", "name": "プレイヤー", "x": 280, "y": 220, "props": { "speed": 185, "maxHp": 100, "maxAmmo": 30, "weapons": ["Staff", "Sword"] } },
+    { "id": "enemy_1", "type": "actor_enemy", "name": "敵A", "x": 510, "y": 170, "props": { "maxHp": 60, "patrolSpeed": 45, "respawn": true } },
+    { "id": "chest_1", "type": "actor_chest", "name": "宝箱", "x": 360, "y": 210, "props": {} }
+  ],
+  "controls": [
+    {
+      "id": "cx_move",
+      "type": "ui_move_stick",
+      "name": "左移動スティック",
+      "transform": { "x": 112, "y": 336, "r": 56, "knobR": 23, "mirrorOnLeftHanded": true },
+      "appearance": { "shape": "circle", "label": "MOVE", "color": "#2563eb" },
+      "behavior": { "floating": true, "touchArea": { "x": 0, "y": 56, "w": 350, "h": 384 } },
+      "actions": { "onMove": { "type": "move" } }
+    },
+    {
+      "id": "cx_main",
+      "type": "ui_button",
+      "name": "攻撃/調べる兼用ボタン",
+      "transform": { "x": 666, "y": 346, "r": 44, "mirrorOnLeftHanded": true },
+      "appearance": { "shape": "circle", "label": "攻撃", "subLabel": "AUTO-AIM", "primary": true, "annotation": "ATTACK / INTERACT DUAL" },
+      "actions": { "onPress": { "type": "interact_or_attack" } },
+      "stateOverrides": [
+        {
+          "when": "near('chest', 76)",
+          "patch": {
+            "appearance.label": "調べる",
+            "appearance.subLabel": "OPEN CHEST",
+            "appearance.contextMode": true,
+            "appearance.annotation": "CONTEXT MORPHED!"
+          }
+        }
+      ]
+    },
+    {
+      "id": "cx_skill",
+      "type": "ui_button",
+      "name": "スキル",
+      "transform": { "x": 574, "y": 368, "r": 28, "mirrorOnLeftHanded": true },
+      "appearance": { "shape": "circle", "label": "スキル", "subLabel": "SKILL" },
+      "actions": { "onPress": { "type": "fire_spread", "params": { "count": 3 } } }
+    },
+    {
+      "id": "cx_sp",
+      "type": "ui_button",
+      "name": "特殊",
+      "transform": { "x": 594, "y": 292, "r": 25, "mirrorOnLeftHanded": true },
+      "appearance": { "shape": "circle", "label": "特殊", "subLabel": "SP" },
+      "actions": { "onPress": { "type": "dash_roll" } }
+    },
+    {
+      "id": "cx_wep",
+      "type": "ui_button",
+      "name": "武器替",
+      "transform": { "x": 682, "y": 256, "r": 26, "mirrorOnLeftHanded": true },
+      "appearance": { "shape": "circle", "label": "武器替", "subLabel": "W{weaponNum}" },
+      "actions": { "onPress": { "type": "cycle_weapon" } }
+    }
+  ]
+}

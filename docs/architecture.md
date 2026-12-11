@@ -120,3 +120,8 @@ vpad-designer/
 1. **停止時の完全復元:** 実行中にプレイヤーを移動させたり敵を倒したり宝箱を開けても、「■ 停止」を押すと `draftDocument` の初期配置へ完全に復帰する。
 2. **スマホ側の安定性:** PC側で「■ 停止」して編集作業をしていても、スマホ実機側は `lastRunSnapshot` の状態を維持し続ける。PC側で再び「▶ 実行」を押した瞬間にのみ、スマホ側へ新しい `lastRunSnapshot` が配信されて画面が更新される。
 3. **描画コードの100%共有:** PCの編集プレビュー、PCの実行モード、スマホ実機クライアントの3箇所すべてで同一の `WireframeRenderer` を使用し、見た目・座標・ヒット判定の乖離を防ぐ。
+
+## 5. 開発プロセスと品質ゲート（TDD）
+
+* **TDD（Red → Green → Refactor）:** `src/schema/`・`src/runtime/`・`src/sync/`・`src/io/` 等のロジック実装は、先に `tests/` 配下へ単体テストを作成してから実装を行う。
+* **一括品質ゲート（`npm run qa`）:** 型チェック・Biome・ESLint・dependency-cruiser・jscpd・vitest-dedup・Vitestカバレッジ（50%以上）・`npm audit`・ビルド・TypeDoc生成をすべて通過させることを完了条件とする。

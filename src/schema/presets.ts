@@ -1,0 +1,209 @@
+import type { ActorNode, ActorType, ControlNode, ControlType, VPadProject } from './types.ts';
+
+/**
+ * 1. 処理名: 端末サイズプリセット型
+ * 2. 処理概要: キャンバス設定パネルで選択可能な端末解像度と向きのプリセットを定義する
+ * 3. 実装理由: 縦持ち/横持ちやタブレット比率のワンクリック切替を共通データで管理するため
+ */
+export interface DevicePreset {
+  id: string;
+  label: string;
+  orientation: 'portrait' | 'landscape';
+  width: number;
+  height: number;
+}
+
+/**
+ * 1. 処理名: 端末サイズプリセット一覧
+ * 2. 処理概要: 代表的なスマホ縦・横およびタブレット横の論理解像度プリセットを提供する
+ * 3. 実装理由: 図鑑12種（390x680, 760x440）を含む標準レイアウト基準を統一するため
+ */
+export const DEVICE_PRESETS: readonly DevicePreset[] = [
+  { id: 'portrait-standard', label: 'スマホ縦 (390×680)', orientation: 'portrait', width: 390, height: 680 },
+  { id: 'landscape-standard', label: 'スマホ横 (760×440)', orientation: 'landscape', width: 760, height: 440 },
+  { id: 'landscape-wide', label: 'スマホワイド横 (844×390)', orientation: 'landscape', width: 844, height: 390 },
+  { id: 'tablet-landscape', label: 'タブレット横 (960×720)', orientation: 'landscape', width: 960, height: 720 },
+];
+
+/**
+ * 1. 処理名: デフォルトアクター生成関数
+ * 2. 処理概要: 指定されたアクター種別と座標から標準初期プロパティを持つ ActorNode を生成する
+ * 3. 実装理由: レイヤーパネルからのD&D追加時に即座に検証可能な初期値を付与するため
+ *
+ * @param type アクター種別
+ * @param x 初期X座標
+ * @param y 初期Y座標
+ * @param id 一意ID
+ * @returns 生成された ActorNode
+ */
+export function createDefaultActor(type: ActorType, x: number, y: number, id: string): ActorNode {
+  const presets: Record<ActorType, Omit<ActorNode, 'id' | 'x' | 'y'>> = {
+    actor_player: {
+      type: 'actor_player',
+      name: 'プレイヤー',
+      angle: 0,
+      props: {
+        speed: 185,
+        maxHp: 100,
+        maxAmmo: 12,
+        initialUlt: 40,
+        autoAttackMode: 'none',
+        autoAttackRange: 260,
+        autoAttackCooldown: 0.45,
+      },
+    },
+    actor_enemy: {
+      type: 'actor_enemy',
+      name: '敵Mob',
+      props: { maxHp: 60, patrolSpeed: 48, respawn: true },
+    },
+    actor_chest: {
+      type: 'actor_chest',
+      name: '宝箱',
+      props: {},
+    },
+    actor_resource: {
+      type: 'actor_resource',
+      name: '採取資源',
+      props: { resourceKind: 'tree', maxHp: 50, respawn: true },
+    },
+    actor_vehicle: {
+      type: 'actor_vehicle',
+      name: '駐車車両',
+      angle: 0,
+      props: { maxSpeed: 310, steerRate: 2.8 },
+    },
+    actor_building: {
+      type: 'actor_building',
+      name: '建築物',
+      props: { buildingKind: 'wall', maxHp: 120 },
+    },
+  };
+
+  return {
+    id,
+    x,
+    y,
+    ...presets[type],
+  };
+}
+
+/**
+ * 1. 処理名: デフォルトコントローラ部品生成関数
+ * 2. 処理概要: 指定された部品種別と座標から標準プロパティを持つ ControlNode を生成する
+ * 3. 実装理由: D&Dパレットから配置した直後から入力反応する部品テンプレートを提供するため
+ *
+ * @param type 部品種別
+ * @param x 初期X座標
+ * @param y 初期Y座標
+ * @param id 一意ID
+ * @returns 生成された ControlNode
+ */
+export function createDefaultControl(type: ControlType, x: number, y: number, id: string): ControlNode {
+  const presets: Record<ControlType, Omit<ControlNode, 'id'>> = {
+    ui_move_stick: {
+      type: 'ui_move_stick',
+      name: '移動スティック',
+      transform: { x, y, r: 56, knobR: 23, mirrorOnLeftHanded: true },
+      appearance: { shape: 'circle', label: 'MOVE', color: '#2563eb' },
+      behavior: { floating: true, deadzone: 0.14 },
+      actions: { onMove: { type: 'move' } },
+    },
+    ui_aim_stick: {
+      type: 'ui_aim_stick',
+      name: 'エイムスティック',
+      transform: { x, y, r: 44, knobR: 18, mirrorOnLeftHanded: true },
+      appearance: { shape: 'circle', label: 'AIM', color: '#dc2626' },
+      behavior: { tapAutoAim: true, releaseFire: true, cancelMode: 'center', deadzone: 0.16 },
+      actions: { onTap: { type: 'fire_auto' }, onAimRelease: { type: 'fire_manual' } },
+    },
+    ui_button: {
+      type: 'ui_button',
+      name: 'アクションボタン',
+      transform: { x, y, r: 36, mirrorOnLeftHanded: true },
+      appearance: { shape: 'circle', label: '攻撃', subLabel: 'ACT', primary: true },
+      behavior: { holdable: false },
+      actions: { onPress: { type: 'fire_auto' } },
+    },
+    ui_slider: {
+      type: 'ui_slider',
+      name: 'アナログスライダー',
+      transform: { x, y, w: 186, h: 34, mirrorOnLeftHanded: true },
+      appearance: { shape: 'pill', label: 'GAS SLIDER' },
+      behavior: { axis: 'x', fullRatio: 0.75, showPedalGlyph: true },
+      actions: { onValueChange: { type: 'analog_throttle' } },
+    },
+    ui_gesture_zone: {
+      type: 'ui_gesture_zone',
+      name: '全面ジェスチャー',
+      transform: { x, y, w: 390, h: 520 },
+      appearance: { shape: 'rect', label: 'GESTURE PAD' },
+      behavior: { tapMaxMs: 260, flickMinDist: 34, flickMaxMs: 230, holdChargeMs: 380 },
+      actions: {
+        onMove: { type: 'move' },
+        onTap: { type: 'melee_combo' },
+        onFlick: { type: 'dash_roll' },
+        onLongHoldRelease: { type: 'charge_shot' },
+      },
+    },
+    ui_cancel_zone: {
+      type: 'ui_cancel_zone',
+      name: 'キャンセル領域',
+      transform: { x, y, r: 34, mirrorOnLeftHanded: true },
+      appearance: { shape: 'circle', label: '×', subLabel: 'CANCEL', color: '#dc2626' },
+      actions: {},
+    },
+    ui_menu_button: {
+      type: 'ui_menu_button',
+      name: 'オプションメニュー',
+      transform: { x, y, r: 18, mirrorOnLeftHanded: false },
+      appearance: { shape: 'circle', label: '•••', color: '#0f172a' },
+      behavior: {
+        menuItems: [
+          { id: 'toggle_lh', label: '左利き反転', action: { type: 'toggle_state', params: { key: 'leftHanded' } } },
+        ],
+      },
+      actions: { onPress: { type: 'open_options_menu' } },
+    },
+  };
+
+  return { id, ...presets[type] };
+}
+
+/**
+ * 1. 処理名: 空プロジェクト雛形生成関数
+ * 2. 処理概要: 新規作成時の標準 VPadProject（横持ち 760×440・基本アクター付き）を返す
+ * 3. 実装理由: エディタ初回起動時にすぐ編集・実行できるベース状態を提供するため
+ *
+ * @returns 初期 VPadProject オブジェクト
+ */
+export function createEmptyProject(): VPadProject {
+  return {
+    schemaVersion: '1.0.0',
+    meta: {
+      id: 'untitled-project',
+      name: '新規コントローラー設計',
+      description: 'カスタム仮想コントローラー設計',
+    },
+    canvas: {
+      orientation: 'landscape',
+      width: 760,
+      height: 440,
+      safeArea: { top: 10, right: 14, bottom: 10, left: 14 },
+      hudClearanceZones: [{ x: 0, y: 0, w: 760, h: 52 }],
+    },
+    initialState: {
+      inVehicle: false,
+      buildMode: false,
+      leftHanded: false,
+    },
+    actors: [
+      createDefaultActor('actor_player', 380, 220, 'player_1'),
+      createDefaultActor('actor_enemy', 520, 150, 'enemy_1'),
+    ],
+    controls: [
+      createDefaultControl('ui_move_stick', 112, 336, 'ctrl_move'),
+      createDefaultControl('ui_button', 664, 344, 'ctrl_atk'),
+    ],
+  };
+}

@@ -1,0 +1,125 @@
+import { describe, expect, test } from 'vitest';
+import { InputRouter } from '../../src/runtime/InputRouter.ts';
+import { VPadRuntime } from '../../src/runtime/VPadRuntime.ts';
+import type { VPadProject } from '../../src/schema/types.ts';
+
+/**
+ * 1. 処理名: テスト用プロジェクト生成ヘルパー
+ * 2. 処理概要: InputRouter 検証用のスティック・キャンセル・スライダー構成を返す
+ * 3. 実装理由: 各テストケースで共通の初期条件を再現するため
+ *
+ * @returns VPadProject オブジェクト
+ */
+function buildInputProject(): VPadProject {
+  return {
+    schemaVersion: '1.0.0',
+    meta: { id: 'input-test', name: 'Input Test' },
+    canvas: {
+      orientation: 'landscape',
+      width: 760,
+      height: 440,
+      safeArea: { top: 10, right: 10, bottom: 10, left: 10 },
+      hudClearanceZones: [],
+    },
+    initialState: {},
+    actors: [
+      { id: 'p1', type: 'actor_player', name: 'P1', x: 200, y: 220, props: { speed: 180, maxAmmo: 10 } },
+      { id: 'e1', type: 'actor_enemy', name: 'E1', x: 320, y: 220, props: { maxHp: 60 } },
+    ],
+    controls: [
+      {
+        id: 'move_stick',
+        type: 'ui_move_stick',
+        name: 'Move',
+        transform: { x: 112, y: 336, r: 56, knobR: 22 },
+        appearance: { shape: 'circle', label: 'MOVE' },
+        behavior: { floating: true, touchArea: { x: 0, y: 56, w: 340, h: 384 } },
+        actions: { onMove: { type: 'move' } },
+      },
+      {
+        id: 'aim_stick',
+        type: 'ui_aim_stick',
+        name: 'Aim',
+        transform: { x: 640, y: 320, r: 46, knobR: 18 },
+        appearance: { shape: 'circle', label: 'AIM' },
+        behavior: { tapAutoAim: true, releaseFire: true, cancelMode: 'zone' },
+        actions: { onTap: { type: 'fire_auto' }, onAimRelease: { type: 'fire_manual' } },
+      },
+      {
+        id: 'cancel_zone',
+        type: 'ui_cancel_zone',
+        name: 'Cancel',
+        transform: { x: 700, y: 80, r: 34 },
+        appearance: { shape: 'circle', label: '×' },
+        actions: {},
+      },
+      {
+        id: 'gas_slider',
+        type: 'ui_slider',
+        name: 'Gas',
+        transform: { x: 600, y: 400, w: 180, h: 34 },
+        appearance: { shape: 'pill', label: 'GAS' },
+        behavior: { axis: 'x', fullRatio: 0.75 },
+        actions: { onValueChange: { type: 'analog_throttle' } },
+      },
+    ],
+  };
+}
+
+describe('InputRouter', () => {
+  test('フローティング移動スティックと右エイムスティックのマルチタッチを独立追跡する', () => {
+    const rt = new VPadRuntime(buildInputProject());
+    const router = new InputRouter(rt);
+
+    router.pointerDown(1, 60, 260, 100);
+    router.pointerDown(2, 640, 320, 100);
+    router.pointerMove(1, 110, 260, 120);
+    router.pointerMove(2, 680, 320, 120);
+
+    expect(rt.player.moveX).toBeGreaterThan(0.5);
+    expect(router.getVisualState().activeAimSticks.get('aim_stick')?.dx).toBeGreaterThan(0.5);
+
+    router.pointerUp(2, 680, 320, 400);
+    expect(rt.projectiles.length).toBe(1);
+    expect(rt.player.moveX).toBeGreaterThan(0.5);
+  });
+
+  test('キャンセル領域ドロップで照準発射をキャンセルする', () => {
+    const rt = new VPadRuntime(buildInputProject());
+    const router = new InputRouter(rt);
+
+    router.pointerDown(1, 640, 320, 100);
+    router.pointerMove(1, 700, 80, 350);
+    expect(router.getVisualState().cancelHovered).toBe(true);
+    router.pointerUp(1, 700, 80, 380);
+    expect(rt.projectiles.length).toBe(0);
+  });
+
+  test('アナログスロットルスライダーは right 1/4 (fullRatio=0.75) 以上で 1.0 を返す', () => {
+    const rt = new VPadRuntime(buildInputProject());
+    const router = new InputRouter(rt);
+
+    // slider x=600, w=180 -> left=510, right=690, 0.75位置=510+135=645
+    router.pointerDown(1, 650, 400, 100);
+    expect(rt.throttleInput).toBe(1);
+
+    // 中間 0.375位置 = 510 + 67.5 = 577.5 -> 0.5
+    router.pointerMove(1, 577.5, 400, 120);
+    expect(rt.throttleInput).toBeCloseTo(0.5, 1);
+  });
+
+  test('WASD キー入力で移動ベクトルが更新される', () => {
+    const rt = new VPadRuntime(buildInputProject());
+    const router = new InputRouter(rt);
+
+    router.setKeyState('KeyD', true);
+    router.setKeyState('KeyW', true);
+    expect(rt.player.moveX).toBeGreaterThan(0.6);
+    expect(rt.player.moveY).toBeLessThan(-0.6);
+
+    router.setKeyState('KeyD', false);
+    router.setKeyState('KeyW', false);
+    expect(rt.player.moveX).toBe(0);
+    expect(rt.player.moveY).toBe(0);
+  });
+});

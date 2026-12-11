@@ -1,0 +1,81 @@
+import { describe, expect, test } from 'vitest';
+import { validateProject } from '../../src/schema/validator.ts';
+
+const validBaseProject = {
+  schemaVersion: '1.0.0',
+  meta: {
+    id: 'sample-test',
+    name: 'Test Controller',
+  },
+  canvas: {
+    orientation: 'landscape',
+    width: 760,
+    height: 440,
+    safeArea: { top: 12, right: 16, bottom: 12, left: 16 },
+    hudClearanceZones: [{ x: 0, y: 0, w: 760, h: 52 }],
+  },
+  initialState: {
+    inVehicle: false,
+  },
+  actors: [
+    {
+      id: 'player_1',
+      type: 'actor_player',
+      name: 'Player',
+      x: 380,
+      y: 220,
+      props: { speed: 180, maxHp: 100 },
+    },
+  ],
+  controls: [
+    {
+      id: 'btn_fire',
+      type: 'ui_button',
+      name: 'Fire Button',
+      targetActorId: 'player_1',
+      transform: { x: 660, y: 340, r: 40 },
+      appearance: { shape: 'circle', label: '攻撃', primary: true },
+      actions: {
+        onPress: { type: 'fire_auto' },
+      },
+    },
+  ],
+};
+
+describe('validateProject', () => {
+  test('有効な VPadProject を正常に検証し返す', () => {
+    const result = validateProject(validBaseProject);
+    expect(result.ok).toBe(true);
+    if (result.ok) {
+      expect(result.project.meta.id).toBe('sample-test');
+      expect(result.project.controls).toHaveLength(1);
+    }
+  });
+
+  test.each([
+    ['null入力', null],
+    ['schemaVersion不正', { ...validBaseProject, schemaVersion: '2.0.0' }],
+    ['meta.id欠落', { ...validBaseProject, meta: { name: 'No ID' } }],
+    ['canvas.widthが0以下', { ...validBaseProject, canvas: { ...validBaseProject.canvas, width: 0 } }],
+    [
+      '不正なactorType',
+      {
+        ...validBaseProject,
+        actors: [{ id: 'a1', type: 'actor_unknown', name: 'X', x: 0, y: 0, props: {} }],
+      },
+    ],
+    [
+      '不正なcontrolType',
+      {
+        ...validBaseProject,
+        controls: [{ ...validBaseProject.controls[0], type: 'ui_invalid' }],
+      },
+    ],
+  ])('不正なプロジェクト (%s) をエラーとして拒否する', (_label, invalidInput) => {
+    const result = validateProject(invalidInput);
+    expect(result.ok).toBe(false);
+    if (!result.ok) {
+      expect(result.errors.length).toBeGreaterThan(0);
+    }
+  });
+});

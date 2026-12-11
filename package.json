@@ -1,0 +1,62 @@
+{
+  "name": "vpad-designer",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc -b && vite build",
+    "preview": "vite preview",
+    "type-check": "tsc --noEmit",
+    "lint": "eslint . --cache --cache-location .cache/eslintcache",
+    "lint:biome": "biome lint src",
+    "check:biome": "biome check src tests",
+    "depcruise": "depcruise src --config .dependency-cruiser.js",
+    "cpd": "jscpd src --min-lines 5 --min-tokens 50 --threshold 0",
+    "test": "vitest",
+    "test:ci": "vitest run --coverage",
+    "test:dedup": "vitest-dedup . --threshold 0 --rule parameterization-candidate=error",
+    "test:mutation": "mutator --since HEAD",
+    "audit:deps": "npm audit --audit-level=moderate",
+    "docs": "typedoc",
+    "qa": "node scripts/qa_runner.mjs",
+    "qa:ci": "node scripts/qa_runner.mjs --ci"
+  },
+  "dependencies": {
+    "immer": "^10.1.1",
+    "qrcode": "^1.5.4",
+    "react": "^19.0.0",
+    "react-dom": "^19.0.0",
+    "trystero": "^0.27.0",
+    "zustand": "^5.0.3"
+  },
+  "overrides": {
+    "minimatch": "^11.0.12"
+  },
+  "devDependencies": {
+    "@biomejs/biome": "^2.6.9",
+    "@eslint/js": "^9.22.0",
+    "@mizchi/mutator": "^0.1.0",
+    "@tailwindcss/vite": "^4.0.14",
+    "@types/node": "^22.13.10",
+    "@types/qrcode": "^1.5.5",
+    "@types/react": "^19.0.10",
+    "@types/react-dom": "^19.0.4",
+    "@vitejs/plugin-react": "^4.3.4",
+    "@vitest/coverage-v8": "^5.1.2",
+    "dependency-cruiser": "^16.10.0",
+    "eslint": "^9.22.0",
+    "eslint-plugin-jsdoc": "^50.6.8",
+    "eslint-plugin-sonarjs": "^3.0.2",
+    "globals": "^16.0.0",
+    "jscpd": "^4.0.5",
+    "tailwindcss": "^4.0.14",
+    "typedoc": "^0.28.0",
+    "typedoc-plugin-markdown": "^4.4.2",
+    "typescript": "^5.8.2",
+    "typescript-eslint": "^8.26.1",
+    "vite": "^6.2.2",
+    "vitest": "^5.1.2",
+    "vitest-dedup": "^0.1.0"
+  }
+}

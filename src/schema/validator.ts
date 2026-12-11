@@ -1,0 +1,199 @@
+import type { ActorNode, ActorType, ControlNode, ControlType, VPadProject } from './types.ts';
+
+/**
+ * 1. 処理名: バリデーション結果型
+ * 2. 処理概要: validateProject の成功時プロジェクトまたは失敗時エラー配列を表現する
+ * 3. 実装理由: 読み込み時のエラー内容をUIトーストやテストで型安全に扱うため
+ */
+export type ValidationResult = { ok: true; project: VPadProject } | { ok: false; errors: string[] };
+
+const VALID_ACTOR_TYPES = new Set<ActorType>([
+  'actor_player',
+  'actor_enemy',
+  'actor_chest',
+  'actor_resource',
+  'actor_vehicle',
+  'actor_building',
+]);
+
+const VALID_CONTROL_TYPES = new Set<ControlType>([
+  'ui_move_stick',
+  'ui_aim_stick',
+  'ui_button',
+  'ui_slider',
+  'ui_gesture_zone',
+  'ui_cancel_zone',
+  'ui_menu_button',
+]);
+
+/**
+ * 1. 処理名: レコード型判定ヘルパー
+ * 2. 処理概要: 値が null でないプレーンオブジェクトであるかを判定する
+ * 3. 実装理由: unknown 入力の段階的バリデーションで型安全性を確保するため
+ *
+ * @param value 判定対象の値
+ * @returns オブジェクトであれば true
+ */
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+/**
+ * 1. 処理名: メタデータ検証
+ * 2. 処理概要: プロジェクトの meta フィールドに必須の id と name が含まれるか検証する
+ * 3. 実装理由: バリデーションロジックの認知的複雑度を抑え単一責務に保つため
+ *
+ * @param meta 検証対象の meta オブジェクト
+ * @param errors エラーメッセージ格納先配列
+ * @returns なし
+ */
+function validateMeta(meta: unknown, errors: string[]): void {
+  if (!isRecord(meta)) {
+    errors.push('meta must be an object');
+    return;
+  }
+  if (typeof meta.id !== 'string' || meta.id.trim().length === 0) {
+    errors.push('meta.id must be a non-empty string');
+  }
+  if (typeof meta.name !== 'string' || meta.name.trim().length === 0) {
+    errors.push('meta.name must be a non-empty string');
+  }
+}
+
+/**
+ * 1. 処理名: キャンバス設定検証
+ * 2. 処理概要: canvas の向き・幅・高さ・セーフエリア・HUD領域の妥当性を検証する
+ * 3. 実装理由: 論理座標系が0以下になる不正データの混入を防止するため
+ *
+ * @param canvas 検証対象の canvas オブジェクト
+ * @param errors エラーメッセージ格納先配列
+ * @returns なし
+ */
+function validateCanvas(canvas: unknown, errors: string[]): void {
+  if (!isRecord(canvas)) {
+    errors.push('canvas must be an object');
+    return;
+  }
+  if (canvas.orientation !== 'portrait' && canvas.orientation !== 'landscape') {
+    errors.push('canvas.orientation must be portrait or landscape');
+  }
+  if (typeof canvas.width !== 'number' || canvas.width <= 0) {
+    errors.push('canvas.width must be a positive number');
+  }
+  if (typeof canvas.height !== 'number' || canvas.height <= 0) {
+    errors.push('canvas.height must be a positive number');
+  }
+  if (!isRecord(canvas.safeArea)) {
+    errors.push('canvas.safeArea must be an object');
+  }
+  if (!Array.isArray(canvas.hudClearanceZones)) {
+    errors.push('canvas.hudClearanceZones must be an array');
+  }
+}
+
+/**
+ * 1. 処理名: 単一アクター検証
+ * 2. 処理概要: ActorNode の id・type・座標の妥当性を検証する
+ * 3. 実装理由: 未知のアクター種別や数値欠損によるランタイム障害を防ぐため
+ *
+ * @param actor 検証対象のアクターノード
+ * @param index 配列インデックス
+ * @param errors エラーメッセージ格納先配列
+ * @returns なし
+ */
+function validateActor(actor: unknown, index: number, errors: string[]): void {
+  if (!isRecord(actor)) {
+    errors.push(`actors[${index}] must be an object`);
+    return;
+  }
+  if (typeof actor.id !== 'string' || actor.id.length === 0) {
+    errors.push(`actors[${index}].id must be a non-empty string`);
+  }
+  if (!VALID_ACTOR_TYPES.has(actor.type as ActorType)) {
+    errors.push(`actors[${index}].type is invalid: ${String(actor.type)}`);
+  }
+  if (typeof actor.x !== 'number' || typeof actor.y !== 'number') {
+    errors.push(`actors[${index}] must have numeric x and y`);
+  }
+}
+
+/**
+ * 1. 処理名: 単一コントローラ部品検証
+ * 2. 処理概要: ControlNode の id・type・transform・appearance の妥当性を検証する
+ * 3. 実装理由: 必須フィールド欠損による描画・入力判定エラーを事前検知するため
+ *
+ * @param control 検証対象のコントローラ部品ノード
+ * @param index 配列インデックス
+ * @param errors エラーメッセージ格納先配列
+ * @returns なし
+ */
+function validateControl(control: unknown, index: number, errors: string[]): void {
+  if (!isRecord(control)) {
+    errors.push(`controls[${index}] must be an object`);
+    return;
+  }
+  if (typeof control.id !== 'string' || control.id.length === 0) {
+    errors.push(`controls[${index}].id must be a non-empty string`);
+  }
+  if (!VALID_CONTROL_TYPES.has(control.type as ControlType)) {
+    errors.push(`controls[${index}].type is invalid: ${String(control.type)}`);
+  }
+  if (
+    !isRecord(control.transform) ||
+    typeof control.transform.x !== 'number' ||
+    typeof control.transform.y !== 'number'
+  ) {
+    errors.push(`controls[${index}].transform must have numeric x and y`);
+  }
+  if (!isRecord(control.appearance) || typeof control.appearance.label !== 'string') {
+    errors.push(`controls[${index}].appearance.label must be a string`);
+  }
+}
+
+/**
+ * 1. 処理名: VPadプロジェクトスキーマ検証
+ * 2. 処理概要: 未知のJSONデータが VPadProject v1.0.0 仕様に適合しているか検証する
+ * 3. 実装理由: サンプル12種およびファイル読み込み・WebRTC受信時の安全性を保証するため
+ *
+ * @param input 検証対象の未知データ
+ * @returns 検証結果（成功時は正規化済みプロジェクト、失敗時はエラー一覧）
+ */
+export function validateProject(input: unknown): ValidationResult {
+  if (!isRecord(input)) {
+    return { ok: false, errors: ['Root value must be an object'] };
+  }
+
+  const errors: string[] = [];
+  if (input.schemaVersion !== '1.0.0') {
+    errors.push(`Unsupported schemaVersion: ${String(input.schemaVersion)}`);
+  }
+
+  validateMeta(input.meta, errors);
+  validateCanvas(input.canvas, errors);
+
+  if (!isRecord(input.initialState)) {
+    errors.push('initialState must be an object');
+  }
+
+  if (!Array.isArray(input.actors)) {
+    errors.push('actors must be an array');
+  } else {
+    input.actors.forEach((actor: ActorNode | unknown, idx: number) => {
+      validateActor(actor, idx, errors);
+    });
+  }
+
+  if (!Array.isArray(input.controls)) {
+    errors.push('controls must be an array');
+  } else {
+    input.controls.forEach((ctrl: ControlNode | unknown, idx: number) => {
+      validateControl(ctrl, idx, errors);
+    });
+  }
+
+  if (errors.length > 0) {
+    return { ok: false, errors };
+  }
+
+  return { ok: true, project: input as unknown as VPadProject };
+}

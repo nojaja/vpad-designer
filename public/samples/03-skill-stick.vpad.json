@@ -1,0 +1,67 @@
+{
+  "schemaVersion": "1.0.0",
+  "meta": {
+    "id": "skill-stick",
+    "name": "03. ツインスティック＋スキル・スティック型",
+    "description": "攻撃・必殺スティックが短タップ＝オートエイム、ドラッグ＝射線ガイド＆リリース発射（中心戻しキャンセル）として機能するハイブリッド構成。",
+    "tags": ["landscape", "skill-stick", "hybrid-aim"]
+  },
+  "canvas": {
+    "orientation": "landscape",
+    "width": 760,
+    "height": 440,
+    "safeArea": { "top": 10, "right": 14, "bottom": 10, "left": 14 },
+    "hudClearanceZones": [{ "x": 0, "y": 0, "w": 760, "h": 52 }]
+  },
+  "initialState": { "leftHanded": false },
+  "actors": [
+    { "id": "player_1", "type": "actor_player", "name": "プレイヤー", "x": 260, "y": 220, "props": { "speed": 185, "maxHp": 100, "maxAmmo": 24, "autoAttackRange": 270 } },
+    { "id": "enemy_1", "type": "actor_enemy", "name": "敵A", "x": 490, "y": 150, "props": { "maxHp": 60, "patrolSpeed": 45, "respawn": true } },
+    { "id": "enemy_2", "type": "actor_enemy", "name": "敵B", "x": 540, "y": 270, "props": { "maxHp": 60, "patrolSpeed": 35, "respawn": true } }
+  ],
+  "controls": [
+    {
+      "id": "ss_move",
+      "type": "ui_move_stick",
+      "name": "左移動スティック",
+      "transform": { "x": 112, "y": 336, "r": 56, "knobR": 23, "mirrorOnLeftHanded": true },
+      "appearance": { "shape": "circle", "label": "MOVE", "color": "#2563eb" },
+      "behavior": { "floating": true, "touchArea": { "x": 0, "y": 56, "w": 340, "h": 384 }, "deadzone": 0.14 },
+      "actions": { "onMove": { "type": "move" } }
+    },
+    {
+      "id": "ss_atk",
+      "type": "ui_aim_stick",
+      "name": "攻撃スティック",
+      "transform": { "x": 656, "y": 324, "r": 48, "knobR": 20, "mirrorOnLeftHanded": true },
+      "appearance": { "shape": "circle", "label": "攻撃", "subLabel": "TAP/DRAG", "color": "#dc2626", "primary": true, "annotation": "CENTER CANCEL" },
+      "behavior": { "tapAutoAim": true, "releaseFire": true, "cancelMode": "center", "deadzone": 0.16 },
+      "actions": { "onTap": { "type": "fire_auto" }, "onAimRelease": { "type": "fire_manual" } }
+    },
+    {
+      "id": "ss_ult",
+      "type": "ui_aim_stick",
+      "name": "必殺スティック",
+      "transform": { "x": 554, "y": 354, "r": 36, "knobR": 16, "mirrorOnLeftHanded": true },
+      "appearance": { "shape": "circle", "label": "必殺", "subLabel": "{ultCharge}%", "color": "#d97706" },
+      "behavior": { "tapAutoAim": true, "releaseFire": true, "cancelMode": "center", "deadzone": 0.16 },
+      "actions": { "onTap": { "type": "ult_burst" }, "onAimRelease": { "type": "fire_spread", "params": { "count": 5 } } }
+    },
+    {
+      "id": "ss_gd",
+      "type": "ui_button",
+      "name": "ガジェット",
+      "transform": { "x": 686, "y": 232, "r": 24, "mirrorOnLeftHanded": true },
+      "appearance": { "shape": "circle", "label": "GD", "subLabel": "GADGET" },
+      "actions": { "onPress": { "type": "dash_roll" } }
+    },
+    {
+      "id": "ss_hc",
+      "type": "ui_button",
+      "name": "ハイパー",
+      "transform": { "x": 570, "y": 274, "r": 22, "mirrorOnLeftHanded": true },
+      "appearance": { "shape": "circle", "label": "HC", "subLabel": "BOOST", "color": "#7c3aed" },
+      "actions": { "onPress": { "type": "heal" } }
+    }
+  ]
+}

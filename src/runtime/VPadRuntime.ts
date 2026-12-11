@@ -1,0 +1,1113 @@
+import type {
+  ActionBinding,
+  ActionType,
+  ActorNode,
+  ControlNode,
+  StatePrimitive,
+  VPadProject,
+} from '../schema/types.ts';
+import { type ExpressionContext, evaluateExpression } from './ExpressionEval.ts';
+
+/**
+ * 1. 処理名: 解決済みコントロール型
+ * 2. 処理概要: visibleWhen / stateOverrides / 左利き反転 / テンプレート展開後の実行時コントロール定義
+ * 3. 実装理由: 入力ルーターと描画エンジンが同一の解決済み座標・外観を参照できるようにするため
+ */
+export interface ResolvedControl extends ControlNode {
+  resolvedVisible: boolean;
+}
+
+/**
+ * 1. 処理名: 実行時プレイヤー状態型
+ * 2. 処理概要: 座標・向き・HP・弾薬・必殺ゲージ・乗車/ステルス/建築等の動的状態を表す
+ * 3. 実装理由: 停止時に破棄可能なランタイム一時状態を定義データから分離するため
+ */
+export interface RuntimePlayerState {
+  x: number;
+  y: number;
+  angle: number;
+  moveX: number;
+  moveY: number;
+  speed: number;
+  hp: number;
+  maxHp: number;
+  ammo: number;
+  maxAmmo: number;
+  ultCharge: number;
+  inVehicle: boolean;
+  stealth: boolean;
+  autoMode: boolean;
+  buildMode: boolean;
+  buildSelected: 'wall' | 'turret';
+  weaponIdx: number;
+  weapons: string[];
+  turboActive: boolean;
+  paused: boolean;
+  autoAttackMode: 'none' | 'on_stop' | 'in_vision_cone';
+  autoAttackRange: number;
+  autoAttackCooldown: number;
+  autoAttackTimer: number;
+  visionScanTimer: number;
+  vehicleSpeed: number;
+  vehicleMaxSpeed: number;
+  vehicleSteerRate: number;
+  squadCount: number;
+  comboStep: number;
+  dashTimer: number;
+}
+
+/**
+ * 1. 処理名: 実行時アクターエンティティ型
+ * 2. 処理概要: 敵・宝箱・資源・車両・建築物のシミュレーション中の位置と状態を表す
+ * 3. 実装理由: 攻撃・採取・開封・運転などのインタラクション結果を記録するため
+ */
+export interface RuntimeActorEntity {
+  id: string;
+  type: ActorNode['type'];
+  name: string;
+  x: number;
+  y: number;
+  angle: number;
+  hp: number;
+  maxHp: number;
+  opened: boolean;
+  occupied: boolean;
+  patrolSpeed: number;
+  patrolDir: number;
+  respawn: boolean;
+  respawnTimer: number;
+  resourceKind?: 'tree' | 'rock';
+  buildingKind?: 'wall' | 'turret';
+}
+
+/**
+ * 1. 処理名: 弾丸・エフェクト型
+ * 2. 処理概要: 発射された弾丸または範囲エフェクトの位置・速度・寿命を保持する
+ * 3. 実装理由: 60fpsシミュレーションループで射撃や範囲攻撃を可視化・判定するため
+ */
+export interface RuntimeProjectile {
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  radius: number;
+  ttl: number;
+  damage: number;
+  color: string;
+  kind: 'bullet' | 'aoe' | 'slash';
+}
+
+/**
+ * 1. 処理名: アクション実行ペイロード型
+ * 2. 処理概要: スティックの方向ベクトル・スライダー値・リリース座標等の入力値を渡す
+ * 3. 実装理由: 各種UI部品の連続値入力を汎用アクションハンドラへ伝達するため
+ */
+export interface ActionPayload {
+  dx?: number;
+  dy?: number;
+  mag?: number;
+  value?: number;
+  angle?: number;
+}
+
+/**
+ * 1. 処理名: アクションハンドラ関数型
+ * 2. 処理概要: 組み込みアクション1種別の実行関数シグネチャを定義する
+ * 3. 実装理由: 39種アクションをテーブル駆動で均一にディスパッチするため
+ */
+type ActionHandler = (runtime: VPadRuntime, binding: ActionBinding, payload: ActionPayload) => void;
+
+const ACTOR_TYPE_ALIASES: Record<string, ActorNode['type']> = {
+  chest: 'actor_chest',
+  actor_chest: 'actor_chest',
+  enemy: 'actor_enemy',
+  actor_enemy: 'actor_enemy',
+  resource: 'actor_resource',
+  actor_resource: 'actor_resource',
+  vehicle: 'actor_vehicle',
+  car: 'actor_vehicle',
+  actor_vehicle: 'actor_vehicle',
+  building: 'actor_building',
+  actor_building: 'actor_building',
+  player: 'actor_player',
+  actor_player: 'actor_player',
+};
+
+/**
+ * 1. 処理名: ドットパス値設定ヘルパー
+ * 2. 処理概要: "appearance.label" のようなドット区切りパスでネストオブジェクトのプロパティを上書きする
+ * 3. 実装理由: stateOverrides.patch をデータ駆動で安全に適用するため
+ *
+ * @param target 上書き対象オブジェクト
+ * @param dotPath ドット区切りキーパス
+ * @param value 設定値
+ * @returns なし
+ */
+function setByDotPath(target: Record<string, unknown>, dotPath: string, value: unknown): void {
+  const parts = dotPath.split('.');
+  let current: Record<string, unknown> = target;
+  for (let i = 0; i < parts.length - 1; i += 1) {
+    const part = parts[i];
+    const next = current[part];
+    if (typeof next !== 'object' || next === null) {
+      current[part] = {};
+    }
+    current = current[part] as Record<string, unknown>;
+  }
+  const lastKey = parts[parts.length - 1];
+  if (lastKey) {
+    current[lastKey] = value;
+  }
+}
+
+/**
+ * 1. 処理名: コントロール複製ヘルパー
+ * 2. 処理概要: ControlNode をランタイム上書き用にディープクローンする
+ * 3. 実装理由: stateOverrides やミラー変換が元の定義データを破壊しないようにするため
+ *
+ * @param ctrl 複製元の ControlNode
+ * @returns 複製された ControlNode
+ */
+function cloneControl(ctrl: ControlNode): ControlNode {
+  return JSON.parse(JSON.stringify(ctrl)) as ControlNode;
+}
+
+/**
+ * 1. 処理名: テンプレート文字列展開ヘルパー
+ * 2. 処理概要: subLabel 内の {ammo} や {ultCharge} 等のプレースホルダを現在値へ置換する
+ * 3. 実装理由: 弾数やゲージ割合などの動的ラベルをデータ定義のみで表現するため
+ *
+ * @param template テンプレート文字列
+ * @param player 現在のプレイヤー状態
+ * @returns 展開後の文字列
+ */
+function formatSubLabel(template: string | undefined, player: RuntimePlayerState): string | undefined {
+  if (!template) return template;
+  const tokens: Record<string, string> = {
+    '{ammo}': String(player.ammo),
+    '{maxAmmo}': String(player.maxAmmo),
+    '{ultCharge}': String(Math.floor(player.ultCharge)),
+    '{weaponNum}': String(player.weaponIdx + 1),
+    '{stealthText}': player.stealth ? 'ON' : 'OFF',
+    '{autoText}': player.autoMode ? 'ON' : 'OFF',
+    '{turboText}': player.turboActive ? 'ACTIVE' : 'HOLD',
+    '{buildSelected}': player.buildSelected.toUpperCase(),
+  };
+  let result = template;
+  for (const [key, val] of Object.entries(tokens)) {
+    result = result.replaceAll(key, val);
+  }
+  return result;
+}
+
+/**
+ * 1. 処理名: アクションハンドラマップ生成
+ * 2. 処理概要: 全39種の組み込みアクションに対応する実行関数マップを構築する
+ * 3. 実装理由: 巨大な switch 文による認知的複雑度超過を避け、アクションを均一に管理するため
+ *
+ * @returns ActionType ごとのハンドラマップ
+ */
+function buildActionHandlers(): Record<ActionType, ActionHandler> {
+  return {
+    move: (rt, _b, p) => rt.setMoveVector(p.dx ?? 0, p.dy ?? 0),
+    move_or_steer: (rt, _b, p) => {
+      if (rt.player.inVehicle) {
+        rt.steerInput = p.dx ?? 0;
+      } else {
+        rt.setMoveVector(p.dx ?? 0, p.dy ?? 0);
+      }
+    },
+    steer_button: (rt, b, p) => {
+      const dir = typeof b.params?.dir === 'number' ? b.params.dir : (p.dx ?? 0);
+      rt.steerInput = dir;
+    },
+    gas_button: (rt) => {
+      rt.throttleInput = 1;
+    },
+    reverse_button: (rt) => {
+      rt.throttleInput = -0.6;
+    },
+    analog_throttle: (rt, _b, p) => {
+      rt.throttleInput = Math.max(0, Math.min(1, p.value ?? 0));
+    },
+    brake: (rt) => {
+      rt.player.vehicleSpeed *= 0.72;
+      rt.throttleInput = 0;
+    },
+    handbrake: (rt) => {
+      rt.player.vehicleSpeed *= 0.85;
+    },
+    dash_roll: (rt) => rt.performDash(),
+    jump: (rt) => rt.logEvent('JUMP'),
+    toggle_vehicle: (rt) => rt.toggleVehicle(),
+    fire_auto: (rt) => rt.fireAutoNearest(),
+    fire_manual: (rt, _b, p) =>
+      rt.fireInDirection(p.dx ?? Math.cos(rt.player.angle), p.dy ?? Math.sin(rt.player.angle)),
+    fire_spread: (rt, b, p) =>
+      rt.fireSpread(p.dx ?? Math.cos(rt.player.angle), p.dy ?? Math.sin(rt.player.angle), Number(b.params?.count ?? 3)),
+    fire_aoe: (rt, _b, p) => rt.fireAoe(p.dx ?? 0, p.dy ?? 0),
+    melee_combo: (rt) => rt.performMeleeCombo(),
+    charge_shot: (rt) => rt.fireSpread(Math.cos(rt.player.angle), Math.sin(rt.player.angle), 5),
+    ult_burst: (rt) => rt.performUltBurst(),
+    rotate_vision: (rt, _b, p) => {
+      const dx = p.dx ?? 0;
+      const dy = p.dy ?? 0;
+      if (Math.hypot(dx, dy) > 0.1) {
+        rt.player.angle = Math.atan2(dy, dx);
+      }
+    },
+    reload: (rt) => {
+      rt.player.ammo = rt.player.maxAmmo;
+      rt.logEvent('RELOAD');
+    },
+    heal: (rt) => {
+      rt.player.hp = Math.min(rt.player.maxHp, rt.player.hp + 30);
+      rt.logEvent('HEAL');
+    },
+    toggle_stealth: (rt) => {
+      rt.player.stealth = !rt.player.stealth;
+      rt.state.stealth = rt.player.stealth;
+    },
+    scan_vision: (rt) => {
+      rt.player.visionScanTimer = 3.0;
+      rt.logEvent('SCAN');
+    },
+    turbo_dual: (rt, _b, p) => {
+      rt.player.turboActive = (p.value ?? 1) > 0;
+    },
+    cycle_weapon: (rt) => {
+      rt.player.weaponIdx = (rt.player.weaponIdx + 1) % Math.max(1, rt.player.weapons.length);
+      rt.state.weaponIdx = rt.player.weaponIdx;
+    },
+    horn: (rt) => rt.logEvent('HORN'),
+    swap_character: (rt) => rt.logEvent('SWAP_CHARACTER'),
+    interact_or_attack: (rt) => rt.interactOrAttack(),
+    interact_nearest: (rt) => rt.interactNearestChest(),
+    gather_or_attack: (rt) => rt.gatherOrAttack(),
+    toggle_auto: (rt) => {
+      rt.player.autoMode = !rt.player.autoMode;
+      rt.state.autoMode = rt.player.autoMode;
+    },
+    toggle_build_mode: (rt) => {
+      rt.player.buildMode = !rt.player.buildMode;
+      rt.state.buildMode = rt.player.buildMode;
+    },
+    select_building: (rt, b) => {
+      const kind = b.params?.kind === 'turret' ? 'turret' : 'wall';
+      rt.player.buildSelected = kind;
+      rt.state.buildSelected = kind;
+    },
+    place_building: (rt) => rt.placeBuilding(),
+    toggle_pause: (rt) => {
+      rt.player.paused = !rt.player.paused;
+      rt.state.paused = rt.player.paused;
+    },
+    open_options_menu: (rt) => {
+      rt.state.menuOpen = !rt.state.menuOpen;
+    },
+    toggle_state: (rt, b) => rt.toggleStateKey(String(b.params?.key ?? '')),
+    set_state: (rt, b) => rt.setStateKey(String(b.params?.key ?? ''), b.params?.value as StatePrimitive),
+    cycle_state: (rt, b) => rt.cycleStateKey(String(b.params?.key ?? ''), (b.params?.values as StatePrimitive[]) ?? []),
+  };
+}
+
+const ACTION_HANDLERS = buildActionHandlers();
+
+/**
+ * 1. 処理名: VPadデータ駆動ランタイムエンジン
+ * 2. 処理概要: .vpad.json 定義からワールド状態・物理・AI・条件式・アクション実行を統合管理する
+ * 3. 実装理由: PC実行モードとスマホ実機クライアントで100%同一の挙動を保証するため
+ */
+export class VPadRuntime {
+  public readonly project: VPadProject;
+  public state: Record<string, StatePrimitive>;
+  public player: RuntimePlayerState;
+  public actors: RuntimeActorEntity[];
+  public projectiles: RuntimeProjectile[] = [];
+  public inputLogs: string[] = [];
+  public steerInput = 0;
+  public throttleInput = 0;
+
+  /**
+   * 1. 処理名: ランタイム初期化
+   * 2. 処理概要: プロジェクト定義のディープクローンから初期状態とアクター群を構築する
+   * 3. 実装理由: 停止時に編集データへ安全に戻れるよう定義データを破壊せず実行状態を生成するため
+   *
+   * @param project VPadProject 定義
+   */
+  constructor(project: VPadProject) {
+    this.project = project;
+    this.state = { ...project.initialState };
+    const playerActor = project.actors.find((a) => a.type === 'actor_player');
+    const pProps = playerActor?.props ?? {};
+    const vehicleActor = project.actors.find((a) => a.type === 'actor_vehicle');
+
+    this.player = {
+      x: playerActor?.x ?? project.canvas.width * 0.5,
+      y: playerActor?.y ?? project.canvas.height * 0.45,
+      angle: playerActor?.angle ?? 0,
+      moveX: 0,
+      moveY: 0,
+      speed: pProps.speed ?? 185,
+      hp: pProps.maxHp ?? 100,
+      maxHp: pProps.maxHp ?? 100,
+      ammo: pProps.maxAmmo ?? 12,
+      maxAmmo: pProps.maxAmmo ?? 12,
+      ultCharge: pProps.initialUlt ?? 40,
+      inVehicle: Boolean(this.state.inVehicle),
+      stealth: Boolean(this.state.stealth),
+      autoMode: Boolean(this.state.autoMode),
+      buildMode: Boolean(this.state.buildMode),
+      buildSelected: 'wall',
+      weaponIdx: 0,
+      weapons: pProps.weapons ?? ['Primary', 'Secondary'],
+      turboActive: false,
+      paused: Boolean(this.state.paused),
+      autoAttackMode: pProps.autoAttackMode ?? 'none',
+      autoAttackRange: pProps.autoAttackRange ?? 240,
+      autoAttackCooldown: pProps.autoAttackCooldown ?? 0.4,
+      autoAttackTimer: 0,
+      visionScanTimer: 0,
+      vehicleSpeed: 0,
+      vehicleMaxSpeed: vehicleActor?.props.maxSpeed ?? 300,
+      vehicleSteerRate: vehicleActor?.props.steerRate ?? 2.8,
+      squadCount: pProps.squadCount ?? 0,
+      comboStep: 0,
+      dashTimer: 0,
+    };
+
+    this.actors = project.actors
+      .filter((a) => a.type !== 'actor_player')
+      .map((a) => ({
+        id: a.id,
+        type: a.type,
+        name: a.name,
+        x: a.x,
+        y: a.y,
+        angle: a.angle ?? 0,
+        hp: a.props.maxHp ?? 60,
+        maxHp: a.props.maxHp ?? 60,
+        opened: false,
+        occupied: false,
+        patrolSpeed: a.props.patrolSpeed ?? 45,
+        patrolDir: 1,
+        respawn: a.props.respawn ?? true,
+        respawnTimer: 0,
+        resourceKind: a.props.resourceKind,
+        buildingKind: a.props.buildingKind,
+      }));
+  }
+
+  /**
+   * 1. 処理名: 式評価コンテキスト構築
+   * 2. 処理概要: ExpressionEval へ渡す state / player / nearChecker のスナップショットを生成する
+   * 3. 実装理由: 条件式から安全な範囲のランタイム状態のみを参照可能にするため
+   *
+   * @returns ExpressionContext オブジェクト
+   */
+  public getExpressionContext(): ExpressionContext {
+    return {
+      state: this.state,
+      player: {
+        hp: this.player.hp,
+        maxHp: this.player.maxHp,
+        ammo: this.player.ammo,
+        maxAmmo: this.player.maxAmmo,
+        ultCharge: this.player.ultCharge,
+        inVehicle: this.player.inVehicle,
+        stealth: this.player.stealth,
+        autoMode: this.player.autoMode,
+        buildMode: this.player.buildMode,
+        weaponIdx: this.player.weaponIdx,
+        x: this.player.x,
+        y: this.player.y,
+      },
+      nearChecker: (actorType: string, distancePx: number) => this.isNearActor(actorType, distancePx),
+    };
+  }
+
+  /**
+   * 1. 処理名: 近接アクター判定
+   * 2. 処理概要: 指定種別の未取得/生存アクターがプレイヤーから指定距離以内にあるか判定する
+   * 3. 実装理由: 宝箱開封や車両乗車などのコンテキストUI変容をデータ駆動で判定するため
+   *
+   * @param actorType アクター種別または短縮名
+   * @param distancePx 判定距離（px）
+   * @returns 指定距離以内に存在すれば true
+   */
+  public isNearActor(actorType: string, distancePx: number): boolean {
+    const resolvedType = ACTOR_TYPE_ALIASES[actorType] ?? (actorType as ActorNode['type']);
+    return this.actors.some((actor) => {
+      if (actor.type !== resolvedType) return false;
+      if (actor.type === 'actor_chest' && actor.opened) return false;
+      if (actor.hp <= 0 && (actor.type === 'actor_enemy' || actor.type === 'actor_resource')) return false;
+      return Math.hypot(actor.x - this.player.x, actor.y - this.player.y) <= distancePx;
+    });
+  }
+
+  /**
+   * 1. 処理名: コントロール解決処理
+   * 2. 処理概要: visibleWhen・stateOverrides・テンプレート・左利き反転を適用した表示コントロール一覧を返す
+   * 3. 実装理由: 入力判定と描画の両方が同じ解決済みレイアウトを使用できるようにするため
+   *
+   * @returns 解決済みコントロール配列
+   */
+  public resolveControls(): ResolvedControl[] {
+    const ctx = this.getExpressionContext();
+    const leftHanded = Boolean(this.state.leftHanded);
+    const canvasW = this.project.canvas.width;
+    const resolved: ResolvedControl[] = [];
+
+    for (const rawCtrl of this.project.controls) {
+      if (rawCtrl.visible === false) continue;
+      if (rawCtrl.visibleWhen && !evaluateExpression(rawCtrl.visibleWhen, ctx)) continue;
+
+      const ctrl = cloneControl(rawCtrl);
+      this.applyOverrides(ctrl, ctx);
+      ctrl.appearance.subLabel = formatSubLabel(ctrl.appearance.subLabel, this.player);
+
+      if (leftHanded && ctrl.transform.mirrorOnLeftHanded) {
+        this.applyMirrorTransform(ctrl, canvasW);
+      }
+      resolved.push({ ...ctrl, resolvedVisible: true });
+    }
+
+    return resolved.sort((a, b) => (a.zIndex ?? 0) - (b.zIndex ?? 0));
+  }
+
+  /**
+   * 1. 処理名: 状態オーバーライド適用
+   * 2. 処理概要: 条件式が真となったルールの patch を対象コントロールへ順番に適用する
+   * 3. 実装理由: 接近変容・乗降・端末配列切替を宣言的に反映するため
+   *
+   * @param ctrl 複製済みコントロール
+   * @param ctx 式評価コンテキスト
+   * @returns なし
+   */
+  private applyOverrides(ctrl: ControlNode, ctx: ExpressionContext): void {
+    if (!ctrl.stateOverrides) return;
+    for (const rule of ctrl.stateOverrides) {
+      if (evaluateExpression(rule.when, ctx)) {
+        for (const [dotPath, value] of Object.entries(rule.patch)) {
+          setByDotPath(ctrl as unknown as Record<string, unknown>, dotPath, value);
+        }
+      }
+    }
+  }
+
+  /**
+   * 1. 処理名: 左利きミラー座標変換
+   * 2. 処理概要: コントロールの X 座標と touchArea をキャンバス左右反転する
+   * 3. 実装理由: leftHanded モード時の片手/両手対称レイアウトを自動生成するため
+   *
+   * @param ctrl 複製済みコントロール
+   * @param canvasW キャンバス幅
+   * @returns なし
+   */
+  private applyMirrorTransform(ctrl: ControlNode, canvasW: number): void {
+    ctrl.transform.x = canvasW - ctrl.transform.x;
+    if (ctrl.behavior?.touchArea) {
+      ctrl.behavior.touchArea.x = canvasW - (ctrl.behavior.touchArea.x + ctrl.behavior.touchArea.w);
+    }
+  }
+
+  /**
+   * 1. 処理名: 組み込みアクション実行
+   * 2. 処理概要: ActionBinding に対応するハンドラを呼び出し状態を更新する
+   * 3. 実装理由: UIイベントとゲームプレイ反応を汎用的に接続するため
+   *
+   * @param binding アクション定義
+   * @param payload 入力ペイロード
+   * @returns なし
+   */
+  public dispatchAction(binding: ActionBinding, payload: ActionPayload = {}): void {
+    const handler = ACTION_HANDLERS[binding.type];
+    if (handler) {
+      handler(this, binding, payload);
+    }
+  }
+
+  /**
+   * 1. 処理名: 移動ベクトル設定
+   * 2. 処理概要: プレイヤーの移動入力ベクトルと向きを更新する
+   * 3. 実装理由: 移動スティックやWASDからの入力を統一的に扱うため
+   *
+   * @param dx X方向成分 (-1..1)
+   * @param dy Y方向成分 (-1..1)
+   * @returns なし
+   */
+  public setMoveVector(dx: number, dy: number): void {
+    this.player.moveX = dx;
+    this.player.moveY = dy;
+    if (Math.hypot(dx, dy) > 0.1) {
+      this.player.angle = Math.atan2(dy, dx);
+    }
+  }
+
+  /**
+   * 1. 処理名: フレーム更新ステップ
+   * 2. 処理概要: 経過時間 dtSeconds 分の物理移動・AI・自動射撃・弾丸更新を進める
+   * 3. 実装理由: 60fps シミュレーションループから呼ばれる中核更新処理のため
+   *
+   * @param dtSeconds 経過時間（秒）
+   * @returns なし
+   */
+  public step(dtSeconds: number): void {
+    if (this.player.paused) return;
+    const dt = Math.min(0.05, Math.max(0, dtSeconds));
+
+    this.updatePlayerMovement(dt);
+    this.updateActors(dt);
+    this.updateAutoAttack(dt);
+    this.updateProjectiles(dt);
+  }
+
+  /**
+   * 1. 処理名: プレイヤー移動更新
+   * 2. 処理概要: 徒歩移動または車両物理を1フレーム分進める
+   * 3. 実装理由: 乗車状態に応じて物理演算モデルを切り替えるため
+   *
+   * @param dt 経過時間（秒）
+   * @returns なし
+   */
+  private updatePlayerMovement(dt: number): void {
+    if (this.player.dashTimer > 0) this.player.dashTimer = Math.max(0, this.player.dashTimer - dt);
+    if (this.player.visionScanTimer > 0) this.player.visionScanTimer = Math.max(0, this.player.visionScanTimer - dt);
+
+    if (this.player.inVehicle) {
+      this.updateVehiclePhysics(dt);
+    } else {
+      const speedMult = this.player.turboActive ? 1.55 : this.player.stealth ? 0.65 : 1.0;
+      const vx = this.player.moveX * this.player.speed * speedMult;
+      const vy = this.player.moveY * this.player.speed * speedMult;
+      this.player.x = this.clampX(this.player.x + vx * dt);
+      this.player.y = this.clampY(this.player.y + vy * dt);
+    }
+  }
+
+  /**
+   * 1. 処理名: 車両物理更新
+   * 2. 処理概要: スロットル・操舵入力から車両の速度・向き・位置を更新し車両アクターへ同期する
+   * 3. 実装理由: パターン#11/#12の車両操作感を再現するため
+   *
+   * @param dt 経過時間（秒）
+   * @returns なし
+   */
+  private updateVehiclePhysics(dt: number): void {
+    const accel = this.throttleInput * 360;
+    this.player.vehicleSpeed = Math.max(
+      -140,
+      Math.min(this.player.vehicleMaxSpeed, this.player.vehicleSpeed + accel * dt),
+    );
+    if (Math.abs(this.throttleInput) < 0.05) {
+      this.player.vehicleSpeed *= 0.94;
+    }
+    this.player.angle += this.steerInput * this.player.vehicleSteerRate * dt;
+    const vx = Math.cos(this.player.angle) * this.player.vehicleSpeed;
+    const vy = Math.sin(this.player.angle) * this.player.vehicleSpeed;
+    this.player.x = this.clampX(this.player.x + vx * dt);
+    this.player.y = this.clampY(this.player.y + vy * dt);
+
+    const car = this.actors.find((a) => a.type === 'actor_vehicle');
+    if (car) {
+      car.x = this.player.x;
+      car.y = this.player.y;
+      car.angle = this.player.angle;
+    }
+  }
+
+  /**
+   * 1. 処理名: 全アクター更新
+   * 2. 処理概要: パトロール移動および撃破後のリスポーンタイマーを更新する
+   * 3. 実装理由: フィールド上のターゲットが常に検証可能な状態を保つため
+   *
+   * @param dt 経過時間（秒）
+   * @returns なし
+   */
+  private updateActors(dt: number): void {
+    const w = this.project.canvas.width;
+    for (const actor of this.actors) {
+      this.updateSingleActor(actor, dt, w);
+    }
+  }
+
+  /**
+   * 1. 処理名: 単一アクター更新
+   * 2. 処理概要: 1体の敵/資源のパトロールまたはリスポーンを進める
+   * 3. 実装理由: updateActors の認知的複雑度を10以下に保つため
+   *
+   * @param actor 対象アクター
+   * @param dt 経過時間（秒）
+   * @param canvasW キャンバス幅
+   * @returns なし
+   */
+  private updateSingleActor(actor: RuntimeActorEntity, dt: number, canvasW: number): void {
+    if (actor.type === 'actor_enemy' && actor.hp > 0 && actor.patrolSpeed > 0) {
+      actor.x += actor.patrolDir * actor.patrolSpeed * dt;
+      if (actor.x < 40 || actor.x > canvasW - 40) {
+        actor.patrolDir *= -1;
+        actor.x = this.clampX(actor.x);
+      }
+    }
+    if (actor.hp <= 0 && actor.respawn) {
+      actor.respawnTimer -= dt;
+      if (actor.respawnTimer <= 0) {
+        actor.hp = actor.maxHp;
+      }
+    }
+  }
+
+  /**
+   * 1. 処理名: 自動攻撃更新
+   * 2. 処理概要: autoAttackMode に応じて停止時オート射撃または視界コーン内自動発砲を実行する
+   * 3. 実装理由: パターン#01/#06/#09の自動射撃ギミックをデータ駆動で動かすため
+   *
+   * @param dt 経過時間（秒）
+   * @returns なし
+   */
+  private updateAutoAttack(dt: number): void {
+    const cooldownMult = this.player.turboActive && Math.hypot(this.player.moveX, this.player.moveY) < 0.1 ? 0.45 : 1.0;
+    this.player.autoAttackTimer = Math.max(0, this.player.autoAttackTimer - dt);
+    if (this.player.autoAttackTimer > 0) return;
+
+    const isStopped = Math.hypot(this.player.moveX, this.player.moveY) < 0.1;
+    if (this.player.autoAttackMode === 'on_stop' && isStopped && this.fireAutoNearest()) {
+      this.player.autoAttackTimer = this.player.autoAttackCooldown * cooldownMult;
+    } else if (this.player.autoAttackMode === 'in_vision_cone' && this.fireInVisionCone()) {
+      this.player.autoAttackTimer = this.player.autoAttackCooldown;
+    }
+  }
+
+  /**
+   * 1. 処理名: 弾丸・エフェクト更新
+   * 2. 処理概要: 弾丸の移動・寿命管理・命中判定を行う
+   * 3. 実装理由: 発射した攻撃の命中フィードバックをシミュレートするため
+   *
+   * @param dt 経過時間（秒）
+   * @returns なし
+   */
+  private updateProjectiles(dt: number): void {
+    const alive: RuntimeProjectile[] = [];
+    for (const proj of this.projectiles) {
+      proj.x += proj.vx * dt;
+      proj.y += proj.vy * dt;
+      proj.ttl -= dt;
+      if (proj.ttl > 0 && !this.checkProjectileHit(proj)) {
+        alive.push(proj);
+      }
+    }
+    this.projectiles = alive;
+  }
+
+  /**
+   * 1. 処理名: 弾丸命中判定
+   * 2. 処理概要: 弾丸と敵・資源の接触を判定し、命中時はダメージと必殺ゲージを加算する
+   * 3. 実装理由: 射撃のヒット手応えとゲージ蓄積を連動させるため
+   *
+   * @param proj 弾丸オブジェクト
+   * @returns 命中した場合 true
+   */
+  private checkProjectileHit(proj: RuntimeProjectile): boolean {
+    if (proj.kind !== 'bullet') return false;
+    const hitTarget = this.actors.find((actor) => this.isTargetHitByBullet(actor, proj));
+    if (!hitTarget) return false;
+
+    hitTarget.hp = Math.max(0, hitTarget.hp - proj.damage);
+    if (hitTarget.hp <= 0) hitTarget.respawnTimer = 2.5;
+    this.player.ultCharge = Math.min(100, this.player.ultCharge + 15);
+    return true;
+  }
+
+  /**
+   * 1. 処理名: 弾丸接触チェックヘルパー
+   * 2. 処理概要: 指定アクターが攻撃対象かつ弾丸の当たり半径内にあるか判定する
+   * 3. 実装理由: checkProjectileHit の認知的複雑度を10以下に抑えるため
+   *
+   * @param actor 判定対象アクター
+   * @param proj 弾丸オブジェクト
+   * @returns 接触していれば true
+   */
+  private isTargetHitByBullet(actor: RuntimeActorEntity, proj: RuntimeProjectile): boolean {
+    const isDamageable = actor.type === 'actor_enemy' || actor.type === 'actor_resource';
+    return isDamageable && actor.hp > 0 && Math.hypot(actor.x - proj.x, actor.y - proj.y) < proj.radius + 16;
+  }
+
+  /**
+   * 1. 処理名: 最寄り敵へのオート射撃
+   * 2. 処理概要: 射程内で最も近い敵または資源方向へ弾丸を発射する
+   * 3. 実装理由: 停止オート射撃・ボタンオートエイムの両方を共通ロジックで処理するため
+   *
+   * @returns 発射に成功した場合 true
+   */
+  public fireAutoNearest(): boolean {
+    const target = this.findNearestTarget(this.player.autoAttackRange);
+    if (!target) return false;
+    const angle = Math.atan2(target.y - this.player.y, target.x - this.player.x);
+    this.player.angle = angle;
+    this.fireInDirection(Math.cos(angle), Math.sin(angle));
+    return true;
+  }
+
+  /**
+   * 1. 処理名: 視界コーン内自動発砲
+   * 2. 処理概要: 扇形視界コーン内の最寄り敵を捉えた瞬間に自動射撃する
+   * 3. 実装理由: パターン#06の射撃ボタンなし自動発砲を実現するため
+   *
+   * @returns 発砲した場合 true
+   */
+  private fireInVisionCone(): boolean {
+    const range = this.player.visionScanTimer > 0 ? 280 : 190;
+    const target = this.findNearestTarget(range);
+    if (!target) return false;
+    const angleTo = Math.atan2(target.y - this.player.y, target.x - this.player.x);
+    const diff = Math.abs(Math.atan2(Math.sin(angleTo - this.player.angle), Math.cos(angleTo - this.player.angle)));
+    if (diff <= 0.48) {
+      this.fireInDirection(Math.cos(angleTo), Math.sin(angleTo));
+      return true;
+    }
+    return false;
+  }
+
+  /**
+   * 1. 処理名: 指定方向への射撃
+   * 2. 処理概要: 弾薬を消費して指定ベクトル方向へ弾丸を生成する
+   * 3. 実装理由: 手動スティック照準・視界コーン射撃・オート射撃の共通発射口とするため
+   *
+   * @param dx X方向成分
+   * @param dy Y方向成分
+   * @returns なし
+   */
+  public fireInDirection(dx: number, dy: number): void {
+    const len = Math.hypot(dx, dy) || 1;
+    this.projectiles.push({
+      x: this.player.x,
+      y: this.player.y,
+      vx: (dx / len) * 420,
+      vy: (dy / len) * 420,
+      radius: 5,
+      ttl: 1.2,
+      damage: 20,
+      color: '#2563eb',
+      kind: 'bullet',
+    });
+    if (this.player.ammo > 0) {
+      this.player.ammo -= 1;
+    }
+  }
+
+  /**
+   * 1. 処理名: 拡散射撃
+   * 2. 処理概要: 指定方向を中心に扇状に複数発の弾丸を発射する
+   * 3. 実装理由: スキル・スティック型やチャージショット等の範囲弾表現のため
+   *
+   * @param dx X方向成分
+   * @param dy Y方向成分
+   * @param count 発射弾数
+   * @returns なし
+   */
+  public fireSpread(dx: number, dy: number, count: number): void {
+    const baseAngle = Math.atan2(dy, dx);
+    const spread = 0.16;
+    const start = -((count - 1) * spread) / 2;
+    for (let i = 0; i < count; i += 1) {
+      const a = baseAngle + start + i * spread;
+      this.fireInDirection(Math.cos(a), Math.sin(a));
+    }
+  }
+
+  /**
+   * 1. 処理名: 範囲攻撃（AoE）発射
+   * 2. 処理概要: プレイヤー周辺の指定オフセット位置へ範囲攻撃エフェクトを生成する
+   * 3. 実装理由: MOBAスキルやグレネード投擲・呪文ドラッグの着弾判定を再現するため
+   *
+   * @param dx 相対X入力
+   * @param dy 相対Y入力
+   * @returns なし
+   */
+  public fireAoe(dx: number, dy: number): void {
+    const tx = this.clampX(this.player.x + dx * 120);
+    const ty = this.clampY(this.player.y + dy * 120);
+    this.projectiles.push({
+      x: tx,
+      y: ty,
+      vx: 0,
+      vy: 0,
+      radius: 46,
+      ttl: 0.45,
+      damage: 45,
+      color: '#7c3aed',
+      kind: 'aoe',
+    });
+    for (const actor of this.actors) {
+      if (actor.type === 'actor_enemy' && actor.hp > 0 && Math.hypot(actor.x - tx, actor.y - ty) <= 60) {
+        actor.hp = Math.max(0, actor.hp - 45);
+        if (actor.hp <= 0) actor.respawnTimer = 2.5;
+      }
+    }
+  }
+
+  /**
+   * 1. 処理名: 近接コンボ実行
+   * 2. 処理概要: コンボ段数を進めて前方へ斬撃エフェクトを生成する
+   * 3. 実装理由: 全面ジェスチャー型の短タップ3段コンボ等をデータ駆動で再現するため
+   *
+   * @returns なし
+   */
+  public performMeleeCombo(): void {
+    this.player.comboStep = (this.player.comboStep % 3) + 1;
+    this.projectiles.push({
+      x: this.player.x + Math.cos(this.player.angle) * 28,
+      y: this.player.y + Math.sin(this.player.angle) * 28,
+      vx: 0,
+      vy: 0,
+      radius: 28,
+      ttl: 0.22,
+      damage: 25,
+      color: '#d97706',
+      kind: 'slash',
+    });
+    this.logEvent(`MELEE_COMBO_${this.player.comboStep}`);
+  }
+
+  /**
+   * 1. 処理名: 全方位必殺バースト
+   * 2. 処理概要: 必殺ゲージを消費して8方向へ弾丸を発射する
+   * 3. 実装理由: パターン#01等の必殺ボタン挙動を再現するため
+   *
+   * @returns なし
+   */
+  public performUltBurst(): void {
+    this.player.ultCharge = 0;
+    for (let i = 0; i < 8; i += 1) {
+      const a = (Math.PI * 2 * i) / 8;
+      this.fireInDirection(Math.cos(a), Math.sin(a));
+    }
+    this.logEvent('ULT_BURST');
+  }
+
+  /**
+   * 1. 処理名: 回避ダッシュ実行
+   * 2. 処理概要: 現在の向きへプレイヤーを瞬間移動させダッシュタイマーを設定する
+   * 3. 実装理由: フリック回避や回避ボタンの移動感触を再現するため
+   *
+   * @returns なし
+   */
+  public performDash(): void {
+    this.player.x = this.clampX(this.player.x + Math.cos(this.player.angle) * 48);
+    this.player.y = this.clampY(this.player.y + Math.sin(this.player.angle) * 48);
+    this.player.dashTimer = 0.25;
+    this.logEvent('DASH_ROLL');
+  }
+
+  /**
+   * 1. 処理名: 車両乗降切替
+   * 2. 処理概要: 徒歩状態と車両運転状態をトグルし、対応する state.inVehicle を同期する
+   * 3. 実装理由: パターン#11・#12の乗降によるUI一括切替を実現するため
+   *
+   * @returns なし
+   */
+  public toggleVehicle(): void {
+    this.player.inVehicle = !this.player.inVehicle;
+    this.state.inVehicle = this.player.inVehicle;
+    this.player.vehicleSpeed = 0;
+    const car = this.actors.find((a) => a.type === 'actor_vehicle');
+    if (car) {
+      car.occupied = this.player.inVehicle;
+    }
+    this.logEvent(this.player.inVehicle ? 'ENTER_VEHICLE' : 'EXIT_VEHICLE');
+  }
+
+  /**
+   * 1. 処理名: 宝箱開封または攻撃
+   * 2. 処理概要: 近接する宝箱があれば開封し、なければオート攻撃を実行する
+   * 3. 実装理由: パターン#07の接近コンテキスト変容ボタンの動作を実現するため
+   *
+   * @returns なし
+   */
+  public interactOrAttack(): void {
+    if (!this.interactNearestChest()) {
+      this.fireAutoNearest();
+    }
+  }
+
+  /**
+   * 1. 処理名: 最寄り宝箱開封
+   * 2. 処理概要: 84px以内の未開封宝箱を開封済みにする
+   * 3. 実装理由: 宝箱接近時の調べるボタンおよび兼用ボタンの動作を共通化するため
+   *
+   * @returns 開封した場合 true
+   */
+  public interactNearestChest(): boolean {
+    const chest = this.actors.find(
+      (a) => a.type === 'actor_chest' && !a.opened && Math.hypot(a.x - this.player.x, a.y - this.player.y) <= 84,
+    );
+    if (!chest) return false;
+    chest.opened = true;
+    this.logEvent('OPEN_CHEST');
+    return true;
+  }
+
+  /**
+   * 1. 処理名: 採取または攻撃
+   * 2. 処理概要: 近接する資源・敵へダメージを与える
+   * 3. 実装理由: パターン#10サバイバルの攻撃/採取兼用ボタンを実現するため
+   *
+   * @returns なし
+   */
+  public gatherOrAttack(): void {
+    if (!this.fireAutoNearest()) {
+      this.performMeleeCombo();
+    }
+  }
+
+  /**
+   * 1. 処理名: 建築物設置
+   * 2. 処理概要: プレイヤー前方に選択中の建築物（壁または砲台）を配置する
+   * 3. 実装理由: パターン#10の建築モード中の設置ボタンを実現するため
+   *
+   * @returns なし
+   */
+  public placeBuilding(): void {
+    this.actors.push({
+      id: `bld_${Date.now()}`,
+      type: 'actor_building',
+      name: this.player.buildSelected === 'turret' ? '砲台' : '壁',
+      x: this.clampX(this.player.x + Math.cos(this.player.angle) * 44),
+      y: this.clampY(this.player.y + Math.sin(this.player.angle) * 44),
+      angle: 0,
+      hp: 120,
+      maxHp: 120,
+      opened: false,
+      occupied: false,
+      patrolSpeed: 0,
+      patrolDir: 1,
+      respawn: false,
+      respawnTimer: 0,
+      buildingKind: this.player.buildSelected,
+    });
+    this.logEvent(`PLACE_${this.player.buildSelected.toUpperCase()}`);
+  }
+
+  /**
+   * 1. 処理名: 状態フラグトグル
+   * 2. 処理概要: state[key] の真偽値を反転しプレイヤー同期フラグへ反映する
+   * 3. 実装理由: メニューや切替ボタンから汎用的に状態変数を操作するため
+   *
+   * @param key 状態変数名
+   * @returns なし
+   */
+  public toggleStateKey(key: string): void {
+    if (!key) return;
+    this.state[key] = !this.state[key];
+    this.syncPlayerFromState(key);
+  }
+
+  /**
+   * 1. 処理名: 状態フラグ値設定
+   * 2. 処理概要: state[key] へ指定値を設定しプレイヤー同期フラグへ反映する
+   * 3. 実装理由: 固定値切替アクションをデータ駆動で実行するため
+   *
+   * @param key 状態変数名
+   * @param value 設定値
+   * @returns なし
+   */
+  public setStateKey(key: string, value: StatePrimitive): void {
+    if (!key) return;
+    this.state[key] = value;
+    this.syncPlayerFromState(key);
+  }
+
+  /**
+   * 1. 処理名: 状態値巡回切替
+   * 2. 処理概要: 候補配列の次の値へ state[key] を順番に切り替える
+   * 3. 実装理由: 端末レイアウト比率（tablet/phone）などの複数値切替に対応するため
+   *
+   * @param key 状態変数名
+   * @param values 候補値配列
+   * @returns なし
+   */
+  public cycleStateKey(key: string, values: StatePrimitive[]): void {
+    if (!key || values.length === 0) return;
+    const currentIdx = values.indexOf(this.state[key]);
+    const nextIdx = (currentIdx + 1) % values.length;
+    this.state[key] = values[nextIdx];
+    this.syncPlayerFromState(key);
+  }
+
+  /**
+   * 1. 処理名: 状態フラグ→プレイヤー同期
+   * 2. 処理概要: state マップの特定キー変更をプレイヤー状態プロパティへ反映する
+   * 3. 実装理由: 汎用アクション toggle_state 等からモード切替を即時反映させるため
+   *
+   * @param key 変更された状態キー
+   * @returns なし
+   */
+  private syncPlayerFromState(key: string): void {
+    if (key === 'inVehicle') this.player.inVehicle = Boolean(this.state.inVehicle);
+    if (key === 'stealth') this.player.stealth = Boolean(this.state.stealth);
+    if (key === 'autoMode') this.player.autoMode = Boolean(this.state.autoMode);
+    if (key === 'buildMode') this.player.buildMode = Boolean(this.state.buildMode);
+  }
+
+  /**
+   * 1. 処理名: 入力イベントログ記録
+   * 2. 処理概要: 最新の入力イベントを先頭に追加し最大20件を保持する
+   * 3. 実装理由: 実行モード下部バーやテストでアクション発火を確認するため
+   *
+   * @param message ログメッセージ
+   * @returns なし
+   */
+  public logEvent(message: string): void {
+    this.inputLogs.unshift(message);
+    if (this.inputLogs.length > 20) {
+      this.inputLogs.length = 20;
+    }
+  }
+
+  /**
+   * 1. 処理名: 最寄り攻撃対象検索
+   * 2. 処理概要: 指定射程内でプレイヤーに最も近い生存中の敵または資源を返す
+   * 3. 実装理由: オートエイムおよび視界コーン射撃の共通ターゲット選定のため
+   *
+   * @param maxRange 最大検索距離（px）
+   * @returns 最寄りアクター（見つからない場合は undefined）
+   */
+  private findNearestTarget(maxRange: number): RuntimeActorEntity | undefined {
+    let best: RuntimeActorEntity | undefined;
+    let bestDist = maxRange;
+    for (const actor of this.actors) {
+      if ((actor.type === 'actor_enemy' || actor.type === 'actor_resource') && actor.hp > 0) {
+        const d = Math.hypot(actor.x - this.player.x, actor.y - this.player.y);
+        if (d <= bestDist) {
+          bestDist = d;
+          best = actor;
+        }
+      }
+    }
+    return best;
+  }
+
+  /**
+   * 1. 処理名: X座標クランプ
+   * 2. 処理概要: X座標をキャンバス内安全領域に収める
+   * 3. 実装理由: プレイヤーや敵が画面外へ飛び出すのを防ぐため
+   *
+   * @param x 元のX座標
+   * @returns クランプ後X座標
+   */
+  private clampX(x: number): number {
+    return Math.max(20, Math.min(this.project.canvas.width - 20, x));
+  }
+
+  /**
+   * 1. 処理名: Y座標クランプ
+   * 2. 処理概要: Y座標をHUD下部から画面下端までの安全領域に収める
+   * 3. 実装理由: プレイヤーがHUD領域や画面外へ飛び出すのを防ぐため
+   *
+   * @param y 元のY座標
+   * @returns クランプ後Y座標
+   */
+  private clampY(y: number): number {
+    return Math.max(58, Math.min(this.project.canvas.height - 20, y));
+  }
+}

@@ -1,0 +1,62 @@
+{
+  "schemaVersion": "1.0.0",
+  "meta": {
+    "id": "onehand-floating",
+    "name": "01. ワンハンド・フローティング型",
+    "description": "縦持ち片手操作。画面下半分どこを触っても移動原点が出現し、停止中は最寄りの敵へ自動連射、右下 [!] で全方位必殺バーストを発動する。",
+    "tags": ["portrait", "one-hand", "floating", "auto-aim"]
+  },
+  "canvas": {
+    "orientation": "portrait",
+    "width": 390,
+    "height": 680,
+    "safeArea": { "top": 14, "right": 12, "bottom": 18, "left": 12 },
+    "hudClearanceZones": [{ "x": 0, "y": 0, "w": 390, "h": 54 }]
+  },
+  "initialState": {
+    "leftHanded": false
+  },
+  "actors": [
+    {
+      "id": "player_1",
+      "type": "actor_player",
+      "name": "プレイヤー",
+      "x": 195,
+      "y": 280,
+      "angle": -1.57,
+      "props": {
+        "speed": 185,
+        "maxHp": 100,
+        "maxAmmo": 99,
+        "initialUlt": 100,
+        "autoAttackMode": "on_stop",
+        "autoAttackRange": 280,
+        "autoAttackCooldown": 0.28
+      }
+    },
+    { "id": "enemy_1", "type": "actor_enemy", "name": "敵A", "x": 110, "y": 140, "props": { "maxHp": 60, "patrolSpeed": 48, "respawn": true } },
+    { "id": "enemy_2", "type": "actor_enemy", "name": "敵B", "x": 280, "y": 170, "props": { "maxHp": 60, "patrolSpeed": 42, "respawn": true } }
+  ],
+  "controls": [
+    {
+      "id": "oh_move",
+      "type": "ui_move_stick",
+      "name": "全面フローティング移動",
+      "targetActorId": "player_1",
+      "transform": { "x": 195, "y": 530, "r": 58, "knobR": 24, "mirrorOnLeftHanded": false },
+      "appearance": { "shape": "circle", "label": "MOVE", "color": "#2563eb", "annotation": "FLOATING LOWER HALF" },
+      "behavior": { "floating": true, "touchArea": { "x": 0, "y": 340, "w": 390, "h": 340 }, "deadzone": 0.14 },
+      "actions": { "onMove": { "type": "move" } }
+    },
+    {
+      "id": "oh_ult",
+      "type": "ui_button",
+      "name": "必殺ボタン",
+      "targetActorId": "player_1",
+      "zIndex": 10,
+      "transform": { "x": 326, "y": 592, "r": 32, "mirrorOnLeftHanded": true },
+      "appearance": { "shape": "circle", "label": "!", "subLabel": "{ultCharge}%", "color": "#d97706", "primary": true, "annotation": "ULT BURST" },
+      "actions": { "onPress": { "type": "ult_burst" } }
+    }
+  ]
+}

@@ -1,0 +1,80 @@
+{
+  "schemaVersion": "1.0.0",
+  "meta": {
+    "id": "vision-autofire",
+    "name": "06. 視界方向エイム＋自動射撃型",
+    "description": "射撃ボタンを持たず、右スティックで扇形の視界コーンを回転させて敵が視界に入った瞬間に自動発砲する。",
+    "tags": ["landscape", "vision-cone", "auto-fire"]
+  },
+  "canvas": {
+    "orientation": "landscape",
+    "width": 760,
+    "height": 440,
+    "safeArea": { "top": 10, "right": 14, "bottom": 10, "left": 14 },
+    "hudClearanceZones": [{ "x": 0, "y": 0, "w": 760, "h": 52 }]
+  },
+  "initialState": { "leftHanded": false },
+  "actors": [
+    {
+      "id": "player_1",
+      "type": "actor_player",
+      "name": "プレイヤー",
+      "x": 260,
+      "y": 220,
+      "props": { "speed": 175, "maxHp": 100, "maxAmmo": 16, "autoAttackMode": "in_vision_cone", "autoAttackCooldown": 0.25 }
+    },
+    { "id": "enemy_1", "type": "actor_enemy", "name": "敵A", "x": 460, "y": 210, "props": { "maxHp": 60, "patrolSpeed": 45, "respawn": true } }
+  ],
+  "controls": [
+    {
+      "id": "vs_move",
+      "type": "ui_move_stick",
+      "name": "左移動スティック",
+      "transform": { "x": 112, "y": 336, "r": 56, "knobR": 23, "mirrorOnLeftHanded": true },
+      "appearance": { "shape": "circle", "label": "MOVE", "color": "#2563eb" },
+      "behavior": { "floating": true, "touchArea": { "x": 0, "y": 56, "w": 342, "h": 384 } },
+      "actions": { "onMove": { "type": "move" } }
+    },
+    {
+      "id": "vs_cone",
+      "type": "ui_aim_stick",
+      "name": "視界向きスティック",
+      "transform": { "x": 650, "y": 332, "r": 50, "knobR": 20, "mirrorOnLeftHanded": true },
+      "appearance": { "shape": "circle", "label": "視界向き", "subLabel": "AUTO-FIRE", "color": "#0284c7", "annotation": "NO FIRE BTN / VISION AIM" },
+      "behavior": { "visionConeOnly": true, "deadzone": 0.1 },
+      "actions": { "onMove": { "type": "rotate_vision" } }
+    },
+    {
+      "id": "vs_skill",
+      "type": "ui_button",
+      "name": "スキャンスキル",
+      "transform": { "x": 668, "y": 246, "r": 26, "mirrorOnLeftHanded": true },
+      "appearance": { "shape": "circle", "label": "スキル", "subLabel": "SCAN" },
+      "actions": { "onPress": { "type": "scan_vision" } }
+    },
+    {
+      "id": "vs_heal",
+      "type": "ui_button",
+      "name": "回復",
+      "transform": { "x": 566, "y": 306, "r": 25, "mirrorOnLeftHanded": true },
+      "appearance": { "shape": "circle", "label": "回復", "subLabel": "MED" },
+      "actions": { "onPress": { "type": "heal" } }
+    },
+    {
+      "id": "vs_reload",
+      "type": "ui_button",
+      "name": "リロード",
+      "transform": { "x": 570, "y": 372, "r": 24, "mirrorOnLeftHanded": true },
+      "appearance": { "shape": "circle", "label": "リロ", "subLabel": "{ammo}/{maxAmmo}" },
+      "actions": { "onPress": { "type": "reload" } }
+    },
+    {
+      "id": "vs_pickup",
+      "type": "ui_button",
+      "name": "拾う/替",
+      "transform": { "x": 500, "y": 396, "w": 78, "h": 32, "mirrorOnLeftHanded": true },
+      "appearance": { "shape": "pill", "label": "拾う/替" },
+      "actions": { "onPress": { "type": "cycle_weapon" } }
+    }
+  ]
+}

@@ -1,0 +1,61 @@
+{
+  "schemaVersion": "1.0.0",
+  "meta": {
+    "id": "turbo-squad",
+    "name": "09. 二役ターボ＋単一呪文型",
+    "description": "停止中オート射撃＋大型 [ターボ] 長押し（移動中はダッシュ加速／停止中は攻撃速度UPの二役）＋単一範囲ドラッグ呪文。",
+    "tags": ["landscape", "squad", "turbo-dual", "aoe"]
+  },
+  "canvas": {
+    "orientation": "landscape",
+    "width": 760,
+    "height": 440,
+    "safeArea": { "top": 10, "right": 14, "bottom": 10, "left": 14 },
+    "hudClearanceZones": [{ "x": 0, "y": 0, "w": 760, "h": 52 }]
+  },
+  "initialState": { "leftHanded": false },
+  "actors": [
+    {
+      "id": "player_1",
+      "type": "actor_player",
+      "name": "スクワッドリーダー",
+      "x": 260,
+      "y": 220,
+      "props": { "speed": 180, "maxHp": 120, "maxAmmo": 99, "autoAttackMode": "on_stop", "autoAttackCooldown": 0.35, "squadCount": 3 }
+    },
+    { "id": "enemy_1", "type": "actor_enemy", "name": "敵A", "x": 500, "y": 170, "props": { "maxHp": 80, "patrolSpeed": 45, "respawn": true } }
+  ],
+  "controls": [
+    {
+      "id": "tb_move",
+      "type": "ui_move_stick",
+      "name": "スクワッド移動",
+      "transform": { "x": 112, "y": 336, "r": 56, "knobR": 23, "mirrorOnLeftHanded": true },
+      "appearance": { "shape": "circle", "label": "SQUAD MOVE", "color": "#2563eb" },
+      "behavior": { "floating": true, "touchArea": { "x": 0, "y": 56, "w": 365, "h": 384 } },
+      "actions": { "onMove": { "type": "move" } }
+    },
+    {
+      "id": "tb_turbo",
+      "type": "ui_button",
+      "name": "二役ターボボタン",
+      "transform": { "x": 656, "y": 348, "r": 46, "mirrorOnLeftHanded": true },
+      "appearance": { "shape": "circle", "label": "ターボ", "subLabel": "{turboText}", "primary": true, "annotation": "DUAL: DASH / RAPID ATK" },
+      "behavior": { "holdable": true },
+      "actions": {
+        "onPress": { "type": "turbo_dual", "params": { "value": 1 } },
+        "onHold": { "type": "turbo_dual", "params": { "value": 1 } },
+        "onRelease": { "type": "turbo_dual", "params": { "value": 0 } }
+      }
+    },
+    {
+      "id": "tb_spell",
+      "type": "ui_aim_stick",
+      "name": "範囲呪文スティック",
+      "transform": { "x": 662, "y": 246, "r": 33, "knobR": 14, "mirrorOnLeftHanded": true },
+      "appearance": { "shape": "circle", "label": "呪文", "subLabel": "DRAG", "color": "#7c3aed", "annotation": "SINGLE AIM SPELL" },
+      "behavior": { "releaseFire": true, "aoePreview": true, "cancelMode": "center" },
+      "actions": { "onAimRelease": { "type": "fire_aoe" } }
+    }
+  ]
+}
