@@ -1,0 +1,3289 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <title>見下ろし型アクション 仮想コントローラーUI図鑑（全12種）</title>
+  <!-- Tailwind CSS CDN -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- Google Fonts: Inter & JetBrains Mono & Noto Sans JP -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;700&family=Noto+Sans+JP:wght@400;500;700&display=swap" rel="stylesheet" />
+
+  <style>
+    :root {
+      --bg-paper: #f8fafc;
+      --grid-line: rgba(148, 163, 184, 0.22);
+      --ink-main: #0f172a;
+      --accent-blue: #2563eb;
+    }
+
+    * {
+      box-sizing: border-box;
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    body {
+      font-family: 'Inter', 'Noto Sans JP', system-ui, -apple-system, sans-serif;
+      background-color: var(--bg-paper);
+      color: var(--ink-main);
+      margin: 0;
+      padding: 0;
+      overflow-x: hidden;
+      background-image:
+        linear-gradient(to right, var(--grid-line) 1px, transparent 1px),
+        linear-gradient(to bottom, var(--grid-line) 1px, transparent 1px);
+      background-size: 24px 24px;
+    }
+
+    .font-mono-spec {
+      font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+    }
+
+    /* シミュレーターキャンバスのタッチ干渉を完全に防止 */
+    #simCanvas {
+      display: block;
+      touch-action: none;
+      user-select: none;
+      -webkit-user-select: none;
+      cursor: crosshair;
+      background: #ffffff;
+    }
+
+    /* カスタムスクロールバー */
+    .thin-scroll::-webkit-scrollbar {
+      width: 6px;
+      height: 6px;
+    }
+    .thin-scroll::-webkit-scrollbar-track {
+      background: transparent;
+    }
+    .thin-scroll::-webkit-scrollbar-thumb {
+      background: #cbd5e1;
+      border-radius: 9999px;
+    }
+    .thin-scroll::-webkit-scrollbar-thumb:hover {
+      background: #94a3b8;
+    }
+
+    /* スマホ・全画面フレームモード (iOS Safari 100dvh対応) */
+    body.is-fullscreen {
+      overflow: hidden;
+      height: 100dvh;
+      width: 100vw;
+      background: #0f172a;
+      background-image: none;
+    }
+
+    body.is-fullscreen #appHeader,
+    body.is-fullscreen #sidebarPanel,
+    body.is-fullscreen #mobilePatternBar,
+    body.is-fullscreen #inspectorPanel,
+    body.is-fullscreen #stageHeader,
+    body.is-fullscreen #stageFooter {
+      display: none !important;
+    }
+
+    body.is-fullscreen #mainLayout {
+      padding: 0 !important;
+      margin: 0 !important;
+      max-width: none !important;
+      display: block !important;
+      height: 100dvh;
+      width: 100vw;
+    }
+
+    body.is-fullscreen #stageWrapper {
+      position: fixed;
+      inset: 0;
+      z-index: 50;
+      width: 100vw;
+      height: 100dvh;
+      padding: env(safe-area-inset-top, 0px) env(safe-area-inset-right, 0px) env(safe-area-inset-bottom, 0px) env(safe-area-inset-left, 0px);
+      background: #0f172a;
+      border: none !important;
+      border-radius: 0 !important;
+      box-shadow: none !important;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    body.is-fullscreen #canvasContainer {
+      width: 100% !important;
+      height: 100% !important;
+      padding: 4px !important;
+      border: none !important;
+      border-radius: 0 !important;
+      background: #0f172a !important;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    body.is-fullscreen #deviceBezel {
+      border-radius: 12px !important;
+      border-width: 2px !important;
+      border-color: #334155 !important;
+      box-shadow: 0 0 0 1px rgba(255,255,255,0.08) !important;
+      max-width: 100%;
+      max-height: 100%;
+    }
+
+    /* 全画面中の極小フローティングバー */
+    #fsFloatingBar {
+      display: none;
+    }
+
+    body.is-fullscreen #fsFloatingBar {
+      display: flex;
+      position: fixed;
+      top: max(6px, env(safe-area-inset-top, 6px));
+      left: 50%;
+      transform: translateX(-50%);
+      z-index: 60;
+    }
+  </style>
+</head>
+<body class="min-h-screen flex flex-col">
+
+  <!-- ===== トップナビゲーション / ツールバー ===== -->
+  <header id="appHeader" class="sticky top-0 z-30 bg-white/90 backdrop-blur-md border-b border-slate-200 px-3 sm:px-5 py-2.5">
+    <div class="max-w-[1600px] mx-auto flex flex-wrap items-center justify-between gap-2">
+      <!-- タイトル -->
+      <div class="flex items-center gap-2.5">
+        <div class="w-8 h-8 rounded-lg border-2 border-slate-900 bg-slate-50 flex items-center justify-center font-mono-spec font-bold text-xs shadow-sm">
+          UI
+        </div>
+        <div>
+          <div class="flex items-center gap-2">
+            <h1 class="text-sm sm:text-base font-bold tracking-tight text-slate-900">仮想コントローラーUI図鑑</h1>
+            <span class="hidden sm:inline-block font-mono-spec text-[10px] font-semibold px-1.5 py-0.5 rounded bg-blue-50 text-blue-700 border border-blue-200">
+              12 PATTERNS / WIREFRAME
+            </span>
+          </div>
+          <p class="text-[11px] text-slate-500 hidden md:block">
+            見下ろし型アクション向けタッチUI設計アーカイブ（ドラッグ・スワイプ・マルチタッチ・WASD操作対応）
+          </p>
+        </div>
+      </div>
+
+      <!-- ワイヤーフレーム表示オプション＆全画面ボタン -->
+      <div class="flex flex-wrap items-center gap-1.5 sm:gap-2">
+        <button id="toggleGrid" type="button" class="wf-toggle px-2.5 py-1.5 rounded-lg text-xs font-medium border transition flex items-center gap-1 bg-slate-900 text-white border-slate-900">
+          <span class="font-mono-spec text-[10px]">#</span> グリッド
+        </button>
+        <button id="toggleThumb" type="button" class="wf-toggle px-2.5 py-1.5 rounded-lg text-xs font-medium border transition flex items-center gap-1 bg-white text-slate-700 border-slate-300 hover:bg-slate-50">
+          <span class="font-mono-spec text-[10px]">◎</span> サムゾーン
+        </button>
+        <button id="toggleAnnot" type="button" class="wf-toggle px-2.5 py-1.5 rounded-lg text-xs font-medium border transition flex items-center gap-1 bg-slate-900 text-white border-slate-900">
+          <span class="font-mono-spec text-[10px]">Aa</span> 設計注釈
+        </button>
+        <button id="toggleSafe" type="button" class="wf-toggle px-2.5 py-1.5 rounded-lg text-xs font-medium border transition flex items-center gap-1 bg-white text-slate-700 border-slate-300 hover:bg-slate-50">
+          <span class="font-mono-spec text-[10px]">[]</span> HUD枠
+        </button>
+        <button id="btnFullscreenTop" type="button" class="px-3 py-1.5 rounded-lg text-xs font-semibold bg-blue-600 text-white hover:bg-blue-700 transition shadow-sm flex items-center gap-1.5">
+          <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M4 8V4h4M20 8V4h-4M4 16v4h4M20 16v4h-4" />
+          </svg>
+          全画面
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <!-- ===== スマホ用 横スクロール パターン選択バー (lg未満で表示) ===== -->
+  <div id="mobilePatternBar" class="lg:hidden bg-white border-b border-slate-200 px-3 py-2 overflow-x-auto thin-scroll">
+    <div id="mobilePatternList" class="flex items-center gap-1.5 w-max"></div>
+  </div>
+
+  <!-- ===== 全画面モード時の極小フローティング操作バー ===== -->
+  <div id="fsFloatingBar" class="items-center gap-1 px-2 py-1 rounded-full bg-slate-900/85 backdrop-blur-md border border-slate-600/80 text-white shadow-lg text-xs">
+    <button id="fsPrevBtn" type="button" class="w-7 h-7 rounded-full hover:bg-slate-700 flex items-center justify-center font-bold" title="前のパターン">‹</button>
+    <span id="fsPatternLabel" class="font-mono-spec text-[11px] px-1.5 max-w-[170px] sm:max-w-[260px] truncate font-semibold">#01 ワンハンド</span>
+    <button id="fsNextBtn" type="button" class="w-7 h-7 rounded-full hover:bg-slate-700 flex items-center justify-center font-bold" title="次のパターン">›</button>
+    <div class="w-px h-4 bg-slate-600 mx-0.5"></div>
+    <button id="fsResetBtn" type="button" class="px-2 py-1 rounded-full hover:bg-slate-700 text-[11px]" title="リセット">↺</button>
+    <button id="fsExitBtn" type="button" class="px-2.5 py-1 rounded-full bg-red-600/90 hover:bg-red-500 text-[11px] font-semibold" title="全画面終了 (Esc)">終了</button>
+  </div>
+
+  <!-- ===== メイン 3カラムレイアウト ===== -->
+  <main id="mainLayout" class="flex-1 max-w-[1600px] w-full mx-auto p-3 sm:p-4 grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
+
+    <!-- 左カラム：パターン一覧カタログ (デスクトップ表示) -->
+    <aside id="sidebarPanel" class="hidden lg:flex lg:col-span-3 flex-col bg-white border border-slate-200 rounded-2xl shadow-sm overflow-hidden max-h-[calc(100vh-88px)] sticky top-[70px]">
+      <div class="px-3.5 py-3 border-b border-slate-200 bg-slate-50/80 flex items-center justify-between">
+        <span class="font-mono-spec text-xs font-bold text-slate-700 uppercase tracking-wider">Catalog (12)</span>
+        <span id="totalProgressBadge" class="font-mono-spec text-[11px] px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 font-semibold">0/36 達成</span>
+      </div>
+      <div id="desktopPatternList" class="p-2 space-y-1.5 overflow-y-auto thin-scroll flex-1"></div>
+    </aside>
+
+    <!-- 中央カラム：インタラクティブ・ワイヤーフレーム・シミュレーター -->
+    <section id="stageWrapper" class="lg:col-span-6 bg-white border border-slate-200 rounded-2xl shadow-sm overflow-hidden flex flex-col">
+      <!-- ステージヘッダー -->
+      <div id="stageHeader" class="px-3.5 py-2.5 border-b border-slate-200 bg-slate-50/80 flex flex-wrap items-center justify-between gap-2">
+        <div class="flex items-center gap-2 min-w-0">
+          <span id="stageNumBadge" class="font-mono-spec text-xs font-bold px-2 py-0.5 rounded bg-slate-900 text-white">#01</span>
+          <h2 id="stageTitle" class="text-sm font-bold text-slate-900 truncate">ワンハンド・フローティング型</h2>
+          <span id="stageOrientBadge" class="font-mono-spec text-[10px] px-1.5 py-0.5 rounded border border-slate-300 bg-white text-slate-600 shrink-0">縦持ち</span>
+        </div>
+        <div class="flex items-center gap-1.5">
+          <span id="liveStateBadge" class="font-mono-spec text-[10px] font-bold px-2 py-0.5 rounded-full bg-blue-50 text-blue-700 border border-blue-200">READY</span>
+          <button id="btnResetSim" type="button" class="px-2.5 py-1 rounded-lg text-xs font-medium bg-white border border-slate-300 text-slate-700 hover:bg-slate-100 transition">
+            リセット
+          </button>
+          <button id="btnFullscreenStage" type="button" class="px-2.5 py-1 rounded-lg text-xs font-medium bg-slate-900 text-white hover:bg-slate-700 transition">
+            全画面
+          </button>
+        </div>
+      </div>
+
+      <!-- キャンバス表示エリア -->
+      <div id="canvasContainer" class="p-3 sm:p-5 bg-slate-100/70 flex items-center justify-center min-h-[340px] sm:min-h-[460px] relative">
+        <div id="deviceBezel" class="relative rounded-[22px] border-[3px] border-slate-800 bg-white shadow-xl overflow-hidden transition-all duration-200">
+          <canvas id="simCanvas"></canvas>
+        </div>
+      </div>
+
+      <!-- ステージフッター（操作ヒント） -->
+      <div id="stageFooter" class="px-3.5 py-2 border-t border-slate-200 bg-slate-50 text-[11px] text-slate-600 flex flex-wrap items-center justify-between gap-2">
+        <div class="flex items-center gap-2">
+          <span class="font-mono-spec px-1.5 py-0.5 rounded bg-slate-200 text-slate-800 font-semibold">HINT</span>
+          <span id="stageHintText">左エリアをドラッグで移動、右側のボタンやスティックを操作できます。PCではWASDで移動同時操作も可能です。</span>
+        </div>
+        <span class="font-mono-spec text-[10px] text-slate-400">MULTI-TOUCH &amp; MOUSE READY</span>
+      </div>
+    </section>
+
+    <!-- 右カラム：UI/UX設計スペック・体験ミッション・入力ログ -->
+    <aside id="inspectorPanel" class="lg:col-span-3 space-y-3">
+      <!-- 基本スペック＆解説カード -->
+      <div class="bg-white border border-slate-200 rounded-2xl shadow-sm p-3.5 space-y-3">
+        <div class="flex items-center justify-between border-b border-slate-100 pb-2">
+          <span class="font-mono-spec text-xs font-bold text-slate-800">UI/UX SPEC SHEET</span>
+          <span id="specExamplesShort" class="text-[11px] font-medium text-blue-600 truncate max-w-[170px]"></span>
+        </div>
+
+        <div class="grid grid-cols-2 gap-2 text-xs">
+          <div class="p-2 rounded-xl bg-slate-50 border border-slate-100">
+            <div class="font-mono-spec text-[10px] text-slate-400">AIM SYSTEM</div>
+            <div id="specAimType" class="font-semibold text-slate-800 mt-0.5">-</div>
+          </div>
+          <div class="p-2 rounded-xl bg-slate-50 border border-slate-100">
+            <div class="font-mono-spec text-[10px] text-slate-400">RIGHT HAND</div>
+            <div id="specRightHand" class="font-semibold text-slate-800 mt-0.5">-</div>
+          </div>
+        </div>
+
+        <div class="text-xs leading-relaxed text-slate-600">
+          <p id="specSummary"></p>
+        </div>
+
+        <div class="text-xs space-y-1.5 pt-1 border-t border-slate-100">
+          <div class="flex items-start gap-1.5">
+            <span class="font-mono-spec text-[10px] font-bold px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-700 border border-emerald-200 shrink-0 mt-0.5">強み</span>
+            <p id="specPros" class="text-slate-600 leading-relaxed"></p>
+          </div>
+          <div class="flex items-start gap-1.5">
+            <span class="font-mono-spec text-[10px] font-bold px-1.5 py-0.5 rounded bg-amber-50 text-amber-700 border border-amber-200 shrink-0 mt-0.5">課題</span>
+            <p id="specCons" class="text-slate-600 leading-relaxed"></p>
+          </div>
+          <div class="pt-1 text-[11px] text-slate-500">
+            <span class="font-semibold text-slate-700">代表作・類似事例:</span> <span id="specExamples"></span>
+          </div>
+          <div id="specResearchBox" class="hidden mt-2 p-2.5 rounded-xl bg-blue-50/70 border border-blue-100 text-[11px] text-slate-700 leading-relaxed">
+            <div class="font-mono-spec text-[10px] font-bold text-blue-700 mb-1">SIMILAR CONTROLS RESEARCH</div>
+            <p id="specResearch"></p>
+          </div>
+        </div>
+      </div>
+
+      <!-- 体験チェックリスト（ミッション） -->
+      <div class="bg-white border border-slate-200 rounded-2xl shadow-sm p-3.5 space-y-2.5">
+        <div class="flex items-center justify-between">
+          <span class="font-mono-spec text-xs font-bold text-slate-800">INTERACTION CHECKLIST</span>
+          <span id="missionCountBadge" class="font-mono-spec text-[10px] text-slate-500">0/3</span>
+        </div>
+        <ul id="missionList" class="space-y-1.5 text-xs"></ul>
+      </div>
+
+      <!-- ボタン構成リファレンス -->
+      <div class="bg-white border border-slate-200 rounded-2xl shadow-sm p-3.5 space-y-2">
+        <div class="font-mono-spec text-xs font-bold text-slate-800">CONTROL BREAKDOWN</div>
+        <div id="controlBreakdown" class="space-y-1.5 text-xs"></div>
+      </div>
+
+      <!-- リアルタイム入力イベントログ -->
+      <div class="bg-slate-900 text-slate-100 border border-slate-800 rounded-2xl shadow-sm p-3 space-y-2">
+        <div class="flex items-center justify-between">
+          <span class="font-mono-spec text-[11px] font-bold text-slate-300">INPUT EVENT LOG</span>
+          <button id="btnClearLog" type="button" class="font-mono-spec text-[10px] text-slate-400 hover:text-white">CLEAR</button>
+        </div>
+        <div id="inputLogList" class="font-mono-spec text-[11px] space-y-1 max-h-[140px] overflow-y-auto thin-scroll pr-1"></div>
+      </div>
+    </aside>
+
+  </main>
+
+  <script>
+    // =========================================================================
+    // 1. 全12種類の仮想コントローラーパターン定義データベース
+    // =========================================================================
+    const PATTERNS = [
+      {
+        id: 'onehand',
+        num: '01',
+        name: 'ワンハンド・フローティング型',
+        shortName: '片手フローティング',
+        orientation: 'portrait',
+        examples: 'アーチャー伝説、ダダサバイバー、Vampire Survivors',
+        aimType: '完全オートエイム',
+        rightHand: 'ほぼなし（停止で自動射撃＋必殺）',
+        summary: '画面下部のどこを触っても原点が出現するフローティングスティック1本で完結。移動中は回避に専念し、指を離して立ち止まると最寄りの敵へ自動で高速射撃を行います。',
+        pros: '片手で直感的に遊べ、学習コストが極めて低い。通勤中など縦持ちプレイとの相性が最高。',
+        cons: 'ターゲットの手動選択や狙い撃ち、複数スキルの使い分けなど複雑なアクションは表現しにくい。',
+        controls: [
+          { label: '全面フローティングPAD', desc: '画面下半分どこをドラッグしても原点追従で移動' },
+          { label: '停止オート攻撃', desc: 'スティックを離して停止すると最寄りの敵へ自動連射' },
+          { label: '必殺ボタン [!]', desc: 'ゲージ蓄積後、右下の単一ボタンで全方位バースト発動' }
+        ],
+        missions: [
+          { id: 'oh_move', text: '画面下部をドラッグしてフローティングスティックで移動する' },
+          { id: 'oh_stop_shoot', text: '移動を止めてオート照準射撃を敵に命中させる' },
+          { id: 'oh_ult', text: '右下の必殺ボタン [!] をタップして発動する' }
+        ]
+      },
+      {
+        id: 'gesture',
+        num: '02',
+        name: '全面ジェスチャー＋下部スキルバー型',
+        shortName: '全面ジェスチャー',
+        orientation: 'portrait',
+        examples: '白猫プロジェクト（ぷにコン）、ドラガリアロスト',
+        aimType: 'オートロック＋向き補正',
+        rightHand: 'タップ/フリック/長押し＋下部バー',
+        summary: '仮想スティック枠を持たず、画面全体がジェスチャー入力領域。ドラッグで移動、短タップでコンボ斬撃、素早いフリックで回避ロール、長押しでチャージ攻撃を使い分けます。',
+        pros: '親指1本で「移動・攻撃・回避・チャージ」を高速に行き来でき、画面の視認性も非常に高い。',
+        cons: 'ドラッグとフリック、タップと長押しの誤認識を防ぐ閾値チューニングが難易度が高い。',
+        controls: [
+          { label: 'Drag（ドラッグ）', desc: '自由な位置から全方向へ移動' },
+          { label: 'Tap / Flick / Hold', desc: '短タップ=コンボ攻撃、素早いフリック=回避、長押し=チャージ波' },
+          { label: '下部スキルバー [S1-S3/交代]', desc: '画面下端にスキルとキャラ交代を横一列配置' }
+        ],
+        missions: [
+          { id: 'gs_tap', text: '画面を短くタップして近接コンボ攻撃を出す' },
+          { id: 'gs_flick', text: '素早くフリックしてローリング回避を行う' },
+          { id: 'gs_skill', text: '長押しチャージ、または下部スキルバー [S1〜S3] を発動する' }
+        ]
+      },
+      {
+        id: 'skillstick',
+        num: '03',
+        name: 'ツインスティック＋スキル・スティック型',
+        shortName: 'スキル・スティック',
+        orientation: 'landscape',
+        examples: 'ブロスタ（Brawl Stars）',
+        aimType: 'タップ=自動 / ドラッグ=手動',
+        rightHand: '攻撃・必殺スティック＋小ボタン2個',
+        summary: '右側の攻撃・必殺ボタン自体が小型スティック。短タップで最寄りの敵へオートエイム発射、ドラッグすると射線ガイドが出て離した瞬間に発射（中心に戻すとキャンセル）します。',
+        pros: '初心者にはタップ連打、上級者には偏差撃ち・壁裏狙いを同一UIでシームレスに提供できる完成度。',
+        cons: 'ボタン数が増えると右側スティック同士の誤接触が起きるため、アクション数を4つ程度に厳選する必要がある。',
+        controls: [
+          { label: '左移動スティック', desc: 'タッチ開始位置に原点が追従するフローティング移動' },
+          { label: '右・攻撃／必殺スティック', desc: 'タップでオートエイム、ドラッグで射線表示＆リリース発射（中央戻しキャンセル）' },
+          { label: 'ガジェット [GD] / HC', desc: '攻撃スティック周囲に小型のワンタップ補助ボタンを配置' }
+        ],
+        missions: [
+          { id: 'br_tap', text: '攻撃スティックを短タップしてオートエイム射撃する' },
+          { id: 'br_drag', text: '攻撃または必殺スティックをドラッグ照準して離し発射する' },
+          { id: 'br_cancel', text: 'ドラッグ中に中心へ戻して照準キャンセルを行う' }
+        ]
+      },
+      {
+        id: 'moba',
+        num: '04',
+        name: 'MOBA／ハクスラ扇状（アーク）配列型',
+        shortName: 'MOBA扇状配列',
+        orientation: 'landscape',
+        examples: 'League of Legends: Wild Rift、ポケモンユナイト、Diablo Immortal',
+        aimType: 'スキル別ドラッグ照準＋右上キャンセル',
+        rightHand: '大攻撃＋円弧状スキル群＋補助2個',
+        summary: '右下の大型通常攻撃ボタンを中心に、右親指の可動域（円弧）に沿って3つのスキルボタンを扇状に配置。各スキルはドラッグで方向や範囲を指定し、右上[×]でキャンセル可能です。',
+        pros: '6〜8個ものアクションを右親指の自然な弧の動きだけで押し分けられる定番・高効率レイアウト。',
+        cons: 'ボタン密度が高く誤爆リスクがあるため、ボタンサイズ比・間隔・キャンセル領域の位置設計が重要。',
+        controls: [
+          { label: '右下・大型通常攻撃', desc: '最も使用頻度が高く、親指の自然な定位置に最大サイズで配置' },
+          { label: '扇状スキル [S1/S2/ULT]', desc: 'ドラッグで方向弾や範囲円を指定。右上の [×] 領域へ運ぶとキャンセル' },
+          { label: '下端補助 [回復][回避]', desc: '親指を内側に曲げて押す補助アクション枠' }
+        ],
+        missions: [
+          { id: 'mb_arc', text: '通常攻撃と扇状スキル [S1/S2/ULT] のドラッグ照準を試す' },
+          { id: 'mb_cancel', text: 'スキルをドラッグ中に右上 [× CANCEL] へ運んでキャンセルする' },
+          { id: 'mb_sub', text: '下端の [回避] または [回復] 補助ボタンを使用する' }
+        ]
+      },
+      {
+        id: 'twinstick',
+        num: '05',
+        name: '本格ツインスティック＋戦術ボタン型',
+        shortName: '本格ツインスティック',
+        orientation: 'landscape',
+        examples: 'Space Marshals 2、SAS: Zombie Assault 4',
+        aimType: '360°手動照準（外周連射）',
+        rightHand: '照準射撃スティック＋戦術機能群',
+        summary: '左で移動、右スティックで360度精密照準＋外周まで倒し続けることで連続発砲。周囲にリロード、回避ロール、投擲グレネード、左側にしゃがみ（ステルス切替）を配置します。',
+        pros: 'コンシューマのツインスティックシューターに近い高い操作精度と戦術的駆け引きを再現可能。',
+        cons: '右スティック操作中にリロードや回避を同時押ししにくいため、自動リロード補助などの配慮が必須。',
+        controls: [
+          { label: '右・照準射撃スティック', desc: '内周でレーザー照準、外周（65%以上）へ倒すと自動連射' },
+          { label: '戦術ボタン [リロ][回避][投擲]', desc: '弾倉管理・緊急回避・範囲グレネード投擲を周辺に配置' },
+          { label: '左 [しゃがみ] / 右上 [武器替]', desc: 'ステルス移動トグルとメイン／サブ武器切替' }
+        ],
+        missions: [
+          { id: 'ts_fire', text: '右スティックを外周まで倒して360°手動連射する' },
+          { id: 'ts_reload', text: '弾薬を消費して [リロ] ボタンでリロードする' },
+          { id: 'ts_tactic', text: '[しゃがみ] または [投擲] グレネードを使用する' }
+        ]
+      },
+      {
+        id: 'vision',
+        num: '06',
+        name: '視界方向エイム＋自動射撃型',
+        shortName: '視界エイム自動射撃',
+        orientation: 'landscape',
+        examples: 'Bullet Echo（バレットエコー）',
+        aimType: '扇形視界コーン内・自動発砲',
+        rightHand: '視界向きスティック（射撃ボタンなし）',
+        summary: '射撃ボタンが存在しない独自構成。右スティックで懐中電灯のような扇形視界（射程エリア）を回転させ、敵が視界コーンに入った瞬間に自動で発砲します。',
+        pros: '射撃入力の負担をなくすことで、立ち回り・索敵・視界管理・スキル判断に集中できる。',
+        cons: '「敵を見ているが撃たない」制御が難しく、意図的に視界を逸らす独特の立ち回り慣れが必要。',
+        controls: [
+          { label: '右・視界方向スティック', desc: '扇形の視界コーンを360°回転。射撃ボタンは非搭載' },
+          { label: 'コーン内自動射撃', desc: '敵が扇形の視界内に入った瞬間にロックオンし自動発砲' },
+          { label: '[スキル][回復][リロ][拾う]', desc: '視界スティック周囲に戦術アクションを配置' }
+        ],
+        missions: [
+          { id: 'vs_aim', text: '右スティックで視界コーンを回転させる' },
+          { id: 'vs_autofire', text: '敵を視界コーンに捉えて自動発砲を発生させる' },
+          { id: 'vs_skill', text: '[スキル]（視界拡大スキャン）または [回復] を使う' }
+        ]
+      },
+      {
+        id: 'context',
+        num: '07',
+        name: 'オート照準＋コンテキスト兼用型',
+        shortName: 'コンテキスト兼用',
+        orientation: 'landscape',
+        examples: 'Soul Knight（ソウルナイト）',
+        aimType: '完全オートエイム',
+        rightHand: '大攻撃（調べる兼用）＋少数ボタン',
+        summary: '弾幕回避に左手を集中させるため照準は完全オート。右下の大型攻撃ボタンは、宝箱やインタラクト対象に近づくと自動的に「調べる／開く」ボタンへと役割が切り替わります。',
+        pros: 'ボタン数を極限まで減らしつつダンジョン探索と激しい戦闘を両立。誤タップが少ない。',
+        cons: '敵と宝箱が隣接した際に「撃ちたいのに調べてしまう」競合を防ぐ優先順位設計が鍵。',
+        controls: [
+          { label: '大型攻撃／調べる兼用ボタン', desc: '通常時はオート照準射撃、宝箱の近くでは [開く] に変化' },
+          { label: '[スキル] / [特殊] / [武器替]', desc: '攻撃ボタンの周囲3点に最小限のアクションを配置' },
+          { label: '左移動スティック', desc: '弾幕を縫う繊細な移動操作に専念' }
+        ],
+        missions: [
+          { id: 'cx_shoot', text: '大型攻撃ボタンでオート照準射撃を行う' },
+          { id: 'cx_chest', text: 'フィールドの宝箱 [CHEST] に近づき、ボタンが変化したら開く' },
+          { id: 'cx_swap', text: '[武器替] または [スキル] ボタンを使用する' }
+        ]
+      },
+      {
+        id: 'cluster4',
+        num: '08',
+        name: '4ボタン高密度クラスタ型',
+        shortName: '4ボタン高密度',
+        orientation: 'landscape',
+        examples: 'Hades（iOS/Netflix版）、Hyper Light Drifter',
+        aimType: '進行方向＋弱オート補正',
+        rightHand: 'ABXY型4大アクション＋条件付きボタン',
+        summary: 'コンシューマ移植のハイスピードアクション向け。通常攻撃・回避ダッシュ・特殊攻撃・魔弾の4ボタンを同サイズで高密度配置し、「調べる」「神呼出」などは条件成立時のみ出現させます。',
+        pros: 'コンシューマ版と同等のアクション密度・コンボ手数をスマホ上でも再現可能。',
+        cons: '親指の腹で隣ボタンを誤押ししやすいため、カスタム位置調整や回避→攻撃のスライド入力対応が重要。',
+        controls: [
+          { label: '4大クラスタ [攻撃][回避][特殊][魔弾]', desc: 'ゲームパッドのABXY配置を踏襲した2×2密集構成' },
+          { label: '条件出現 [調べる*]', desc: 'インタラクト対象（宝箱等）に近づいた時のみ上側に出現' },
+          { label: '条件出現 [神呼出*]', desc: '攻撃命中でゲージが溜まった時のみ左下に出現' }
+        ],
+        missions: [
+          { id: 'c4_combo', text: '[回避] ダッシュと [攻撃]・[特殊]・[魔弾] を使い分ける' },
+          { id: 'c4_inspect', text: '対象に近づいて条件出現した [調べる*] を押す' },
+          { id: 'c4_call', text: 'ゲージを溜めて条件出現した [神呼出*] を発動する' }
+        ]
+      },
+      {
+        id: 'turbo',
+        num: '09',
+        name: '極小構成・ターボ＋単一エイム型',
+        shortName: 'ターボ＋単一呪文',
+        orientation: 'landscape',
+        examples: 'Squad Busters（スクワッド・バスターズ）',
+        aimType: '停止オート攻撃＋単一呪文ドラッグ',
+        rightHand: 'ターボ長押し＋呪文スティックの2要素',
+        summary: '移動を止めると部隊全体が自動で周囲を攻撃。右手は「移動中はダッシュ／停止中は攻撃速度UP」の二役を担う大型ターボボタンと、呪文を投げる小型スティック1つのみに圧縮。',
+        pros: '「移動・加速・ここぞの呪文」の3操作だけで奥深い駆け引きが成立し、導入障壁が極めて低い。',
+        cons: '個別ユニットの細かい指示はできないため、部隊AIの賢さとターボゲージ管理に面白さを集約する設計が必要。',
+        controls: [
+          { label: '大型 [ターボ] 長押しボタン', desc: '移動中はダッシュ加速、停止中は部隊の攻撃速度を大幅UP' },
+          { label: '単一 [呪文] スティック', desc: 'ドラッグで着弾円を指定し、離すと範囲呪文を投擲' },
+          { label: '部隊オート戦闘', desc: '移動停止すると追従するスクワッド全員が自動攻撃' }
+        ],
+        missions: [
+          { id: 'tb_dash', text: '移動しながら [ターボ] を長押ししてダッシュ加速する' },
+          { id: 'tb_rapid', text: '立ち止まって [ターボ] を長押しし、部隊の高速攻撃を発動する' },
+          { id: 'tb_spell', text: '[呪文] スティックをドラッグして範囲呪文を投げる' }
+        ]
+      },
+      {
+        id: 'survival',
+        num: '10',
+        name: 'サバイバル採取＆建築レイヤー型',
+        shortName: 'サバイバル＆建築',
+        orientation: 'landscape',
+        examples: 'Last Day on Earth: Survival、Don\'t Starve: Pocket Edition',
+        aimType: '近接・射程内オート対象選択',
+        rightHand: '攻撃/採取＋拾う＋回復＋建築レイヤー切替',
+        summary: '戦闘・素材採取・拠点建築という異質な操作が混在する構成。頻度が高い攻撃・採取・回復を親指圏に置き、反復作業を肩代わりする [AUTO] トグルと、UI全体を差し替える [建築] モードを持ちます。',
+        pros: '情報量の多いサバイバル要素を破綻なく整理でき、AUTOトグルによりスマホ特有の周回疲労を軽減できる。',
+        cons: 'モード切替やアイコン数が多くなりやすいため、戦闘中に建築ボタンを誤タップしない離隔配置が重要。',
+        controls: [
+          { label: '左 [AUTO] トグル＆[しゃがみ]', desc: 'AUTOをONにすると最寄りの資源採取や敵への攻撃を自動実行' },
+          { label: '右 [攻撃/採取][拾う][回復]', desc: '戦闘と木・岩の採取を高頻度エリアに集約' },
+          { label: '右上 [建築] レイヤー切替', desc: 'ONにすると右側の操作系が壁・タレット設置UIへ切り替わる' }
+        ],
+        missions: [
+          { id: 'sv_auto', text: '左側の [AUTO] ボタンをONにして自動採取・戦闘を観察する' },
+          { id: 'sv_gather', text: '木・岩または敵に対して [攻撃/採取] や [拾う] を行う' },
+          { id: 'sv_build', text: '右上の [建築] をONにしてフィールドへ壁/タレットを設置する' }
+        ]
+      },
+      {
+        id: 'vehicle',
+        num: '11',
+        name: '徒歩／乗車コンテキスト切替型',
+        shortName: '徒歩／乗車切替',
+        orientation: 'landscape',
+        examples: 'GTA: Chinatown Wars（モバイル版）、Payback 2',
+        aimType: '徒歩オート照準／乗車ドライブバイ',
+        rightHand: '状況に応じて操作UI一式を完全切替',
+        summary: '徒歩時は移動スティック＋攻撃・回避、車両へ乗ると左が操舵ボタン（◀/▶）、右がアクセル・後退・ドリフト・車内発砲へ丸ごと切り替わります。誤降車防止のため乗降ボタンは上へ離して配置。',
+        pros: '同一の親指ポジションで「アクション」と「ドライビング」という別ジャンルの操作系を無理なく両立。',
+        cons: '逃走中に乗降ボタンを誤爆すると致命的なため、メインボタン群からの明確な距離確保が定石。',
+        controls: [
+          { label: '徒歩：移動＋[攻撃][回避][ダッシュ]', desc: '見下ろしアクションの標準操作構成' },
+          { label: '離隔配置 [乗車 / 降車]', desc: '誤タップで車から飛び降りないよう、主ボタン群の上へ隔離' },
+          { label: '乗車：[◀][▶]操舵＋[加速][後退][ドリフト]', desc: '乗車と同時に車両専用の操作レイヤーへ一括切替' }
+        ],
+        missions: [
+          { id: 'vh_enter', text: '停まっている車に近づき [乗車] で車両UIへ切り替える' },
+          { id: 'vh_drive', text: '[加速] と [◀/▶] 操舵＋[ドリフト] で車を走らせる' },
+          { id: 'vh_exit', text: '[降車] ボタンで再び徒歩モードUIへ戻る' }
+        ]
+      },
+      {
+        id: 'gamepad_throttle',
+        num: '12',
+        name: 'ゲームパッド踏襲＋アナログスロットル型',
+        shortName: 'パッド踏襲＋スロットル',
+        orientation: 'landscape',
+        examples: 'TheftPad（GTA2ポート）、MeleePad／SunPad／EctoPad系譜 ／ スロットルスライダー類似例：GRID Autosport、Assoluto Racing、CarX Drift Racing 2、Real Drift Car Racing、Rush Rally 3',
+        aimType: '移動向き / 任意黄色サブスティック',
+        rightHand: 'パッド配色クラスタ＋アナログペダル',
+        summary: '物理ゲームパッドの非対称4ボタン配色クラスタとピル型サブボタンを踏襲し、記号アイコンへ置換した構成。タブレット横持ちとスマホ横持ちで最適化した配列を切り替え可能で、乗車時は紫ブレーキと「右端1/4でフルスロットルになるアナログ・アクセルスライダー」が下部に出現します。',
+        researchNote: '見下ろし型アクションの車両操作はデジタルのON/OFFボタンが主流ですが、タッチ画面上で無段階の加減速を実現する「スロットルスライダー（Throttle Slider）」は、『GRID Autosport（モバイル版）』『Assoluto Racing』『CarX Drift Racing 2』『Real Drift Car Racing』『Rush Rally 3』などのモバイルレーシング作品でも細かなトラクション・ドリフト制御用オプションとして採用されています。また、ゲームパッドの配色・非対称クラスタとピル型ボタンを踏襲する設計は、TheftPad・MeleePad・SunPad・EctoPad等の移植ポート群やDolphin系オーバーレイに共通するアプローチです。',
+        pros: 'ゲームパッド由来の配色・配置で覚えやすく、アナログスライダーでタッチ操作でも細かな速度調整が可能。端末比率別に配列を最適化している点も秀逸。',
+        cons: '徒歩・乗車・メニューで役割が変わるピルやボタンが多いため、上部HUD領域との非干渉や最小44pt以上のサイズ管理が不可欠。',
+        controls: [
+          { label: '左スティック（浮遊/固定）＋[«] ピル', desc: '移動/操舵と前武器切替。スマホ横持ち配列ではポーズ[⏸]も左側に縦積み' },
+          { label: '緑[◎] / 赤[↑→P] / [🚗→🚶] / [🔊]', desc: 'パッド配色4クラスタ。射撃、ジャンプ(車:サイドブレーキ)、乗降、クラクション' },
+          { label: '紫ブレーキ[≡]＋[アクセルスライダー]', desc: '乗車時のみ下部に出現。右へ触れるほど加速し右端1/4はフルスロットル' },
+          { label: '右上 [•••] オプションメニュー', desc: '黄色サブスティック表示、浮遊スティック切替、左利き反転、端末配列切替に対応' }
+        ],
+        missions: [
+          { id: 'gp_onfoot', text: '徒歩で緑[◎]射撃・赤[↑]ジャンプ・武器切替[«/»]を試す' },
+          { id: 'gp_drive_slider', text: '[🚗]で乗車し、下部のアクセルスライダーを右へドラッグ加速する' },
+          { id: 'gp_menu_opt', text: '右上の [•••] からサブスティック・スマホ配列・左利き反転などを試す' }
+        ]
+      }
+    ];
+
+    // =========================================================================
+    // 2. アプリケーション状態とDOM要素
+    // =========================================================================
+    const uiState = {
+      currentPatternIndex: 0,
+      showGrid: true,
+      showThumbZone: false,
+      showAnnotations: true,
+      showSafeArea: false,
+      isFullscreen: false,
+      completedMissions: new Set(),
+      logs: []
+    };
+
+    const canvas = document.getElementById('simCanvas');
+    const ctx = canvas.getContext('2d');
+    const deviceBezel = document.getElementById('deviceBezel');
+    const canvasContainer = document.getElementById('canvasContainer');
+
+    // 論理座標サイズ（パターン向きに応じて自動切替）
+    let LOGICAL_W = 390;
+    let LOGICAL_H = 680;
+    let canvasScale = 1;
+
+    // キーボード状態（PCでWASD＋マウス同時操作用）
+    const keysPressed = { w: false, a: false, s: false, d: false };
+
+    // マルチタッチ＆マウス統一ポインター管理
+    const activePointers = new Map();
+
+    // シミュレーションワールド状態
+    let world = createInitialWorld();
+
+    function createInitialWorld() {
+      const p = PATTERNS[uiState.currentPatternIndex];
+      const isPort = p.orientation === 'portrait';
+      const w = isPort ? 390 : 760;
+      const h = isPort ? 680 : 440;
+      const cx = w * 0.5;
+      const cy = isPort ? h * 0.42 : h * 0.47;
+
+      return {
+        time: 0,
+        player: {
+          x: cx,
+          y: cy,
+          vx: 0,
+          vy: 0,
+          angle: -Math.PI / 2,
+          aimAngle: -Math.PI / 2,
+          hp: 100,
+          maxHp: 100,
+          energy: 100,
+          ultCharge: 65,
+          ammo: 12,
+          maxAmmo: 12,
+          reloadTimer: 0,
+          stealth: false,
+          inVehicle: false,
+          carSpeed: 0,
+          carAngle: 0,
+          weaponIdx: 0,
+          autoMode: false,
+          buildMode: false,
+          buildSelected: 'wall',
+          dashTimer: 0,
+          fireCooldown: 0,
+          skillCooldowns: {},
+          chargeTime: 0,
+          comboStep: 0,
+          turboActive: false,
+          scanTimer: 0,
+          // Pattern 12 (ゲームパッド踏襲＋アナログスロットル型) 専用状態
+          gpAimStick: false,
+          gpFloatingStick: true,
+          gpLeftHanded: false,
+          gpDeviceLayout: 'tablet', // 'tablet' | 'phone'
+          gpMenuOpen: false,
+          gpThrottle: 0,
+          gpWeaponIdx: 0,
+          gpJumpTimer: 0,
+          gpPaused: false
+        },
+        enemies: spawnInitialEnemies(w, h, cx, cy),
+        projectiles: [],
+        effects: [],
+        floatingTexts: [],
+        resources: [
+          { id: 'tree1', type: 'tree', x: w * 0.25, y: h * 0.28, hp: 3, maxHp: 3 },
+          { id: 'rock1', type: 'rock', x: w * 0.75, y: h * 0.28, hp: 3, maxHp: 3 },
+          { id: 'tree2', type: 'tree', x: w * 0.30, y: h * 0.64, hp: 3, maxHp: 3 }
+        ],
+        buildings: [],
+        chest: { x: w * 0.64, y: h * 0.34, opened: false, respawnTimer: 0 },
+        car: { x: w * 0.62, y: h * 0.42, angle: 0 },
+        // 操作入力状態
+        leftStick: { active: false, pointerId: null, ox: 0, oy: 0, dx: 0, dy: 0, mag: 0, angle: 0 },
+        aimStick: { active: false, pointerId: null, id: null, ox: 0, oy: 0, dx: 0, dy: 0, mag: 0, angle: 0, startTime: 0, cancelled: false },
+        gesture: { active: false, pointerId: null, sx: 0, sy: 0, cx: 0, cy: 0, startTime: 0, moved: false, charging: false },
+        activeSlider: { active: false, pointerId: null, id: null, value: 0, rawRatio: 0 },
+        heldButtons: new Set(),
+        buttonPointers: new Map(), // pointerId -> buttonId
+        lastShotTime: 0
+      };
+    }
+
+    function spawnInitialEnemies(w, h, cx, cy) {
+      const list = [];
+      const positions = [
+        { x: w * 0.24, y: h * 0.26 },
+        { x: w * 0.76, y: h * 0.25 },
+        { x: w * 0.50, y: h * 0.20 },
+        { x: w * 0.72, y: h * 0.62 }
+      ];
+      positions.forEach((pos, idx) => {
+        if (Math.hypot(pos.x - cx, pos.y - cy) < 70) pos.y -= 90;
+        list.push({
+          id: idx,
+          x: pos.x,
+          y: pos.y,
+          r: 14,
+          hp: 60,
+          maxHp: 60,
+          hitFlash: 0,
+          patrolPhase: idx * 1.6
+        });
+      });
+      return list;
+    }
+
+    // =========================================================================
+    // 3. ユーティリティ（ログ・ミッション・描画ヘルパー）
+    // =========================================================================
+    function pushLog(tag, msg) {
+      const now = new Date();
+      const ts = `${String(now.getMinutes()).padStart(2, '0')}:${String(now.getSeconds()).padStart(2, '0')}`;
+      uiState.logs.unshift({ ts, tag, msg });
+      if (uiState.logs.length > 30) uiState.logs.pop();
+      renderLogList();
+    }
+
+    function renderLogList() {
+      const el = document.getElementById('inputLogList');
+      if (!el) return;
+      if (uiState.logs.length === 0) {
+        el.innerHTML = '<div class="text-slate-500">キャンバスを操作するとイベントが表示されます...</div>';
+        return;
+      }
+      const tagColor = (t) => {
+        if (t === 'FIRE' || t === 'SKILL' || t === 'ULT') return 'text-emerald-400';
+        if (t === 'CANCEL' || t === 'PAUSE') return 'text-rose-400';
+        if (t === 'SLIDER' || t === 'DRIVE' || t === 'CONTEXT') return 'text-amber-300';
+        if (t === 'OPTION' || t === 'LAYOUT') return 'text-sky-300';
+        return 'text-blue-300';
+      };
+      el.innerHTML = uiState.logs.slice(0, 14).map(item =>
+        `<div class="leading-tight"><span class="text-slate-500">[${item.ts}]</span> <span class="${tagColor(item.tag)} font-bold">${item.tag}</span> <span class="text-slate-200">${escapeHtml(item.msg)}</span></div>`
+      ).join('');
+    }
+
+    function escapeHtml(str) {
+      return String(str).replace(/[&<>"']/g, s => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[s]));
+    }
+
+    function completeMission(missionId) {
+      if (uiState.completedMissions.has(missionId)) return;
+      uiState.completedMissions.add(missionId);
+      renderInspector();
+      renderPatternLists();
+    }
+
+    function addFloatingText(x, y, text, color = '#0f172a') {
+      world.floatingTexts.push({ x, y, text, color, life: 0.9, maxLife: 0.9 });
+    }
+
+    function addEffect(type, x, y, r, color = '#2563eb', extra = {}) {
+      world.effects.push({ type, x, y, r, color, life: 0.35, maxLife: 0.35, ...extra });
+    }
+
+    function drawRoundRect(context, x, y, w, h, r) {
+      const rad = Math.min(r, w / 2, h / 2);
+      context.beginPath();
+      context.moveTo(x + rad, y);
+      context.arcTo(x + w, y, x + w, y + h, rad);
+      context.arcTo(x + w, y + h, x, y + h, rad);
+      context.arcTo(x, y + h, x, y, rad);
+      context.arcTo(x, y, x + w, y, rad);
+      context.closePath();
+    }
+
+    // =========================================================================
+    // 4. パターン別コントローラーレイアウト計算エンジン
+    // =========================================================================
+    function getControllerLayout() {
+      const p = PATTERNS[uiState.currentPatternIndex];
+      const W = LOGICAL_W;
+      const H = LOGICAL_H;
+      const pl = world.player;
+
+      switch (p.id) {
+        case 'onehand':
+          return {
+            floatingLeftArea: { x: 0, y: H * 0.45, w: W, h: H * 0.55 },
+            defaultStickHint: { x: W * 0.5, y: H - 108, r: 58, knobR: 24, label: 'FLOATING MOVE' },
+            buttons: [
+              {
+                id: 'oh_ult',
+                x: W - 54,
+                y: H - 64,
+                r: 30,
+                label: '!',
+                sub: pl.ultCharge >= 100 ? 'READY' : `${Math.floor(pl.ultCharge)}%`,
+                primary: pl.ultCharge >= 100,
+                highlight: pl.ultCharge >= 100,
+                note: 'OPTIONAL ULT'
+              }
+            ]
+          };
+
+        case 'gesture':
+          return {
+            gestureArea: { x: 0, y: 54, w: W, h: H - 134 },
+            buttons: [
+              { id: 'gs_s1',   x: W * 0.16, y: H - 44, r: 28, rect: { w: 76, h: 48 }, label: 'S1', sub: '斬撃', note: 'BOTTOM SKILL BAR' },
+              { id: 'gs_s2',   x: W * 0.39, y: H - 44, r: 28, rect: { w: 76, h: 48 }, label: 'S2', sub: '竜巻' },
+              { id: 'gs_s3',   x: W * 0.62, y: H - 44, r: 28, rect: { w: 76, h: 48 }, label: 'S3', sub: '回復' },
+              { id: 'gs_swap', x: W * 0.85, y: H - 44, r: 28, rect: { w: 76, h: 48 }, label: '交代', sub: 'SWAP' }
+            ]
+          };
+
+        case 'skillstick':
+          return {
+            floatingLeftArea: { x: 0, y: 56, w: W * 0.46, h: H - 56 },
+            defaultStickHint: { x: 112, y: H - 106, r: 56, knobR: 23, label: 'MOVE' },
+            aimSticks: [
+              {
+                id: 'br_attack',
+                x: W - 96,
+                y: H - 106,
+                r: 44,
+                label: '攻撃',
+                sub: 'TAP/DRAG',
+                color: '#dc2626',
+                tapAutoAim: true,
+                releaseFire: true,
+                centerCancel: true,
+                note: 'TAP=AUTO / DRAG=AIM'
+              },
+              {
+                id: 'br_super',
+                x: W - 192,
+                y: H - 96,
+                r: 36,
+                label: '必殺',
+                sub: pl.ultCharge >= 100 ? 'READY' : `${Math.floor(pl.ultCharge)}%`,
+                color: '#d97706',
+                tapAutoAim: true,
+                releaseFire: true,
+                centerCancel: true,
+                highlight: pl.ultCharge >= 100,
+                note: 'SUPER STICK'
+              }
+            ],
+            buttons: [
+              { id: 'br_gd', x: W - 154, y: H - 42, r: 21, label: 'GD', sub: 'GADGET' },
+              { id: 'br_hc', x: W - 122, y: H - 180, r: 22, label: 'HC', sub: 'HYPER', highlight: pl.ultCharge >= 50 }
+            ]
+          };
+
+        case 'moba':
+          return {
+            floatingLeftArea: { x: 0, y: 56, w: W * 0.44, h: H - 56 },
+            defaultStickHint: { x: 112, y: H - 104, r: 56, knobR: 23, label: 'MOVE' },
+            cancelZone: { x: W - 64, y: 74, r: 30, label: '×', sub: 'CANCEL' },
+            aimSticks: [
+              { id: 'mb_s1',  x: W - 186, y: H - 82,  r: 29, label: 'S1',  sub: '直線', color: '#2563eb', releaseFire: true, zoneCancel: true, note: 'ARC SKILL 1' },
+              { id: 'mb_s2',  x: W - 154, y: H - 150, r: 29, label: 'S2',  sub: '範囲', color: '#7c3aed', releaseFire: true, zoneCancel: true, aoe: true },
+              { id: 'mb_ult', x: W - 88,  y: H - 190, r: 32, label: 'ULT', sub: '奥義', color: '#d97706', releaseFire: true, zoneCancel: true, aoe: true, note: 'ARC ULT' }
+            ],
+            buttons: [
+              { id: 'mb_atk',   x: W - 82,  y: H - 84, r: 42, label: '通常攻撃', sub: 'ATK', primary: true, note: 'MAIN THUMB ANCHOR' },
+              { id: 'mb_dodge', x: W - 246, y: H - 46, r: 24, label: '回避', sub: 'DASH' },
+              { id: 'mb_heal',  x: W - 304, y: H - 46, r: 24, label: '回復', sub: 'HEAL' }
+            ]
+          };
+
+        case 'twinstick':
+          return {
+            floatingLeftArea: { x: 0, y: 56, w: W * 0.45, h: H - 56 },
+            defaultStickHint: { x: 112, y: H - 104, r: 56, knobR: 23, label: 'MOVE' },
+            aimSticks: [
+              {
+                id: 'ts_aim',
+                x: W - 108,
+                y: H - 108,
+                r: 52,
+                label: '照準射撃',
+                sub: 'OUTER=FIRE',
+                color: '#0f172a',
+                continuous: true,
+                note: '360° MANUAL AIM'
+              }
+            ],
+            buttons: [
+              { id: 'ts_crouch', x: 56,      y: H - 192, r: 26, label: 'しゃがみ', sub: pl.stealth ? 'ON' : 'OFF', active: pl.stealth, note: 'STEALTH TOGGLE' },
+              { id: 'ts_reload', x: W - 194, y: H - 122, r: 25, label: 'リロ', sub: `${pl.ammo}/${pl.maxAmmo}`, highlight: pl.ammo <= 3 },
+              { id: 'ts_dodge',  x: W - 186, y: H - 58,  r: 25, label: '回避', sub: 'ROLL' },
+              { id: 'ts_nade',   x: W - 76,  y: H - 196, r: 25, label: '投擲', sub: 'GRENADE' },
+              { id: 'ts_wep',    x: W - 92,  y: 36,      r: 22, rect: { w: 96, h: 30, pill: true }, label: '武器切替', sub: '' }
+            ]
+          };
+
+        case 'vision':
+          return {
+            floatingLeftArea: { x: 0, y: 56, w: W * 0.45, h: H - 56 },
+            defaultStickHint: { x: 112, y: H - 104, r: 56, knobR: 23, label: 'MOVE' },
+            aimSticks: [
+              {
+                id: 'vs_cone',
+                x: W - 110,
+                y: H - 108,
+                r: 50,
+                label: '視界向き',
+                sub: 'AUTO-FIRE',
+                color: '#0284c7',
+                visionOnly: true,
+                note: 'NO FIRE BTN / VISION AIM'
+              }
+            ],
+            buttons: [
+              { id: 'vs_skill',  x: W - 92,  y: H - 194, r: 26, label: 'スキル', sub: 'SCAN' },
+              { id: 'vs_heal',   x: W - 194, y: H - 134, r: 25, label: '回復', sub: 'MED' },
+              { id: 'vs_reload', x: W - 190, y: H - 68,  r: 24, label: 'リロ', sub: `${pl.ammo}/${pl.maxAmmo}` },
+              { id: 'vs_pickup', x: W - 260, y: H - 44,  r: 22, rect: { w: 78, h: 32, pill: true }, label: '拾う/替', sub: '' }
+            ]
+          };
+
+        case 'context': {
+          const nearChest = !world.chest.opened && Math.hypot(world.chest.x - pl.x, world.chest.y - pl.y) < 76;
+          return {
+            floatingLeftArea: { x: 0, y: 56, w: W * 0.46, h: H - 56 },
+            defaultStickHint: { x: 112, y: H - 104, r: 56, knobR: 23, label: 'MOVE' },
+            buttons: [
+              {
+                id: 'cx_main',
+                x: W - 94,
+                y: H - 94,
+                r: 44,
+                label: nearChest ? '調べる' : '攻撃',
+                sub: nearChest ? 'OPEN CHEST' : 'AUTO-AIM',
+                primary: true,
+                contextMode: nearChest,
+                note: nearChest ? 'CONTEXT MORPHED!' : 'ATTACK / INTERACT DUAL'
+              },
+              { id: 'cx_skill', x: W - 186, y: H - 72,  r: 28, label: 'スキル', sub: 'SKILL' },
+              { id: 'cx_sp',    x: W - 166, y: H - 148, r: 25, label: '特殊', sub: 'SP' },
+              { id: 'cx_wep',   x: W - 78,  y: H - 184, r: 26, label: '武器替', sub: `W${pl.weaponIdx + 1}` }
+            ]
+          };
+        }
+
+        case 'cluster4': {
+          const nearChest = !world.chest.opened && Math.hypot(world.chest.x - pl.x, world.chest.y - pl.y) < 78;
+          const buttons = [
+            { id: 'c4_atk',   x: W - 80,  y: H - 74,  r: 33, label: '攻撃', sub: 'A', primary: true, note: 'HIGH-DENSITY 4-CLUSTER' },
+            { id: 'c4_dodge', x: W - 162, y: H - 74,  r: 33, label: '回避', sub: 'B' },
+            { id: 'c4_sp',    x: W - 80,  y: H - 156, r: 33, label: '特殊', sub: 'X' },
+            { id: 'c4_cast',  x: W - 162, y: H - 156, r: 33, label: '魔弾', sub: 'Y' }
+          ];
+          if (nearChest) {
+            buttons.push({ id: 'c4_inspect', x: W - 80, y: H - 226, r: 24, label: '調べる*', sub: 'COND', contextMode: true, note: 'CONDITIONAL BTN' });
+          }
+          if (pl.ultCharge >= 100) {
+            buttons.push({ id: 'c4_call', x: W - 234, y: H - 64, r: 26, label: '神呼出*', sub: 'READY', highlight: true, note: 'CONDITIONAL CALL' });
+          }
+          return {
+            floatingLeftArea: { x: 0, y: 56, w: W * 0.44, h: H - 56 },
+            defaultStickHint: { x: 112, y: H - 104, r: 56, knobR: 23, label: 'MOVE' },
+            buttons
+          };
+        }
+
+        case 'turbo':
+          return {
+            floatingLeftArea: { x: 0, y: 56, w: W * 0.48, h: H - 56 },
+            defaultStickHint: { x: 112, y: H - 104, r: 56, knobR: 23, label: 'SQUAD MOVE' },
+            aimSticks: [
+              {
+                id: 'tb_spell',
+                x: W - 98,
+                y: H - 194,
+                r: 33,
+                label: '呪文',
+                sub: 'DRAG',
+                color: '#7c3aed',
+                releaseFire: true,
+                centerCancel: true,
+                aoe: true,
+                note: 'SINGLE AIM SPELL'
+              }
+            ],
+            buttons: [
+              {
+                id: 'tb_turbo',
+                x: W - 104,
+                y: H - 92,
+                r: 46,
+                label: 'ターボ',
+                sub: pl.turboActive ? 'ACTIVE' : 'HOLD',
+                primary: true,
+                holdable: true,
+                active: pl.turboActive,
+                note: 'DUAL: DASH / RAPID ATK'
+              }
+            ]
+          };
+
+        case 'survival': {
+          const leftBtns = [
+            { id: 'sv_auto',   x: 56, y: H - 194, r: 26, label: 'AUTO', sub: pl.autoMode ? 'ON' : 'OFF', active: pl.autoMode, note: 'AUTO FARM/FIGHT' },
+            { id: 'sv_crouch', x: 56, y: H - 42,  r: 22, label: '隠密', sub: pl.stealth ? 'ON' : 'OFF', active: pl.stealth },
+            { id: 'sv_build',  x: W - 60, y: 36, r: 22, rect: { w: 84, h: 30, pill: true }, label: pl.buildMode ? '建築:ON' : '建築', sub: '', active: pl.buildMode, note: 'LAYER SWITCH' }
+          ];
+          const rightBtns = pl.buildMode
+            ? [
+                { id: 'sv_place',     x: W - 92,  y: H - 94,  r: 42, label: '設置', sub: pl.buildSelected.toUpperCase(), primary: true, contextMode: true, note: 'BUILD LAYER' },
+                { id: 'sv_sel_wall',  x: W - 184, y: H - 122, r: 26, label: '壁', sub: 'WALL', active: pl.buildSelected === 'wall' },
+                { id: 'sv_sel_turret',x: W - 184, y: H - 56,  r: 26, label: '砲台', sub: 'TURRET', active: pl.buildSelected === 'turret' }
+              ]
+            : [
+                { id: 'sv_action', x: W - 92,  y: H - 94,  r: 42, label: '攻撃/採取', sub: 'ACT', primary: true },
+                { id: 'sv_heal',   x: W - 180, y: H - 128, r: 25, label: '回復', sub: 'FOOD' },
+                { id: 'sv_pickup', x: W - 180, y: H - 62,  r: 25, label: '拾う', sub: 'HAND' },
+                { id: 'sv_subwep', x: W - 82,  y: H - 182, r: 24, label: '副装備', sub: 'SUB' }
+              ];
+          return {
+            floatingLeftArea: { x: 86, y: 56, w: W * 0.36, h: H - 56 },
+            defaultStickHint: { x: 146, y: H - 104, r: 52, knobR: 22, label: 'MOVE' },
+            buttons: [...leftBtns, ...rightBtns]
+          };
+        }
+
+        case 'vehicle': {
+          const nearCar = Math.hypot(world.car.x - pl.x, world.car.y - pl.y) < 95;
+          if (!pl.inVehicle) {
+            return {
+              floatingLeftArea: { x: 0, y: 56, w: W * 0.46, h: H - 56 },
+              defaultStickHint: { x: 112, y: H - 104, r: 56, knobR: 23, label: 'WALK' },
+              buttons: [
+                { id: 'vh_atk',   x: W - 92,  y: H - 92,  r: 40, label: '攻撃', sub: 'FIRE', primary: true },
+                { id: 'vh_dodge', x: W - 180, y: H - 124, r: 25, label: '回避', sub: 'ROLL' },
+                { id: 'vh_run',   x: W - 180, y: H - 60,  r: 25, label: 'ダッシュ', sub: 'RUN', holdable: true },
+                {
+                  id: 'vh_toggle',
+                  x: W - 86,
+                  y: H - 196,
+                  r: 27,
+                  label: '乗車',
+                  sub: nearCar ? 'NEAR!' : 'CAR',
+                  contextMode: nearCar,
+                  note: 'ISOLATED FROM MAIN'
+                }
+              ]
+            };
+          } else {
+            return {
+              buttons: [
+                { id: 'vh_left',  x: 84,      y: H - 84,  r: 36, rect: { w: 76, h: 62 }, label: '◀ 左', sub: 'STEER', holdable: true, note: 'CAR STEERING' },
+                { id: 'vh_right', x: 174,     y: H - 84,  r: 36, rect: { w: 76, h: 62 }, label: '右 ▶', sub: 'STEER', holdable: true },
+                { id: 'vh_gas',   x: W - 88,  y: H - 86,  r: 42, label: '加速', sub: 'GAS', primary: true, holdable: true, note: 'DRIVING LAYOUT' },
+                { id: 'vh_rev',   x: W - 182, y: H - 72,  r: 29, label: '後退', sub: 'BRAKE', holdable: true },
+                { id: 'vh_drift', x: W - 144, y: H - 146, r: 25, label: 'ドリフト', sub: 'HB', holdable: true },
+                { id: 'vh_drivefire', x: W - 216, y: H - 140, r: 24, label: '発砲', sub: 'GUN' },
+                { id: 'vh_toggle', x: W - 84, y: H - 208, r: 27, label: '降車', sub: 'EXIT', contextMode: true, note: 'SAFE EXIT POS' }
+              ]
+            };
+          }
+        }
+
+        case 'gamepad_throttle': {
+          const lh = pl.gpLeftHanded;
+          const inVeh = pl.inVehicle;
+          const isPhone = pl.gpDeviceLayout === 'phone';
+          const mx = (x) => (lh ? W - x : x);
+          const nearCar = Math.hypot(world.car.x - pl.x, world.car.y - pl.y) < 105;
+
+          const stickX = mx(112);
+          const stickY = H - 100;
+
+          // タブレット横持ち配列 vs スマホ横持ち配列（ポーズ左側移動＋右ボタン円弧圧縮）
+          const buttons = isPhone ? [
+            { id: 'gp_prev',  x: mx(112), y: H - 186, r: 24, rect: { w: 74, h: 30, pill: true }, label: '«', sub: 'PREV', note: 'L PILL' },
+            { id: 'gp_pause', x: mx(112), y: H - 228, r: 24, rect: { w: 74, h: 30, pill: true }, label: '⏸', sub: 'PAUSE', active: pl.gpPaused, note: 'PHONE: LEFT PAUSE' },
+            { id: 'gp_fire',  x: mx(W - 84),  y: H - 118, r: 36, label: '◎', sub: 'FIRE', primary: true, customColor: '#16a34a', note: 'A: GREEN FIRE' },
+            {
+              id: 'gp_jump', x: mx(W - 148), y: H - 82, r: 24,
+              label: inVeh ? 'P' : '↑',
+              sub: inVeh ? 'HB' : 'JUMP',
+              holdable: inVeh,
+              customColor: '#dc2626',
+              note: inVeh ? 'B: HANDBRAKE' : 'B: JUMP'
+            },
+            { id: 'gp_horn',  x: mx(W - 146), y: H - 138, r: 22, label: '🔊', sub: 'HORN', customColor: '#64748b' },
+            {
+              id: 'gp_enter', x: mx(W - 102), y: H - 180, r: 22,
+              label: inVeh ? '🚶' : '🚗',
+              sub: inVeh ? 'EXIT' : 'CAR',
+              contextMode: nearCar && !inVeh,
+              customColor: '#64748b'
+            },
+            { id: 'gp_menu', x: W - 34, y: 30, r: 17, label: '•••', sub: '', active: pl.gpMenuOpen, customColor: '#0f172a', note: '••• MENU' }
+          ] : [
+            { id: 'gp_prev', x: mx(112), y: H - 186, r: 24, rect: { w: 74, h: 30, pill: true }, label: '«', sub: 'PREV', note: 'L PILL' },
+            { id: 'gp_fire', x: mx(W - 106), y: H - 126, r: 36, label: '◎', sub: 'FIRE', primary: true, customColor: '#16a34a', note: 'A: GREEN FIRE' },
+            {
+              id: 'gp_jump', x: mx(W - 166), y: H - 88, r: 25,
+              label: inVeh ? 'P' : '↑',
+              sub: inVeh ? 'HB' : 'JUMP',
+              holdable: inVeh,
+              customColor: '#dc2626',
+              note: inVeh ? 'B: HANDBRAKE' : 'B: JUMP'
+            },
+            {
+              id: 'gp_enter', x: mx(W - 44), y: H - 146, r: 22,
+              label: inVeh ? '🚶' : '🚗',
+              sub: inVeh ? 'EXIT' : 'CAR',
+              contextMode: nearCar && !inVeh,
+              customColor: '#64748b'
+            },
+            { id: 'gp_horn', x: mx(W - 44), y: H - 92, r: 22, label: '🔊', sub: 'HORN', customColor: '#64748b' },
+            { id: 'gp_pause', x: mx(W - 106), y: inVeh ? H - 196 : H - 224, r: 24, rect: { w: 74, h: 30, pill: true }, label: '⏸', sub: 'PAUSE', active: pl.gpPaused, note: 'START PILL' },
+            { id: 'gp_menu', x: W - 34, y: 30, r: 17, label: '•••', sub: '', active: pl.gpMenuOpen, customColor: '#0f172a', note: '••• MENU' }
+          ];
+
+          const sliders = [];
+          if (!inVeh) {
+            buttons.push({
+              id: 'gp_next',
+              x: isPhone ? mx(W - 116) : mx(W - 106),
+              y: isPhone ? H - 230 : H - 184,
+              r: 24,
+              rect: { w: 74, h: 30, pill: true },
+              label: '»',
+              sub: 'NEXT'
+            });
+          } else {
+            buttons.push({
+              id: 'gp_brake',
+              x: isPhone ? mx(W - 238) : mx(W - 248),
+              y: H - 34,
+              r: 20,
+              label: '≡',
+              sub: 'BRK',
+              holdable: true,
+              customColor: '#7c3aed',
+              note: 'PURPLE BRAKE'
+            });
+            sliders.push({
+              id: 'gp_gas',
+              x: isPhone ? mx(W - 118) : mx(W - 126),
+              y: H - 34,
+              w: isPhone ? 182 : 186,
+              h: 34,
+              fullRatio: 0.75,
+              label: 'GAS SLIDER',
+              note: 'ANALOG GAS (RIGHT 1/4 = FULL)'
+            });
+          }
+
+          const aimSticks = [];
+          if (pl.gpAimStick) {
+            aimSticks.push({
+              id: 'gp_aim',
+              x: isPhone ? mx(W - 234) : mx(W - 238),
+              y: H - 148,
+              r: 36,
+              label: 'AIM',
+              sub: 'SUB-STICK',
+              color: '#ca8a04',
+              continuous: true,
+              note: 'OPTIONAL SUB-STICK'
+            });
+          }
+
+          let menuPanel = null;
+          if (pl.gpMenuOpen) {
+            const px = W - 146;
+            menuPanel = { x: px - 122, y: 52, w: 244, h: 236, title: '••• Control Options' };
+            buttons.push(
+              { id: 'gp_opt_resume', x: px, y: 88,  r: 20, rect: { w: 222, h: 28 }, label: '▶ Resume Game', sub: '' },
+              { id: 'gp_opt_aim',    x: px, y: 121, r: 20, rect: { w: 222, h: 28 }, label: `${pl.gpAimStick ? '✓ ' : '   '}Aim Stick (黄色サブスティック)`, sub: '', active: pl.gpAimStick },
+              { id: 'gp_opt_float',  x: px, y: 154, r: 20, rect: { w: 222, h: 28 }, label: `${pl.gpFloatingStick ? '✓ ' : '   '}Floating Move Stick (浮遊原点)`, sub: '', active: pl.gpFloatingStick },
+              { id: 'gp_opt_left',   x: px, y: 187, r: 20, rect: { w: 222, h: 28 }, label: `${pl.gpLeftHanded ? '✓ ' : '   '}Left-Handed Layout (左右反転)`, sub: '', active: pl.gpLeftHanded },
+              { id: 'gp_opt_layout', x: px, y: 220, r: 20, rect: { w: 222, h: 28 }, label: `📱 端末配列: ${isPhone ? 'スマホ横持ち' : 'タブレット横持ち'} (切替)`, sub: '', highlight: isPhone },
+              { id: 'gp_opt_drive',  x: px, y: 253, r: 20, rect: { w: 222, h: 28 }, label: inVeh ? '🚶 徒歩モードへ戻す' : '🚗 乗車モードをプレビュー', sub: '' }
+            );
+          }
+
+          const leftArea = pl.gpFloatingStick
+            ? { x: lh ? W * 0.56 : 0, y: 60, w: W * 0.44, h: H - 60 }
+            : { x: stickX - 64, y: stickY - 64, w: 128, h: 128 };
+
+          return {
+            floatingLeftArea: leftArea,
+            defaultStickHint: {
+              x: stickX,
+              y: stickY,
+              r: 56,
+              knobR: 23,
+              label: `${inVeh ? 'STEER' : 'MOVE'}${pl.gpFloatingStick ? '' : ' [FIX]'}`
+            },
+            aimSticks,
+            sliders,
+            menuPanel,
+            buttons
+          };
+        }
+
+        default:
+          return { buttons: [] };
+      }
+    }
+
+    // =========================================================================
+    // 5. アクション＆戦闘ロジック
+    // =========================================================================
+    function findNearestEnemy(x, y, maxDist = Infinity) {
+      let best = null;
+      let bestD = maxDist;
+      for (const e of world.enemies) {
+        const d = Math.hypot(e.x - x, e.y - y);
+        if (d < bestD) {
+          bestD = d;
+          best = e;
+        }
+      }
+      return best;
+    }
+
+    function spawnProjectile(x, y, angle, speed = 380, opts = {}) {
+      world.projectiles.push({
+        x,
+        y,
+        vx: Math.cos(angle) * speed,
+        vy: Math.sin(angle) * speed,
+        r: opts.r || 4.5,
+        damage: opts.damage || 20,
+        color: opts.color || '#2563eb',
+        life: opts.life || 1.1,
+        aoe: opts.aoe || 0,
+        pierce: opts.pierce || false
+      });
+    }
+
+    function dealAoEDamage(x, y, radius, damage, color = '#2563eb') {
+      addEffect('ring', x, y, radius, color);
+      let hits = 0;
+      for (const e of world.enemies) {
+        if (Math.hypot(e.x - x, e.y - y) <= radius + e.r) {
+          damageEnemy(e, damage);
+          hits++;
+        }
+      }
+      return hits;
+    }
+
+    function damageEnemy(e, dmg) {
+      e.hp -= dmg;
+      e.hitFlash = 0.16;
+      world.player.ultCharge = Math.min(100, world.player.ultCharge + 18);
+      addFloatingText(e.x, e.y - 16, `-${dmg}`, '#dc2626');
+      if (e.hp <= 0) {
+        addEffect('ring', e.x, e.y, 28, '#dc2626');
+        // 新しい位置へ即リスポーン
+        e.hp = e.maxHp;
+        const pad = 64;
+        e.x = pad + Math.random() * (LOGICAL_W - pad * 2);
+        e.y = 70 + Math.random() * (LOGICAL_H * 0.45);
+        addFloatingText(e.x, e.y - 14, 'RESPAWN', '#64748b');
+      }
+    }
+
+    function triggerButtonAction(btnId) {
+      const p = PATTERNS[uiState.currentPatternIndex];
+      const pl = world.player;
+
+      // Pattern 1
+      if (btnId === 'oh_ult') {
+        dealAoEDamage(pl.x, pl.y, 130, 45, '#d97706');
+        pl.ultCharge = 0;
+        pushLog('ULT', '全方位必殺バースト発動！');
+        completeMission('oh_ult');
+        return;
+      }
+
+      // Pattern 2
+      if (btnId === 'gs_s1' || btnId === 'gs_s2' || btnId === 'gs_s3' || btnId === 'gs_swap') {
+        if (btnId === 'gs_s3') {
+          pl.hp = Math.min(pl.maxHp, pl.hp + 25);
+          addEffect('ring', pl.x, pl.y, 48, '#16a34a');
+          addFloatingText(pl.x, pl.y - 20, '+25 HP', '#16a34a');
+          pushLog('SKILL', 'スキル S3（回復）発動');
+        } else if (btnId === 'gs_swap') {
+          addEffect('ring', pl.x, pl.y, 42, '#7c3aed');
+          addFloatingText(pl.x, pl.y - 20, 'CHARA SWAP', '#7c3aed');
+          pushLog('ACTION', 'キャラクター交代');
+        } else {
+          dealAoEDamage(pl.x, pl.y, btnId === 'gs_s2' ? 110 : 85, 35, '#2563eb');
+          pushLog('SKILL', `スキル ${btnId === 'gs_s1' ? 'S1（斬撃）' : 'S2（竜巻）'} 発動`);
+        }
+        completeMission('gs_skill');
+        return;
+      }
+
+      // Pattern 3
+      if (btnId === 'br_gd' || btnId === 'br_hc') {
+        dealAoEDamage(pl.x, pl.y, 95, 25, btnId === 'br_hc' ? '#9333ea' : '#16a34a');
+        addFloatingText(pl.x, pl.y - 20, btnId === 'br_hc' ? 'HYPERCHARGE!' : 'GADGET!', '#9333ea');
+        pushLog('SKILL', btnId === 'br_hc' ? 'ハイパーチャージ起動' : 'ガジェット発動');
+        return;
+      }
+
+      // Pattern 4
+      if (btnId === 'mb_atk') {
+        const target = findNearestEnemy(pl.x, pl.y, 240);
+        const ang = target ? Math.atan2(target.y - pl.y, target.x - pl.x) : pl.angle;
+        pl.angle = ang;
+        spawnProjectile(pl.x, pl.y, ang, 420, { damage: 18, color: '#0f172a' });
+        pushLog('FIRE', '通常攻撃（最寄りターゲット補正）');
+        return;
+      }
+      if (btnId === 'mb_dodge') {
+        pl.dashTimer = 0.22;
+        addEffect('ring', pl.x, pl.y, 32, '#2563eb');
+        pushLog('ACTION', '回避ステップ');
+        completeMission('mb_sub');
+        return;
+      }
+      if (btnId === 'mb_heal') {
+        pl.hp = Math.min(pl.maxHp, pl.hp + 20);
+        addEffect('ring', pl.x, pl.y, 40, '#16a34a');
+        addFloatingText(pl.x, pl.y - 20, 'HEAL +20', '#16a34a');
+        pushLog('ACTION', '回復スキル使用');
+        completeMission('mb_sub');
+        return;
+      }
+
+      // Pattern 5
+      if (btnId === 'ts_crouch') {
+        pl.stealth = !pl.stealth;
+        pushLog('TOGGLE', `しゃがみ（ステルス）: ${pl.stealth ? 'ON' : 'OFF'}`);
+        completeMission('ts_tactic');
+        updateStateBadge();
+        return;
+      }
+      if (btnId === 'ts_reload') {
+        pl.ammo = pl.maxAmmo;
+        addFloatingText(pl.x, pl.y - 22, 'RELOADED', '#2563eb');
+        pushLog('ACTION', `手動リロード完了 (${pl.ammo}/${pl.maxAmmo})`);
+        completeMission('ts_reload');
+        return;
+      }
+      if (btnId === 'ts_dodge') {
+        pl.dashTimer = 0.24;
+        addEffect('ring', pl.x, pl.y, 34, '#0f172a');
+        pushLog('ACTION', '回避ロール');
+        return;
+      }
+      if (btnId === 'ts_nade') {
+        const tx = pl.x + Math.cos(pl.aimAngle) * 110;
+        const ty = pl.y + Math.sin(pl.aimAngle) * 110;
+        dealAoEDamage(tx, ty, 65, 40, '#ea580c');
+        addFloatingText(tx, ty - 18, 'BOOM!', '#ea580c');
+        pushLog('SKILL', 'グレネード投擲');
+        completeMission('ts_tactic');
+        return;
+      }
+      if (btnId === 'ts_wep') {
+        pl.weaponIdx = (pl.weaponIdx + 1) % 2;
+        addFloatingText(pl.x, pl.y - 20, pl.weaponIdx === 0 ? 'RIFLE' : 'SHOTGUN', '#0f172a');
+        pushLog('ACTION', `武器切替 -> ${pl.weaponIdx === 0 ? 'アサルトライフル' : 'ショットガン'}`);
+        return;
+      }
+
+      // Pattern 6
+      if (btnId === 'vs_skill') {
+        pl.scanTimer = 3.0;
+        addEffect('ring', pl.x, pl.y, 130, '#0284c7');
+        pushLog('SKILL', '広域スキャン発動（視界拡大）');
+        completeMission('vs_skill');
+        return;
+      }
+      if (btnId === 'vs_heal') {
+        pl.hp = Math.min(pl.maxHp, pl.hp + 25);
+        addEffect('ring', pl.x, pl.y, 42, '#16a34a');
+        pushLog('ACTION', '応急キット使用');
+        completeMission('vs_skill');
+        return;
+      }
+      if (btnId === 'vs_reload') {
+        pl.ammo = pl.maxAmmo;
+        addFloatingText(pl.x, pl.y - 20, 'RELOAD', '#0284c7');
+        pushLog('ACTION', 'マガジン装填');
+        return;
+      }
+      if (btnId === 'vs_pickup') {
+        addFloatingText(pl.x, pl.y - 20, 'PICK UP', '#475569');
+        pushLog('ACTION', '周辺アイテム拾得');
+        return;
+      }
+
+      // Pattern 7
+      if (btnId === 'cx_main') {
+        const nearChest = !world.chest.opened && Math.hypot(world.chest.x - pl.x, world.chest.y - pl.y) < 76;
+        if (nearChest) {
+          world.chest.opened = true;
+          world.chest.respawnTimer = 5.0;
+          addEffect('ring', world.chest.x, world.chest.y, 44, '#d97706');
+          addFloatingText(world.chest.x, world.chest.y - 20, 'ITEM GET!', '#d97706');
+          pushLog('CONTEXT', '兼用ボタンが「調べる」として発動 → 宝箱を開封！');
+          completeMission('cx_chest');
+        } else {
+          const target = findNearestEnemy(pl.x, pl.y, 320);
+          const ang = target ? Math.atan2(target.y - pl.y, target.x - pl.x) : pl.angle;
+          pl.angle = ang;
+          if (pl.weaponIdx === 0) {
+            spawnProjectile(pl.x, pl.y, ang, 430, { damage: 22, color: '#2563eb' });
+          } else {
+            for (const off of [-0.18, 0, 0.18]) spawnProjectile(pl.x, pl.y, ang + off, 380, { damage: 14, color: '#ea580c' });
+          }
+          pushLog('FIRE', 'オート照準攻撃');
+          completeMission('cx_shoot');
+        }
+        return;
+      }
+      if (btnId === 'cx_skill' || btnId === 'cx_sp' || btnId === 'cx_wep') {
+        if (btnId === 'cx_wep') {
+          pl.weaponIdx = (pl.weaponIdx + 1) % 2;
+          addFloatingText(pl.x, pl.y - 20, pl.weaponIdx === 0 ? 'LASER' : 'SPREAD', '#0f172a');
+          pushLog('ACTION', `武器切替 -> スロット${pl.weaponIdx + 1}`);
+        } else {
+          dealAoEDamage(pl.x, pl.y, 95, 30, '#2563eb');
+          pushLog('SKILL', btnId === 'cx_skill' ? 'キャラ固有スキル発動' : '武器特殊機能発動');
+        }
+        completeMission('cx_swap');
+        return;
+      }
+
+      // Pattern 8
+      if (btnId === 'c4_atk' || btnId === 'c4_dodge' || btnId === 'c4_sp' || btnId === 'c4_cast') {
+        if (btnId === 'c4_dodge') {
+          pl.dashTimer = 0.22;
+          addEffect('ring', pl.x, pl.y, 32, '#2563eb');
+          pushLog('ACTION', '回避ダッシュ');
+        } else if (btnId === 'c4_cast') {
+          const target = findNearestEnemy(pl.x, pl.y, 340);
+          const ang = target ? Math.atan2(target.y - pl.y, target.x - pl.x) : pl.angle;
+          spawnProjectile(pl.x, pl.y, ang, 440, { damage: 26, color: '#dc2626', r: 6 });
+          pushLog('FIRE', '魔弾（キャスト）発射');
+        } else {
+          dealAoEDamage(pl.x + Math.cos(pl.angle) * 28, pl.y + Math.sin(pl.angle) * 28, btnId === 'c4_sp' ? 76 : 56, 26, btnId === 'c4_sp' ? '#7c3aed' : '#0f172a');
+          pushLog('FIRE', btnId === 'c4_sp' ? '特殊攻撃（広範囲）' : '通常近接コンボ');
+        }
+        completeMission('c4_combo');
+        return;
+      }
+      if (btnId === 'c4_inspect') {
+        world.chest.opened = true;
+        world.chest.respawnTimer = 5.0;
+        addFloatingText(world.chest.x, world.chest.y - 20, 'BOON GET!', '#d97706');
+        pushLog('CONTEXT', '条件出現ボタン [調べる*] で功徳を取得');
+        completeMission('c4_inspect');
+        return;
+      }
+      if (btnId === 'c4_call') {
+        dealAoEDamage(pl.x, pl.y, 170, 60, '#d97706');
+        pl.ultCharge = 0;
+        addFloatingText(pl.x, pl.y - 26, 'GOD CALL!', '#d97706');
+        pushLog('ULT', '条件出現ボタン [神呼出*] 発動！');
+        completeMission('c4_call');
+        return;
+      }
+
+      // Pattern 10
+      if (btnId === 'sv_auto') {
+        pl.autoMode = !pl.autoMode;
+        pushLog('TOGGLE', `AUTOモード: ${pl.autoMode ? 'ON（自動採取＆戦闘）' : 'OFF'}`);
+        completeMission('sv_auto');
+        updateStateBadge();
+        return;
+      }
+      if (btnId === 'sv_crouch') {
+        pl.stealth = !pl.stealth;
+        pushLog('TOGGLE', `隠密移動: ${pl.stealth ? 'ON' : 'OFF'}`);
+        return;
+      }
+      if (btnId === 'sv_build') {
+        pl.buildMode = !pl.buildMode;
+        pushLog('LAYER', `建築レイヤー切替: ${pl.buildMode ? 'ON' : 'OFF'}`);
+        updateStateBadge();
+        return;
+      }
+      if (btnId === 'sv_sel_wall' || btnId === 'sv_sel_turret') {
+        pl.buildSelected = btnId === 'sv_sel_wall' ? 'wall' : 'turret';
+        pushLog('LAYER', `設置パーツ選択 -> ${pl.buildSelected.toUpperCase()}`);
+        return;
+      }
+      if (btnId === 'sv_place') {
+        const bx = pl.x + Math.cos(pl.angle) * 44;
+        const by = pl.y + Math.sin(pl.angle) * 44;
+        world.buildings.push({ type: pl.buildSelected, x: bx, y: by });
+        if (world.buildings.length > 10) world.buildings.shift();
+        addEffect('ring', bx, by, 26, '#16a34a');
+        addFloatingText(bx, by - 16, `BUILT ${pl.buildSelected.toUpperCase()}`, '#16a34a');
+        pushLog('BUILD', `フィールドに ${pl.buildSelected.toUpperCase()} を設置`);
+        completeMission('sv_build');
+        return;
+      }
+      if (btnId === 'sv_action' || btnId === 'sv_pickup') {
+        // 資源採取チェック
+        let gathered = false;
+        for (const r of world.resources) {
+          if (Math.hypot(r.x - pl.x, r.y - pl.y) < 75) {
+            addEffect('ring', r.x, r.y, 26, '#16a34a');
+            addFloatingText(r.x, r.y - 16, r.type === 'tree' ? '+WOOD' : '+STONE', '#16a34a');
+            gathered = true;
+            pushLog('ACTION', `${r.type === 'tree' ? '木材' : '石材'}を採取`);
+            break;
+          }
+        }
+        if (!gathered) {
+          dealAoEDamage(pl.x, pl.y, 68, 24, '#0f172a');
+          pushLog('ACTION', btnId === 'sv_pickup' ? '周辺素材を回収' : '近接攻撃／採取スイング');
+        }
+        completeMission('sv_gather');
+        return;
+      }
+      if (btnId === 'sv_heal') {
+        pl.hp = Math.min(pl.maxHp, pl.hp + 20);
+        addFloatingText(pl.x, pl.y - 20, '+20 HP', '#16a34a');
+        pushLog('ACTION', 'クイック回復ポケット使用');
+        return;
+      }
+      if (btnId === 'sv_subwep') {
+        addFloatingText(pl.x, pl.y - 20, 'SWAP SUB', '#475569');
+        pushLog('ACTION', '副装備へ持ち替え');
+        return;
+      }
+
+      // Pattern 11
+      if (btnId === 'vh_toggle') {
+        if (!pl.inVehicle) {
+          pl.inVehicle = true;
+          pl.x = world.car.x;
+          pl.y = world.car.y;
+          pl.carAngle = world.car.angle;
+          pl.carSpeed = 0;
+          pushLog('CONTEXT', '乗車完了 → 車両専用UIレイヤーへ切替');
+          completeMission('vh_enter');
+        } else {
+          pl.inVehicle = false;
+          world.car.x = pl.x;
+          world.car.y = pl.y;
+          world.car.angle = pl.carAngle;
+          pl.x -= 36;
+          pl.carSpeed = 0;
+          pushLog('CONTEXT', '降車完了 → 徒歩アクションUIへ復帰');
+          completeMission('vh_exit');
+        }
+        updateStateBadge();
+        return;
+      }
+      if (btnId === 'vh_atk' || btnId === 'vh_drivefire') {
+        const target = findNearestEnemy(pl.x, pl.y, 280);
+        const ang = target ? Math.atan2(target.y - pl.y, target.x - pl.x) : (pl.inVehicle ? pl.carAngle : pl.angle);
+        spawnProjectile(pl.x, pl.y, ang, 430, { damage: 22, color: '#0f172a' });
+        pushLog('FIRE', btnId === 'vh_drivefire' ? '車内ドライブバイ発砲' : '徒歩射撃');
+        return;
+      }
+      if (btnId === 'vh_dodge') {
+        pl.dashTimer = 0.22;
+        addEffect('ring', pl.x, pl.y, 30, '#2563eb');
+        pushLog('ACTION', '緊急回避ロール');
+        return;
+      }
+
+      // Pattern 12 (ゲームパッド踏襲＋アナログスロットル型)
+      if (btnId === 'gp_fire') {
+        const ang = pl.gpAimStick ? pl.aimAngle : (pl.inVehicle ? pl.carAngle : pl.angle);
+        const colors = ['#16a34a', '#2563eb', '#dc2626', '#ea580c'];
+        spawnProjectile(pl.x, pl.y, ang, 440, { damage: 24, color: colors[pl.gpWeaponIdx], r: pl.gpWeaponIdx === 2 ? 7 : 4.5 });
+        pushLog('FIRE', `緑[◎] 射撃 (武器スロット ${pl.gpWeaponIdx + 1})`);
+        completeMission('gp_onfoot');
+        return;
+      }
+      if (btnId === 'gp_jump') {
+        if (!pl.inVehicle) {
+          pl.gpJumpTimer = 0.35;
+          addEffect('ring', pl.x, pl.y, 26, '#dc2626');
+          addFloatingText(pl.x, pl.y - 20, 'JUMP', '#dc2626');
+          pushLog('ACTION', '赤[↑] ジャンプ');
+          completeMission('gp_onfoot');
+        } else {
+          pushLog('DRIVE', '赤[P] ハンドブレーキ（ドリフト）');
+        }
+        return;
+      }
+      if (btnId === 'gp_prev' || btnId === 'gp_next') {
+        pl.gpWeaponIdx = (pl.gpWeaponIdx + (btnId === 'gp_next' ? 1 : 3)) % 4;
+        const names = ['PISTOL', 'SMG', 'ROCKET', 'FLAME'];
+        addFloatingText(pl.x, pl.y - 22, names[pl.gpWeaponIdx], '#0f172a');
+        pushLog('ACTION', `ピル武器切替 -> ${names[pl.gpWeaponIdx]}`);
+        completeMission('gp_onfoot');
+        return;
+      }
+      if (btnId === 'gp_horn') {
+        addEffect('ring', pl.x, pl.y, 56, '#64748b');
+        addFloatingText(pl.x, pl.y - 22, 'HONK! ♪', '#475569');
+        pushLog('ACTION', '灰[🔊] クラクション／アクション');
+        return;
+      }
+      if (btnId === 'gp_pause') {
+        pl.gpPaused = !pl.gpPaused;
+        pushLog('PAUSE', `STARTピル [⏸]: ${pl.gpPaused ? '一時停止' : '再開'}`);
+        return;
+      }
+      if (btnId === 'gp_enter' || btnId === 'gp_opt_drive') {
+        pl.gpMenuOpen = false;
+        if (!pl.inVehicle) {
+          pl.inVehicle = true;
+          pl.x = world.car.x;
+          pl.y = world.car.y;
+          pl.carAngle = world.car.angle;
+          pl.carSpeed = 0;
+          pl.gpThrottle = 0;
+          pushLog('CONTEXT', '[🚗] 乗車 → 紫ブレーキ[≡]＋アナログアクセルスライダー出現');
+        } else {
+          pl.inVehicle = false;
+          world.car.x = pl.x;
+          world.car.y = pl.y;
+          world.car.angle = pl.carAngle;
+          pl.x -= 36;
+          pl.carSpeed = 0;
+          pl.gpThrottle = 0;
+          pushLog('CONTEXT', '[🚶] 降車 → 徒歩モードUIへ復帰');
+        }
+        updateStateBadge();
+        return;
+      }
+      if (btnId === 'gp_menu') {
+        pl.gpMenuOpen = !pl.gpMenuOpen;
+        pushLog('OPTION', `右上 [•••] メニュー ${pl.gpMenuOpen ? '展開' : '閉じる'}`);
+        return;
+      }
+      if (btnId === 'gp_opt_resume') {
+        pl.gpMenuOpen = false;
+        pl.gpPaused = false;
+        pushLog('OPTION', 'Resume Game');
+        return;
+      }
+      if (btnId === 'gp_opt_aim') {
+        pl.gpAimStick = !pl.gpAimStick;
+        pl.gpMenuOpen = false;
+        pushLog('OPTION', `Aim Stick（黄色サブスティック）: ${pl.gpAimStick ? '表示' : '非表示'}`);
+        completeMission('gp_menu_opt');
+        updateStateBadge();
+        return;
+      }
+      if (btnId === 'gp_opt_float') {
+        pl.gpFloatingStick = !pl.gpFloatingStick;
+        pl.gpMenuOpen = false;
+        pushLog('OPTION', `Floating Move Stick: ${pl.gpFloatingStick ? 'ON（浮遊原点）' : 'OFF（固定原点）'}`);
+        completeMission('gp_menu_opt');
+        updateStateBadge();
+        return;
+      }
+      if (btnId === 'gp_opt_left') {
+        pl.gpLeftHanded = !pl.gpLeftHanded;
+        pl.gpMenuOpen = false;
+        pushLog('OPTION', `Left-Handed Layout（左利き反転）: ${pl.gpLeftHanded ? 'ON' : 'OFF'}`);
+        completeMission('gp_menu_opt');
+        updateStateBadge();
+        return;
+      }
+      if (btnId === 'gp_opt_layout') {
+        pl.gpDeviceLayout = pl.gpDeviceLayout === 'tablet' ? 'phone' : 'tablet';
+        pl.gpMenuOpen = false;
+        pushLog('LAYOUT', `端末配列切替 -> ${pl.gpDeviceLayout === 'phone' ? 'スマホ横持ち（左ポーズ＋円弧配置）' : 'タブレット横持ち（右ポーズ＋標準配置）'}`);
+        completeMission('gp_menu_opt');
+        updateStateBadge();
+        return;
+      }
+    }
+
+    // =========================================================================
+    // 6. ポインター（マウス＆マルチタッチ）座標変換＆イベントハンドラ
+    // =========================================================================
+    function getLogicalCoords(e) {
+      const rect = canvas.getBoundingClientRect();
+      return {
+        x: ((e.clientX - rect.left) / rect.width) * LOGICAL_W,
+        y: ((e.clientY - rect.top) / rect.height) * LOGICAL_H
+      };
+    }
+
+    function hitTestButton(btn, x, y) {
+      if (btn.rect) {
+        const hw = btn.rect.w / 2 + 4;
+        const hh = btn.rect.h / 2 + 4;
+        return x >= btn.x - hw && x <= btn.x + hw && y >= btn.y - hh && y <= btn.y + hh;
+      }
+      return Math.hypot(x - btn.x, y - btn.y) <= btn.r + 5;
+    }
+
+    function hitTestSlider(sl, x, y) {
+      const hw = sl.w / 2 + 6;
+      const hh = sl.h / 2 + 8;
+      return x >= sl.x - hw && x <= sl.x + hw && y >= sl.y - hh && y <= sl.y + hh;
+    }
+
+    function updateSliderFromX(sl, x) {
+      const left = sl.x - sl.w / 2;
+      const raw = Math.max(0, Math.min(1, (x - left) / sl.w));
+      const throttle = Math.min(1, raw / sl.fullRatio);
+      world.activeSlider.rawRatio = raw;
+      world.activeSlider.value = throttle;
+      world.player.gpThrottle = throttle;
+    }
+
+    canvas.addEventListener('pointerdown', (e) => {
+      e.preventDefault();
+      try { canvas.setPointerCapture(e.pointerId); } catch (_) {}
+
+      const { x, y } = getLogicalCoords(e);
+      const layout = getControllerLayout();
+      const p = PATTERNS[uiState.currentPatternIndex];
+
+      // 1) オプションメニュー展開時はメニュー項目を最優先判定（外タップで閉じる）
+      if (p.id === 'gamepad_throttle' && world.player.gpMenuOpen) {
+        for (let i = layout.buttons.length - 1; i >= 0; i--) {
+          const b = layout.buttons[i];
+          if (hitTestButton(b, x, y)) {
+            triggerButtonAction(b.id);
+            return;
+          }
+        }
+        world.player.gpMenuOpen = false;
+        pushLog('OPTION', 'メニュー外タップで閉じる');
+        return;
+      }
+
+      // 2) アナログスライダー判定 (アクセルスライダー)
+      if (layout.sliders) {
+        for (const sl of layout.sliders) {
+          if (hitTestSlider(sl, x, y)) {
+            world.activeSlider = { active: true, pointerId: e.pointerId, id: sl.id, value: 0, rawRatio: 0 };
+            updateSliderFromX(sl, x);
+            pushLog('SLIDER', `GAS ${Math.round(world.activeSlider.value * 100)}%`);
+            completeMission('gp_drive_slider');
+            return;
+          }
+        }
+      }
+
+      // 3) ボタン判定（後から描画されるものを優先）
+      if (layout.buttons) {
+        for (let i = layout.buttons.length - 1; i >= 0; i--) {
+          const b = layout.buttons[i];
+          if (hitTestButton(b, x, y)) {
+            world.buttonPointers.set(e.pointerId, b.id);
+            world.heldButtons.add(b.id);
+            triggerButtonAction(b.id);
+            return;
+          }
+        }
+      }
+
+      // 4) 右側エイム／スキルスティック判定
+      if (layout.aimSticks && !world.aimStick.active) {
+        for (const st of layout.aimSticks) {
+          if (Math.hypot(x - st.x, y - st.y) <= st.r + 8) {
+            world.aimStick = {
+              active: true,
+              pointerId: e.pointerId,
+              id: st.id,
+              ox: st.x,
+              oy: st.y,
+              dx: 0,
+              dy: 0,
+              mag: 0,
+              angle: world.player.aimAngle,
+              startTime: performance.now(),
+              cancelled: false
+            };
+            return;
+          }
+        }
+      }
+
+      // 5) 全面ジェスチャー領域 (#02 全面ジェスチャー型)
+      if (layout.gestureArea && !world.gesture.active) {
+        const ga = layout.gestureArea;
+        if (x >= ga.x && x <= ga.x + ga.w && y >= ga.y && y <= ga.y + ga.h) {
+          world.gesture = {
+            active: true,
+            pointerId: e.pointerId,
+            sx: x,
+            sy: y,
+            cx: x,
+            cy: y,
+            startTime: performance.now(),
+            moved: false,
+            charging: false
+          };
+          return;
+        }
+      }
+
+      // 6) 左移動フローティング／固定スティック判定
+      if (layout.floatingLeftArea && !world.leftStick.active) {
+        const area = layout.floatingLeftArea;
+        if (x >= area.x && x <= area.x + area.w && y >= area.y && y <= area.y + area.h) {
+          const isFixed = p.id === 'gamepad_throttle' && !world.player.gpFloatingStick;
+          const ox = isFixed ? layout.defaultStickHint.x : x;
+          const oy = isFixed ? layout.defaultStickHint.y : y;
+          world.leftStick = {
+            active: true,
+            pointerId: e.pointerId,
+            ox,
+            oy,
+            dx: isFixed ? (x - ox) : 0,
+            dy: isFixed ? (y - oy) : 0,
+            mag: 0,
+            angle: 0
+          };
+          if (isFixed) updateLeftStickVector(x, y);
+          if (p.id === 'onehand') completeMission('oh_move');
+        }
+      }
+    });
+
+    function updateLeftStickVector(x, y) {
+      const st = world.leftStick;
+      const maxR = 54;
+      const vx = x - st.ox;
+      const vy = y - st.oy;
+      const dist = Math.hypot(vx, vy);
+      const clamped = Math.min(dist, maxR);
+      st.angle = Math.atan2(vy, vx);
+      st.mag = dist > 5 ? clamped / maxR : 0;
+      st.dx = Math.cos(st.angle) * clamped;
+      st.dy = Math.sin(st.angle) * clamped;
+    }
+
+    canvas.addEventListener('pointermove', (e) => {
+      const { x, y } = getLogicalCoords(e);
+      const layout = getControllerLayout();
+
+      // スライダー操作中
+      if (world.activeSlider.active && world.activeSlider.pointerId === e.pointerId) {
+        const sl = (layout.sliders || []).find(s => s.id === world.activeSlider.id);
+        if (sl) updateSliderFromX(sl, x);
+        return;
+      }
+
+      // 左移動スティック操作中
+      if (world.leftStick.active && world.leftStick.pointerId === e.pointerId) {
+        updateLeftStickVector(x, y);
+        return;
+      }
+
+      // 右エイム／スキルスティック操作中
+      if (world.aimStick.active && world.aimStick.pointerId === e.pointerId) {
+        const as = world.aimStick;
+        const spec = (layout.aimSticks || []).find(s => s.id === as.id);
+        const maxR = spec ? spec.r + 12 : 52;
+        const vx = x - as.ox;
+        const vy = y - as.oy;
+        const dist = Math.hypot(vx, vy);
+        const clamped = Math.min(dist, maxR);
+        as.angle = Math.atan2(vy, vx);
+        as.mag = dist > 6 ? clamped / maxR : 0;
+        as.dx = Math.cos(as.angle) * clamped;
+        as.dy = Math.sin(as.angle) * clamped;
+        if (as.mag > 0.15) world.player.aimAngle = as.angle;
+
+        // キャンセル判定
+        let cancelled = false;
+        if (spec && spec.zoneCancel && layout.cancelZone) {
+          cancelled = Math.hypot(x - layout.cancelZone.x, y - layout.cancelZone.y) <= layout.cancelZone.r + 14;
+        } else if (spec && spec.centerCancel && performance.now() - as.startTime > 220 && dist < 16) {
+          cancelled = true;
+        }
+        as.cancelled = cancelled;
+        return;
+      }
+
+      // 全面ジェスチャー (#02)
+      if (world.gesture.active && world.gesture.pointerId === e.pointerId) {
+        const g = world.gesture;
+        g.cx = x;
+        g.cy = y;
+        if (Math.hypot(x - g.sx, y - g.sy) > 12) {
+          g.moved = true;
+        }
+      }
+    });
+
+    function handlePointerRelease(e) {
+      const { x, y } = getLogicalCoords(e);
+      const layout = getControllerLayout();
+      const pl = world.player;
+
+      // ボタン解放
+      if (world.buttonPointers.has(e.pointerId)) {
+        const bId = world.buttonPointers.get(e.pointerId);
+        world.buttonPointers.delete(e.pointerId);
+        world.heldButtons.delete(bId);
+      }
+
+      // スライダー解放
+      if (world.activeSlider.active && world.activeSlider.pointerId === e.pointerId) {
+        world.activeSlider.active = false;
+        world.activeSlider.pointerId = null;
+        world.activeSlider.value = 0;
+        world.activeSlider.rawRatio = 0;
+        pl.gpThrottle = 0;
+      }
+
+      // 左移動スティック解放
+      if (world.leftStick.active && world.leftStick.pointerId === e.pointerId) {
+        world.leftStick.active = false;
+        world.leftStick.pointerId = null;
+        world.leftStick.mag = 0;
+        world.leftStick.dx = 0;
+        world.leftStick.dy = 0;
+      }
+
+      // 右エイム／スキルスティック解放（リリース発射／タップオートエイム／キャンセル）
+      if (world.aimStick.active && world.aimStick.pointerId === e.pointerId) {
+        const as = world.aimStick;
+        const spec = (layout.aimSticks || []).find(s => s.id === as.id);
+        const dt = performance.now() - as.startTime;
+
+        if (spec && spec.releaseFire) {
+          if (as.cancelled) {
+            pushLog('CANCEL', `${spec.label} の照準をキャンセル`);
+            if (spec.id === 'br_attack' || spec.id === 'br_super') completeMission('br_cancel');
+            if (spec.zoneCancel) completeMission('mb_cancel');
+          } else if (spec.tapAutoAim && as.mag < 0.24 && dt < 240) {
+            // スキル・スティック型：タップ＝オートエイム発射
+            const target = findNearestEnemy(pl.x, pl.y, 350);
+            const ang = target ? Math.atan2(target.y - pl.y, target.x - pl.x) : pl.angle;
+            pl.aimAngle = ang;
+            fireAimStickPayload(spec, ang, 0.7);
+            pushLog('FIRE', `${spec.label} タップ → オートエイム発射`);
+            if (spec.id === 'br_attack' || spec.id === 'br_super') completeMission('br_tap');
+          } else if (as.mag >= 0.2) {
+            // ドラッグ照準発射
+            fireAimStickPayload(spec, as.angle, as.mag);
+            pushLog('FIRE', `${spec.label} ドラッグ手動照準発射`);
+            if (spec.id === 'br_attack' || spec.id === 'br_super') completeMission('br_drag');
+            if (spec.zoneCancel) completeMission('mb_arc');
+            if (spec.id === 'tb_spell') completeMission('tb_spell');
+          }
+        }
+
+        world.aimStick.active = false;
+        world.aimStick.pointerId = null;
+        world.aimStick.mag = 0;
+        world.aimStick.cancelled = false;
+      }
+
+      // 全面ジェスチャー解放 (#02)
+      if (world.gesture.active && world.gesture.pointerId === e.pointerId) {
+        const g = world.gesture;
+        const dt = performance.now() - g.startTime;
+        const dist = Math.hypot(x - g.sx, y - g.sy);
+
+        if (g.charging) {
+          const target = findNearestEnemy(pl.x, pl.y, 340);
+          const ang = target ? Math.atan2(target.y - pl.y, target.x - pl.x) : pl.angle;
+          spawnProjectile(pl.x, pl.y, ang, 460, { damage: 42, r: 10, color: '#d97706' });
+          addFloatingText(pl.x, pl.y - 24, 'CHARGE SHOT!', '#d97706');
+          pushLog('HOLD', '長押しチャージ攻撃を発射');
+          completeMission('gs_skill');
+        } else if (dist > 34 && dt < 230) {
+          // フリック回避
+          const fang = Math.atan2(y - g.sy, x - g.sx);
+          pl.angle = fang;
+          pl.dashTimer = 0.24;
+          addEffect('ring', pl.x, pl.y, 36, '#2563eb');
+          addFloatingText(pl.x, pl.y - 20, 'FLICK ROLL', '#2563eb');
+          pushLog('FLICK', '素早いフリックでローリング回避');
+          completeMission('gs_flick');
+        } else if (!g.moved && dt < 260) {
+          // 短タップ コンボ斬撃
+          pl.comboStep = (pl.comboStep % 3) + 1;
+          const target = findNearestEnemy(pl.x, pl.y, 180);
+          if (target) pl.angle = Math.atan2(target.y - pl.y, target.x - pl.x);
+          dealAoEDamage(pl.x + Math.cos(pl.angle) * 28, pl.y + Math.sin(pl.angle) * 28, 58, 22, '#0f172a');
+          addFloatingText(pl.x, pl.y - 20, `COMBO ${pl.comboStep}`, '#0f172a');
+          pushLog('TAP', `画面タップ → 近接コンボ ${pl.comboStep}段目`);
+          completeMission('gs_tap');
+        }
+
+        world.gesture.active = false;
+        world.gesture.pointerId = null;
+        world.gesture.charging = false;
+      }
+    }
+
+    canvas.addEventListener('pointerup', handlePointerRelease);
+    canvas.addEventListener('pointercancel', handlePointerRelease);
+
+    function fireAimStickPayload(spec, angle, mag) {
+      const pl = world.player;
+      if (spec.aoe) {
+        const dist = 60 + mag * 120;
+        const tx = Math.max(24, Math.min(LOGICAL_W - 24, pl.x + Math.cos(angle) * dist));
+        const ty = Math.max(54, Math.min(LOGICAL_H - 24, pl.y + Math.sin(angle) * dist));
+        dealAoEDamage(tx, ty, 64, 38, spec.color || '#7c3aed');
+        addFloatingText(tx, ty - 18, spec.label, spec.color || '#7c3aed');
+      } else if (spec.id === 'br_super') {
+        for (const off of [-0.26, -0.13, 0, 0.13, 0.26]) {
+          spawnProjectile(pl.x, pl.y, angle + off, 430, { damage: 22, r: 6, color: '#d97706' });
+        }
+        pl.ultCharge = 0;
+      } else {
+        spawnProjectile(pl.x, pl.y, angle, 440, { damage: 24, r: 5.5, color: spec.color || '#2563eb' });
+      }
+    }
+
+    // キーボード入力（WASD移動 + Esc全画面解除）
+    window.addEventListener('keydown', (e) => {
+      const k = e.key.toLowerCase();
+      if (k in keysPressed) keysPressed[k] = true;
+      if (e.key === 'Escape' && uiState.isFullscreen) {
+        setFullscreen(false);
+      }
+    });
+    window.addEventListener('keyup', (e) => {
+      const k = e.key.toLowerCase();
+      if (k in keysPressed) keysPressed[k] = false;
+    });
+
+    // =========================================================================
+    // 7. 物理＆シミュレーション更新ループ (60fps)
+    // =========================================================================
+    function updateSimulation(dt) {
+      const p = PATTERNS[uiState.currentPatternIndex];
+      const pl = world.player;
+      world.time += dt;
+
+      if (p.id === 'gamepad_throttle' && (pl.gpMenuOpen || pl.gpPaused)) {
+        return; // メニュー展開中・一時停止中はワールド静止
+      }
+
+      pl.fireCooldown = Math.max(0, pl.fireCooldown - dt);
+      pl.dashTimer = Math.max(0, pl.dashTimer - dt);
+      pl.scanTimer = Math.max(0, pl.scanTimer - dt);
+      pl.gpJumpTimer = Math.max(0, pl.gpJumpTimer - dt);
+
+      // 宝箱リスポーン
+      if (world.chest.opened) {
+        world.chest.respawnTimer -= dt;
+        if (world.chest.respawnTimer <= 0) world.chest.opened = false;
+      }
+
+      // WASD + 左スティック統合ベクトル
+      let moveX = world.leftStick.active ? Math.cos(world.leftStick.angle) * world.leftStick.mag : 0;
+      let moveY = world.leftStick.active ? Math.sin(world.leftStick.angle) * world.leftStick.mag : 0;
+
+      const kw = (keysPressed.d ? 1 : 0) - (keysPressed.a ? 1 : 0);
+      const kh = (keysPressed.s ? 1 : 0) - (keysPressed.w ? 1 : 0);
+      if (kw !== 0 || kh !== 0) {
+        const len = Math.hypot(kw, kh);
+        moveX = kw / len;
+        moveY = kh / len;
+      }
+
+      // #02 全面ジェスチャーのドラッグ移動＆長押しチャージ判定
+      if (p.id === 'gesture' && world.gesture.active) {
+        const g = world.gesture;
+        const dx = g.cx - g.sx;
+        const dy = g.cy - g.sy;
+        const dist = Math.hypot(dx, dy);
+        const holdTime = performance.now() - g.startTime;
+        if (dist > 14) {
+          const m = Math.min(1, dist / 55);
+          moveX = (dx / dist) * m;
+          moveY = (dy / dist) * m;
+          g.charging = false;
+        } else if (holdTime > 380) {
+          g.charging = true;
+        }
+      }
+
+      // #10 サバイバル AUTOモード自動移動＆行動
+      if (p.id === 'survival' && pl.autoMode && Math.hypot(moveX, moveY) < 0.1) {
+        const target = findNearestEnemy(pl.x, pl.y, 400);
+        if (target) {
+          const d = Math.hypot(target.x - pl.x, target.y - pl.y);
+          const ang = Math.atan2(target.y - pl.y, target.x - pl.x);
+          if (d > 48) {
+            moveX = Math.cos(ang) * 0.85;
+            moveY = Math.sin(ang) * 0.85;
+          } else if (pl.fireCooldown <= 0) {
+            dealAoEDamage(pl.x, pl.y, 64, 18, '#0f172a');
+            pl.fireCooldown = 0.65;
+          }
+        }
+      }
+
+      // 車両運転物理 (#11 徒歩/乗車切替 & #12 パッド踏襲＋アナログスロットル型)
+      if ((p.id === 'vehicle' || p.id === 'gamepad_throttle') && pl.inVehicle) {
+        if (p.id === 'vehicle') {
+          const steer = (world.heldButtons.has('vh_right') ? 1 : 0) - (world.heldButtons.has('vh_left') ? 1 : 0) + kw;
+          const gas = world.heldButtons.has('vh_gas') || keysPressed.w ? 1 : 0;
+          const rev = world.heldButtons.has('vh_rev') || keysPressed.s ? 1 : 0;
+          const drift = world.heldButtons.has('vh_drift');
+          pl.carSpeed += (gas * 280 - rev * 220) * dt;
+          pl.carSpeed *= drift ? Math.pow(0.28, dt) : Math.pow(0.45, dt);
+          pl.carSpeed = Math.max(-110, Math.min(240, pl.carSpeed));
+          if (Math.abs(pl.carSpeed) > 8) {
+            pl.carAngle += steer * (drift ? 4.4 : 2.9) * dt * (pl.carSpeed >= 0 ? 1 : -1);
+          }
+          if (gas > 0 && (steer !== 0 || drift)) completeMission('vh_drive');
+        } else {
+          // アナログスロットル＋紫ブレーキ＋赤ハンドブレーキ＋左スティック操舵
+          const steer = moveX;
+          const gas = pl.gpThrottle;
+          const brake = world.heldButtons.has('gp_brake');
+          const hb = world.heldButtons.has('gp_jump');
+          if (gas > 0.02) {
+            pl.carSpeed += gas * 340 * dt;
+          } else if (brake) {
+            pl.carSpeed -= 260 * dt;
+          } else {
+            pl.carSpeed *= Math.pow(0.35, dt);
+          }
+          if (hb) pl.carSpeed *= Math.pow(0.18, dt);
+          pl.carSpeed = Math.max(-100, Math.min(265, pl.carSpeed));
+          if (Math.abs(steer) > 0.1 && (Math.abs(pl.carSpeed) > 6 || gas > 0.05)) {
+            pl.carAngle += steer * (hb ? 4.6 : 3.1) * dt;
+          }
+        }
+        pl.x += Math.cos(pl.carAngle) * pl.carSpeed * dt;
+        pl.y += Math.sin(pl.carAngle) * pl.carSpeed * dt;
+        pl.angle = pl.carAngle;
+      } else {
+        // 通常徒歩移動
+        pl.turboActive = p.id === 'turbo' && world.heldButtons.has('tb_turbo');
+        let speed = 155;
+        if (pl.stealth) speed = 92;
+        if (world.heldButtons.has('vh_run')) speed = 215;
+        if (pl.turboActive) speed = 240;
+        if (pl.dashTimer > 0) {
+          speed = 380;
+          if (Math.hypot(moveX, moveY) < 0.1) {
+            moveX = Math.cos(pl.angle);
+            moveY = Math.sin(pl.angle);
+          }
+        }
+        pl.x += moveX * speed * dt;
+        pl.y += moveY * speed * dt;
+        if (Math.hypot(moveX, moveY) > 0.15) {
+          pl.angle = Math.atan2(moveY, moveX);
+          if (pl.turboActive) completeMission('tb_dash');
+        }
+      }
+
+      // 画面境界クランプ
+      const margin = 24;
+      pl.x = Math.max(margin, Math.min(LOGICAL_W - margin, pl.x));
+      pl.y = Math.max(54, Math.min(LOGICAL_H - margin, pl.y));
+
+      // #01 片手フローティング：停止中オート射撃
+      if (p.id === 'onehand' && Math.hypot(moveX, moveY) < 0.1 && pl.fireCooldown <= 0) {
+        const target = findNearestEnemy(pl.x, pl.y, 340);
+        if (target) {
+          const ang = Math.atan2(target.y - pl.y, target.x - pl.x);
+          pl.angle = ang;
+          spawnProjectile(pl.x, pl.y, ang, 430, { damage: 18, color: '#2563eb' });
+          pl.fireCooldown = 0.32;
+          completeMission('oh_stop_shoot');
+        }
+      }
+
+      // #09 ターボ＋スクワッド：停止中オート攻撃（ターボ長押しで超連射）
+      if (p.id === 'turbo' && Math.hypot(moveX, moveY) < 0.1 && pl.fireCooldown <= 0) {
+        const target = findNearestEnemy(pl.x, pl.y, 260);
+        if (target) {
+          const ang = Math.atan2(target.y - pl.y, target.x - pl.x);
+          spawnProjectile(pl.x, pl.y, ang, 400, { damage: 14, color: pl.turboActive ? '#d97706' : '#2563eb' });
+          pl.fireCooldown = pl.turboActive ? 0.16 : 0.44;
+          if (pl.turboActive) completeMission('tb_rapid');
+        }
+      }
+
+      // #05 本格ツインスティック & #12 サブスティック：外周連射
+      if ((p.id === 'twinstick' || p.id === 'gamepad_throttle') && world.aimStick.active) {
+        if (world.aimStick.mag > 0.62 && pl.fireCooldown <= 0) {
+          if (p.id === 'twinstick') {
+            if (pl.ammo > 0) {
+              pl.ammo--;
+              spawnProjectile(pl.x, pl.y, world.aimStick.angle, 460, { damage: 18, color: '#0f172a' });
+              pl.fireCooldown = 0.2;
+              completeMission('ts_fire');
+            } else {
+              addFloatingText(pl.x, pl.y - 22, 'EMPTY! RELOAD', '#dc2626');
+              pl.fireCooldown = 0.5;
+            }
+          } else {
+            spawnProjectile(pl.x, pl.y, world.aimStick.angle, 450, { damage: 18, color: '#ca8a04' });
+            pl.fireCooldown = 0.22;
+          }
+        }
+      }
+
+      // #06 視界方向エイム：扇形視界内の敵へ自動発砲
+      if (p.id === 'vision') {
+        if (world.aimStick.active && world.aimStick.mag > 0.15) {
+          completeMission('vs_aim');
+        }
+        const coneRange = pl.scanTimer > 0 ? 245 : 175;
+        const coneHalfAngle = pl.scanTimer > 0 ? 0.55 : 0.36;
+        if (pl.fireCooldown <= 0 && pl.ammo > 0) {
+          for (const e of world.enemies) {
+            const dist = Math.hypot(e.x - pl.x, e.y - pl.y);
+            if (dist <= coneRange) {
+              const angTo = Math.atan2(e.y - pl.y, e.x - pl.x);
+              let diff = angTo - pl.aimAngle;
+              while (diff > Math.PI) diff -= Math.PI * 2;
+              while (diff < -Math.PI) diff += Math.PI * 2;
+              if (Math.abs(diff) <= coneHalfAngle) {
+                pl.ammo = Math.max(0, pl.ammo - 1);
+                spawnProjectile(pl.x, pl.y, angTo, 480, { damage: 20, color: '#0284c7' });
+                pl.fireCooldown = 0.28;
+                completeMission('vs_autofire');
+                break;
+              }
+            }
+          }
+        }
+      }
+
+      // 敵の緩やかなパトロール移動
+      for (const e of world.enemies) {
+        e.hitFlash = Math.max(0, e.hitFlash - dt);
+        e.patrolPhase += dt * 1.1;
+        e.x += Math.cos(e.patrolPhase) * 14 * dt;
+        e.y += Math.sin(e.patrolPhase * 0.8) * 10 * dt;
+      }
+
+      // 弾丸更新＆当たり判定
+      for (let i = world.projectiles.length - 1; i >= 0; i--) {
+        const pr = world.projectiles[i];
+        pr.x += pr.vx * dt;
+        pr.y += pr.vy * dt;
+        pr.life -= dt;
+        let hit = false;
+        for (const e of world.enemies) {
+          if (Math.hypot(e.x - pr.x, e.y - pr.y) <= e.r + pr.r) {
+            damageEnemy(e, pr.damage);
+            hit = true;
+            break;
+          }
+        }
+        if (hit || pr.life <= 0 || pr.x < 0 || pr.x > LOGICAL_W || pr.y < 0 || pr.y > LOGICAL_H) {
+          world.projectiles.splice(i, 1);
+        }
+      }
+
+      // エフェクト＆フローティングテキスト更新
+      for (let i = world.effects.length - 1; i >= 0; i--) {
+        world.effects[i].life -= dt;
+        if (world.effects[i].life <= 0) world.effects.splice(i, 1);
+      }
+      for (let i = world.floatingTexts.length - 1; i >= 0; i--) {
+        const ft = world.floatingTexts[i];
+        ft.y -= 28 * dt;
+        ft.life -= dt;
+        if (ft.life <= 0) world.floatingTexts.splice(i, 1);
+      }
+    }
+
+    // =========================================================================
+    // 8. ワイヤーフレーム・レンダリングエンジン
+    // =========================================================================
+    function renderFrame() {
+      const p = PATTERNS[uiState.currentPatternIndex];
+      const layout = getControllerLayout();
+      const W = LOGICAL_W;
+      const H = LOGICAL_H;
+
+      ctx.clearRect(0, 0, W, H);
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(0, 0, W, H);
+
+      // 1) 背景設計グリッド
+      if (uiState.showGrid) {
+        drawBlueprintGrid(W, H);
+      }
+
+      // 2) サムゾーン（親指可動域ヒートマップ）
+      if (uiState.showThumbZone) {
+        drawThumbZoneOverlay(W, H, p.orientation === 'portrait');
+      }
+
+      // 3) プレイフィールドのエンティティ群（ワイヤーフレーム表現）
+      drawPlayfieldEntities(p);
+
+      // 4) 上部モックHUD＆セーフエリア枠
+      drawMockHUD(p, W, H);
+      if (uiState.showSafeArea) {
+        drawSafeAreaGuides(W, H);
+      }
+
+      // 5) コントローラーレイヤー描画
+      drawControllerLayer(p, layout, W, H);
+    }
+
+    function drawBlueprintGrid(W, H) {
+      ctx.save();
+      ctx.strokeStyle = 'rgba(148, 163, 184, 0.22)';
+      ctx.lineWidth = 1;
+      for (let x = 0; x <= W; x += 24) {
+        ctx.beginPath();
+        ctx.moveTo(x, 0);
+        ctx.lineTo(x, H);
+        ctx.stroke();
+      }
+      for (let y = 0; y <= H; y += 24) {
+        ctx.beginPath();
+        ctx.moveTo(0, y);
+        ctx.lineTo(W, y);
+        ctx.stroke();
+      }
+      // センター補助線
+      ctx.strokeStyle = 'rgba(37, 99, 235, 0.14)';
+      ctx.setLineDash([5, 5]);
+      ctx.beginPath();
+      ctx.moveTo(W / 2, 0);
+      ctx.lineTo(W / 2, H);
+      ctx.moveTo(0, H / 2);
+      ctx.lineTo(W, H / 2);
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    function drawThumbZoneOverlay(W, H, isPortrait) {
+      ctx.save();
+      if (isPortrait) {
+        // 片手縦持ち：右下起点の快適可動域＆ストレッチ可動域
+        drawArcZone(W * 0.86, H * 0.94, 210, 'rgba(16, 185, 129, 0.13)', '#10b981');
+        drawArcZone(W * 0.86, H * 0.94, 320, 'rgba(245, 158, 11, 0.08)', '#f59e0b');
+      } else {
+        // 横持ち両手親指可動域
+        drawArcZone(36, H - 24, 195, 'rgba(16, 185, 129, 0.12)', '#10b981');
+        drawArcZone(36, H - 24, 265, 'rgba(245, 158, 11, 0.07)', '#f59e0b');
+        drawArcZone(W - 36, H - 24, 195, 'rgba(16, 185, 129, 0.12)', '#10b981');
+        drawArcZone(W - 36, H - 24, 265, 'rgba(245, 158, 11, 0.07)', '#f59e0b');
+      }
+      ctx.restore();
+    }
+
+    function drawArcZone(cx, cy, r, fill, stroke) {
+      ctx.fillStyle = fill;
+      ctx.strokeStyle = stroke;
+      ctx.lineWidth = 1;
+      ctx.setLineDash([4, 4]);
+      ctx.beginPath();
+      ctx.arc(cx, cy, r, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+    }
+
+    function drawSafeAreaGuides(W, H) {
+      ctx.save();
+      ctx.strokeStyle = 'rgba(220, 38, 38, 0.55)';
+      ctx.lineWidth = 1.2;
+      ctx.setLineDash([6, 4]);
+      ctx.strokeRect(14, 10, W - 28, H - 20);
+      // 上部HUD非干渉ゾーン表示
+      ctx.fillStyle = 'rgba(220, 38, 38, 0.08)';
+      ctx.fillRect(14, 10, W * 0.26, 46);
+      ctx.fillRect(W * 0.62, 10, W * 0.34, 46);
+      ctx.fillStyle = '#dc2626';
+      ctx.font = '700 9px "JetBrains Mono", monospace';
+      ctx.fillText('HUD CLEARANCE ZONE', 20, 50);
+      ctx.restore();
+    }
+
+    function drawPlayfieldEntities(p) {
+      const pl = world.player;
+
+      // #06 視界コーン描画
+      if (p.id === 'vision') {
+        const range = pl.scanTimer > 0 ? 245 : 175;
+        const half = pl.scanTimer > 0 ? 0.55 : 0.36;
+        ctx.save();
+        ctx.fillStyle = 'rgba(2, 132, 199, 0.14)';
+        ctx.strokeStyle = 'rgba(2, 132, 199, 0.55)';
+        ctx.lineWidth = 1.4;
+        ctx.beginPath();
+        ctx.moveTo(pl.x, pl.y);
+        ctx.arc(pl.x, pl.y, range, pl.aimAngle - half, pl.aimAngle + half);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+        ctx.restore();
+      }
+
+      // #07 / #08 宝箱オブジェクト
+      if ((p.id === 'context' || p.id === 'cluster4') && !world.chest.opened) {
+        const c = world.chest;
+        ctx.save();
+        ctx.fillStyle = '#fef3c7';
+        ctx.strokeStyle = '#d97706';
+        ctx.lineWidth = 1.8;
+        ctx.fillRect(c.x - 14, c.y - 11, 28, 22);
+        ctx.strokeRect(c.x - 14, c.y - 11, 28, 22);
+        ctx.beginPath();
+        ctx.moveTo(c.x - 14, c.y);
+        ctx.lineTo(c.x + 14, c.y);
+        ctx.stroke();
+        ctx.fillStyle = '#b45309';
+        ctx.font = '700 9px "JetBrains Mono", monospace';
+        ctx.textAlign = 'center';
+        ctx.fillText('CHEST', c.x, c.y - 16);
+        ctx.restore();
+      }
+
+      // #10 サバイバル資源＆設置物
+      if (p.id === 'survival') {
+        for (const r of world.resources) {
+          ctx.save();
+          ctx.strokeStyle = r.type === 'tree' ? '#15803d' : '#64748b';
+          ctx.fillStyle = r.type === 'tree' ? 'rgba(22, 163, 74, 0.14)' : 'rgba(100, 116, 139, 0.14)';
+          ctx.lineWidth = 1.6;
+          ctx.beginPath();
+          ctx.arc(r.x, r.y, 15, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.stroke();
+          ctx.fillStyle = '#334155';
+          ctx.font = '700 8px "JetBrains Mono", monospace';
+          ctx.textAlign = 'center';
+          ctx.fillText(r.type.toUpperCase(), r.x, r.y + 3);
+          ctx.restore();
+        }
+        for (const b of world.buildings) {
+          ctx.save();
+          ctx.strokeStyle = '#2563eb';
+          ctx.fillStyle = 'rgba(37, 99, 235, 0.14)';
+          ctx.lineWidth = 1.8;
+          ctx.fillRect(b.x - 13, b.y - 13, 26, 26);
+          ctx.strokeRect(b.x - 13, b.y - 13, 26, 26);
+          ctx.fillStyle = '#1d4ed8';
+          ctx.font = '700 8px "JetBrains Mono", monospace';
+          ctx.textAlign = 'center';
+          ctx.fillText(b.type === 'wall' ? 'WALL' : 'GUN', b.x, b.y + 3);
+          ctx.restore();
+        }
+      }
+
+      // #11 / #12 駐車中の車（徒歩時）
+      if ((p.id === 'vehicle' || p.id === 'gamepad_throttle') && !pl.inVehicle) {
+        drawWireframeCar(world.car.x, world.car.y, world.car.angle, false);
+      }
+
+      // 敵ターゲット（ワイヤーフレーム菱形）
+      for (const e of world.enemies) {
+        ctx.save();
+        ctx.translate(e.x, e.y);
+        ctx.fillStyle = e.hitFlash > 0 ? 'rgba(220, 38, 38, 0.35)' : 'rgba(241, 245, 249, 0.9)';
+        ctx.strokeStyle = e.hitFlash > 0 ? '#dc2626' : '#475569';
+        ctx.lineWidth = 1.8;
+        ctx.beginPath();
+        ctx.moveTo(0, -e.r);
+        ctx.lineTo(e.r, 0);
+        ctx.lineTo(0, e.r);
+        ctx.lineTo(-e.r, 0);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+        // HPバー
+        ctx.fillStyle = '#e2e8f0';
+        ctx.fillRect(-14, -e.r - 8, 28, 4);
+        ctx.fillStyle = '#ef4444';
+        ctx.fillRect(-14, -e.r - 8, 28 * Math.max(0, e.hp / e.maxHp), 4);
+        ctx.restore();
+      }
+
+      // プレイヤー（徒歩 or 車両）
+      if ((p.id === 'vehicle' || p.id === 'gamepad_throttle') && pl.inVehicle) {
+        drawWireframeCar(pl.x, pl.y, pl.carAngle, true);
+      } else {
+        ctx.save();
+        const jumpScale = pl.gpJumpTimer > 0 ? 1 + Math.sin((pl.gpJumpTimer / 0.35) * Math.PI) * 0.38 : 1;
+        ctx.translate(pl.x, pl.y);
+        ctx.scale(jumpScale, jumpScale);
+
+        // #09 スクワッド追従ミニユニット
+        if (p.id === 'turbo') {
+          for (const [ox, oy] of [[-22, 16], [22, 16], [0, 26]]) {
+            ctx.fillStyle = '#eff6ff';
+            ctx.strokeStyle = '#2563eb';
+            ctx.lineWidth = 1.4;
+            ctx.beginPath();
+            ctx.arc(ox, oy, 7, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.stroke();
+          }
+        }
+
+        // ステルス点線リング
+        if (pl.stealth) {
+          ctx.strokeStyle = '#64748b';
+          ctx.setLineDash([3, 3]);
+          ctx.beginPath();
+          ctx.arc(0, 0, 22, 0, Math.PI * 2);
+          ctx.stroke();
+          ctx.setLineDash([]);
+        }
+
+        // 自機本体
+        ctx.fillStyle = pl.dashTimer > 0 ? 'rgba(37, 99, 235, 0.25)' : '#ffffff';
+        ctx.strokeStyle = '#0f172a';
+        ctx.lineWidth = 2.2;
+        ctx.beginPath();
+        ctx.arc(0, 0, 14, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+
+        // 向き矢印
+        const dir = (p.id === 'twinstick' || p.id === 'vision' || (p.id === 'gamepad_throttle' && pl.gpAimStick)) ? pl.aimAngle : pl.angle;
+        ctx.rotate(dir);
+        ctx.fillStyle = '#2563eb';
+        ctx.beginPath();
+        ctx.moveTo(20, 0);
+        ctx.lineTo(10, -5);
+        ctx.lineTo(10, 5);
+        ctx.closePath();
+        ctx.fill();
+        ctx.restore();
+      }
+
+      // ドラッグ照準ガイドライン（スキル・スティック／MOBA／ターボ呪文／ツインスティック）
+      if (world.aimStick.active && world.aimStick.mag > 0.16) {
+        const layout = getControllerLayout();
+        const spec = (layout.aimSticks || []).find(s => s.id === world.aimStick.id);
+        if (spec && !spec.visionOnly) {
+          ctx.save();
+          ctx.strokeStyle = world.aimStick.cancelled ? '#dc2626' : (spec.color || '#2563eb');
+          ctx.fillStyle = world.aimStick.cancelled ? 'rgba(220,38,38,0.12)' : 'rgba(37,99,235,0.12)';
+          ctx.lineWidth = 2;
+          ctx.setLineDash([6, 4]);
+          if (spec.aoe) {
+            const dist = 60 + world.aimStick.mag * 120;
+            const tx = pl.x + Math.cos(world.aimStick.angle) * dist;
+            const ty = pl.y + Math.sin(world.aimStick.angle) * dist;
+            ctx.beginPath();
+            ctx.moveTo(pl.x, pl.y);
+            ctx.lineTo(tx, ty);
+            ctx.stroke();
+            ctx.setLineDash([]);
+            ctx.beginPath();
+            ctx.arc(tx, ty, 54, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.stroke();
+          } else {
+            ctx.beginPath();
+            ctx.moveTo(pl.x, pl.y);
+            ctx.lineTo(pl.x + Math.cos(world.aimStick.angle) * 210, pl.y + Math.sin(world.aimStick.angle) * 210);
+            ctx.stroke();
+          }
+          ctx.restore();
+        }
+      }
+
+      // 弾丸描画
+      for (const pr of world.projectiles) {
+        ctx.save();
+        ctx.fillStyle = pr.color;
+        ctx.beginPath();
+        ctx.arc(pr.x, pr.y, pr.r, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+      }
+
+      // 波紋エフェクト
+      for (const ef of world.effects) {
+        const ratio = 1 - ef.life / ef.maxLife;
+        ctx.save();
+        ctx.globalAlpha = Math.max(0, ef.life / ef.maxLife);
+        ctx.strokeStyle = ef.color;
+        ctx.lineWidth = 2.2;
+        ctx.beginPath();
+        ctx.arc(ef.x, ef.y, ef.r * (0.35 + ratio * 0.75), 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.restore();
+      }
+
+      // フローティングフィードバックテキスト
+      for (const ft of world.floatingTexts) {
+        ctx.save();
+        ctx.globalAlpha = Math.max(0, ft.life / ft.maxLife);
+        ctx.fillStyle = ft.color;
+        ctx.font = '700 11px "JetBrains Mono", monospace';
+        ctx.textAlign = 'center';
+        ctx.fillText(ft.text, ft.x, ft.y);
+        ctx.restore();
+      }
+    }
+
+    function drawWireframeCar(x, y, angle, occupied) {
+      ctx.save();
+      ctx.translate(x, y);
+      ctx.rotate(angle);
+      ctx.fillStyle = occupied ? 'rgba(37, 99, 235, 0.16)' : '#f8fafc';
+      ctx.strokeStyle = occupied ? '#2563eb' : '#334155';
+      ctx.lineWidth = 2;
+      drawRoundRect(ctx, -24, -13, 48, 26, 6);
+      ctx.fill();
+      ctx.stroke();
+      // フロントガラス表現
+      ctx.strokeRect(4, -9, 9, 18);
+      ctx.fillStyle = occupied ? '#1d4ed8' : '#475569';
+      ctx.font = '700 8px "JetBrains Mono", monospace';
+      ctx.textAlign = 'center';
+      ctx.fillText(occupied ? 'DRIVE' : 'CAR', -6, 3);
+      ctx.restore();
+    }
+
+    function drawMockHUD(p, W, H) {
+      const pl = world.player;
+      ctx.save();
+      // 左上ステータス枠
+      ctx.fillStyle = 'rgba(255,255,255,0.88)';
+      ctx.strokeStyle = '#cbd5e1';
+      ctx.lineWidth = 1.2;
+      ctx.fillRect(14, 14, 132, 28);
+      ctx.strokeRect(14, 14, 132, 28);
+
+      ctx.fillStyle = '#0f172a';
+      ctx.font = '700 10px "JetBrains Mono", monospace';
+      ctx.textAlign = 'left';
+      ctx.fillText(`HP ${pl.hp}  ULT ${Math.floor(pl.ultCharge)}%`, 22, 32);
+
+      // パターン固有のミニHUDバッジ
+      if (p.id === 'gamepad_throttle') {
+        const gpWeapons = ['PISTOL', 'SMG', 'ROCKET', 'FLAME'];
+        ctx.fillStyle = 'rgba(255,255,255,0.88)';
+        ctx.fillRect(156, 14, 272, 28);
+        ctx.strokeRect(156, 14, 272, 28);
+        ctx.fillStyle = pl.inVehicle ? '#15803d' : '#0f172a';
+        const devTag = pl.gpDeviceLayout === 'phone' ? 'PHONE' : 'TABLET';
+        const statusStr = pl.inVehicle
+          ? `${devTag} | DRIVING | GAS ${Math.round(pl.gpThrottle * 100)}%`
+          : `${devTag} | ON-FOOT | WEP: ${gpWeapons[pl.gpWeaponIdx]}`;
+        ctx.fillText(statusStr, 164, 32);
+      } else if (p.id === 'survival' && pl.buildMode) {
+        ctx.fillStyle = '#eff6ff';
+        ctx.fillRect(156, 14, 164, 28);
+        ctx.strokeRect(156, 14, 164, 28);
+        ctx.fillStyle = '#1d4ed8';
+        ctx.fillText(`BUILD MODE: ${pl.buildSelected.toUpperCase()}`, 164, 32);
+      }
+      ctx.restore();
+    }
+
+    function drawControllerLayer(p, layout, W, H) {
+      // 1) 全面ジェスチャー領域のヒント枠 (#02)
+      if (layout.gestureArea) {
+        const ga = layout.gestureArea;
+        ctx.save();
+        ctx.strokeStyle = 'rgba(37, 99, 235, 0.35)';
+        ctx.lineWidth = 1.4;
+        ctx.setLineDash([6, 6]);
+        ctx.strokeRect(ga.x + 10, ga.y + 6, ga.w - 20, ga.h - 12);
+        ctx.setLineDash([]);
+        ctx.fillStyle = 'rgba(100, 116, 139, 0.72)';
+        ctx.font = '700 10px "JetBrains Mono", monospace';
+        ctx.textAlign = 'center';
+        ctx.fillText('FULL-SCREEN GESTURE ZONE', W / 2, ga.y + ga.h - 24);
+        ctx.font = '500 9px "JetBrains Mono", monospace';
+        ctx.fillText('DRAG: MOVE / TAP: COMBO / FLICK: ROLL / HOLD: CHARGE', W / 2, ga.y + ga.h - 10);
+
+        // ジェスチャー操作中の視覚ガイド
+        if (world.gesture.active) {
+          const g = world.gesture;
+          ctx.strokeStyle = g.charging ? '#d97706' : '#2563eb';
+          ctx.lineWidth = 2;
+          ctx.beginPath();
+          ctx.arc(g.sx, g.sy, g.charging ? 28 : 16, 0, Math.PI * 2);
+          ctx.stroke();
+          ctx.beginPath();
+          ctx.moveTo(g.sx, g.sy);
+          ctx.lineTo(g.cx, g.cy);
+          ctx.stroke();
+        }
+        ctx.restore();
+      }
+
+      // 2) 左移動スティック（フローティングまたは固定）
+      if (layout.defaultStickHint) {
+        const hint = layout.defaultStickHint;
+        const active = world.leftStick.active;
+        const ox = active ? world.leftStick.ox : hint.x;
+        const oy = active ? world.leftStick.oy : hint.y;
+        const r = hint.r;
+
+        // 浮遊エリア破線（注釈ON時）
+        if (uiState.showAnnotations && layout.floatingLeftArea) {
+          const a = layout.floatingLeftArea;
+          ctx.save();
+          ctx.strokeStyle = 'rgba(37, 99, 235, 0.28)';
+          ctx.setLineDash([4, 4]);
+          ctx.strokeRect(a.x + 4, a.y + 4, a.w - 8, a.h - 8);
+          ctx.fillStyle = '#2563eb';
+          ctx.font = '700 9px "JetBrains Mono", monospace';
+          ctx.fillText(p.id === 'gamepad_throttle' && !world.player.gpFloatingStick ? 'FIXED STICK AREA' : 'FLOATING TOUCH AREA', a.x + 10, a.y + 18);
+          ctx.restore();
+        }
+
+        drawWireframeStick(ox, oy, r, hint.knobR, active ? world.leftStick.dx : 0, active ? world.leftStick.dy : 0, active, hint.label, '#2563eb');
+      }
+
+      // 3) MOBAキャンセル領域（ドラッグ中強調）
+      if (layout.cancelZone) {
+        const cz = layout.cancelZone;
+        const dragging = world.aimStick.active;
+        const hot = dragging && world.aimStick.cancelled;
+        ctx.save();
+        ctx.fillStyle = hot ? 'rgba(220, 38, 38, 0.25)' : (dragging ? 'rgba(254, 226, 226, 0.85)' : 'rgba(248, 250, 252, 0.7)');
+        ctx.strokeStyle = hot ? '#dc2626' : (dragging ? '#ef4444' : '#94a3b8');
+        ctx.lineWidth = hot ? 2.5 : 1.5;
+        ctx.setLineDash(dragging ? [] : [4, 4]);
+        ctx.beginPath();
+        ctx.arc(cz.x, cz.y, cz.r, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+        ctx.fillStyle = hot ? '#b91c1c' : '#64748b';
+        ctx.textAlign = 'center';
+        ctx.font = '700 14px "JetBrains Mono", monospace';
+        ctx.fillText(cz.label, cz.x, cz.y + 3);
+        ctx.font = '700 8px "JetBrains Mono", monospace';
+        ctx.fillText(cz.sub, cz.x, cz.y + 15);
+        ctx.restore();
+      }
+
+      // 4) 右側エイム／スキルスティック群
+      if (layout.aimSticks) {
+        for (const st of layout.aimSticks) {
+          const active = world.aimStick.active && world.aimStick.id === st.id;
+          drawWireframeStick(
+            st.x,
+            st.y,
+            st.r,
+            Math.max(14, st.r * 0.44),
+            active ? world.aimStick.dx : 0,
+            active ? world.aimStick.dy : 0,
+            active,
+            st.label,
+            st.color || '#2563eb',
+            st.sub,
+            st.highlight
+          );
+          if (uiState.showAnnotations && st.note) {
+            drawAnnotationTag(st.x, st.y - st.r - 12, st.note);
+          }
+        }
+      }
+
+      // 5) アナログスライダー群 (#12)
+      if (layout.sliders) {
+        for (const sl of layout.sliders) {
+          drawWireframeSlider(sl);
+          if (uiState.showAnnotations && sl.note) {
+            drawAnnotationTag(sl.x, sl.y - sl.h / 2 - 11, sl.note);
+          }
+        }
+      }
+
+      // 6) オプションメニューパネル枠 (#12)
+      if (layout.menuPanel) {
+        const mp = layout.menuPanel;
+        ctx.save();
+        ctx.fillStyle = 'rgba(255, 255, 255, 0.96)';
+        ctx.strokeStyle = '#0f172a';
+        ctx.lineWidth = 2;
+        drawRoundRect(ctx, mp.x, mp.y, mp.w, mp.h, 12);
+        ctx.fill();
+        ctx.stroke();
+        ctx.fillStyle = '#0f172a';
+        ctx.font = '700 10px "JetBrains Mono", monospace';
+        ctx.textAlign = 'left';
+        ctx.fillText(mp.title, mp.x + 12, mp.y + 17);
+        ctx.restore();
+      }
+
+      // 7) 各種ボタン描画
+      if (layout.buttons) {
+        for (const b of layout.buttons) {
+          drawWireframeButton(b);
+          if (uiState.showAnnotations && b.note && !(p.id === 'gamepad_throttle' && world.player.gpMenuOpen)) {
+            const topY = b.rect ? b.y - b.rect.h / 2 - 10 : b.y - b.r - 10;
+            drawAnnotationTag(b.x, topY, b.note);
+          }
+        }
+      }
+    }
+
+    function drawWireframeStick(ox, oy, r, knobR, dx, dy, active, label, accent = '#2563eb', sub = '', highlight = false) {
+      ctx.save();
+      // 外周リング
+      ctx.fillStyle = active ? 'rgba(37, 99, 235, 0.08)' : 'rgba(255, 255, 255, 0.78)';
+      ctx.strokeStyle = active || highlight ? accent : '#475569';
+      ctx.lineWidth = active || highlight ? 2.2 : 1.5;
+      ctx.beginPath();
+      ctx.arc(ox, oy, r, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+
+      // 十字ワイヤーガイド＋デッドゾーン円
+      ctx.strokeStyle = 'rgba(148, 163, 184, 0.55)';
+      ctx.lineWidth = 1;
+      ctx.setLineDash([3, 3]);
+      ctx.beginPath();
+      ctx.moveTo(ox - r + 6, oy);
+      ctx.lineTo(ox + r - 6, oy);
+      ctx.moveTo(ox, oy - r + 6);
+      ctx.lineTo(ox, oy + r - 6);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.arc(ox, oy, r * 0.25, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.setLineDash([]);
+
+      // ベクトル接続線
+      if (active) {
+        ctx.strokeStyle = accent;
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.moveTo(ox, oy);
+        ctx.lineTo(ox + dx, oy + dy);
+        ctx.stroke();
+      }
+
+      // ノブ
+      ctx.fillStyle = active ? accent : '#ffffff';
+      ctx.strokeStyle = active ? accent : '#0f172a';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(ox + dx, oy + dy, knobR, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+
+      // ラベル
+      ctx.textAlign = 'center';
+      ctx.fillStyle = active ? '#ffffff' : '#0f172a';
+      ctx.font = '700 10px "Inter", "Noto Sans JP", sans-serif';
+      ctx.fillText(label, ox + dx, oy + dy + (sub ? 0 : 3.5));
+      if (sub) {
+        ctx.fillStyle = active ? 'rgba(255,255,255,0.9)' : '#64748b';
+        ctx.font = '700 8px "JetBrains Mono", monospace';
+        ctx.fillText(sub, ox + dx, oy + dy + 11);
+      }
+      ctx.restore();
+    }
+
+    function drawWireframeButton(b) {
+      const pressed = world.heldButtons.has(b.id);
+      const accent = b.customColor || (b.contextMode ? '#d97706' : (b.primary ? '#2563eb' : '#334155'));
+
+      ctx.save();
+      if (pressed || b.active) {
+        ctx.fillStyle = b.customColor ? `${b.customColor}33` : 'rgba(37, 99, 235, 0.2)';
+      } else if (b.contextMode) {
+        ctx.fillStyle = 'rgba(254, 243, 199, 0.92)';
+      } else if (b.customColor) {
+        ctx.fillStyle = `${b.customColor}1c`;
+      } else {
+        ctx.fillStyle = 'rgba(255, 255, 255, 0.9)';
+      }
+
+      ctx.strokeStyle = pressed || b.active || b.highlight ? accent : (b.customColor || '#334155');
+      ctx.lineWidth = pressed || b.primary || b.active || b.contextMode ? 2.2 : 1.5;
+
+      if (b.rect) {
+        const x = b.x - b.rect.w / 2;
+        const y = b.y - b.rect.h / 2;
+        const rad = b.rect.pill ? b.rect.h / 2 : 8;
+        drawRoundRect(ctx, x, y, b.rect.w, b.rect.h, rad);
+        ctx.fill();
+        ctx.stroke();
+      } else {
+        ctx.beginPath();
+        ctx.arc(b.x, b.y, b.r, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+
+        // ワイヤーフレーム内周リング（プライマリ強調）
+        if (b.primary) {
+          ctx.strokeStyle = accent;
+          ctx.lineWidth = 1;
+          ctx.setLineDash([3, 3]);
+          ctx.beginPath();
+          ctx.arc(b.x, b.y, b.r - 5, 0, Math.PI * 2);
+          ctx.stroke();
+          ctx.setLineDash([]);
+        }
+      }
+
+      // テキストラベル
+      ctx.textAlign = 'center';
+      ctx.fillStyle = b.customColor && b.customColor !== '#64748b' ? b.customColor : '#0f172a';
+      const fontSize = b.rect && b.rect.w > 180 ? 11 : (b.r >= 34 ? 12 : 10.5);
+      ctx.font = `700 ${fontSize}px "Inter", "Noto Sans JP", sans-serif`;
+      ctx.fillText(b.label, b.x, b.y + (b.sub ? 0 : 4));
+
+      if (b.sub) {
+        ctx.fillStyle = b.contextMode ? '#b45309' : '#64748b';
+        ctx.font = '700 8px "JetBrains Mono", monospace';
+        ctx.fillText(b.sub, b.x, b.y + 12);
+      }
+      ctx.restore();
+    }
+
+    function drawWireframeSlider(sl) {
+      const active = world.activeSlider.active && world.activeSlider.id === sl.id;
+      const val = active ? world.activeSlider.value : world.player.gpThrottle;
+      const raw = active ? world.activeSlider.rawRatio : (val * sl.fullRatio);
+      const left = sl.x - sl.w / 2;
+      const top = sl.y - sl.h / 2;
+      const rad = sl.h / 2;
+      const fullX = left + sl.w * sl.fullRatio;
+
+      ctx.save();
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.9)';
+      ctx.strokeStyle = active ? '#16a34a' : '#334155';
+      ctx.lineWidth = active ? 2.2 : 1.6;
+      drawRoundRect(ctx, left, top, sl.w, sl.h, rad);
+      ctx.fill();
+
+      // クリップ内部にフルゾーン・スロットルバー・斜め区切り線を描画
+      ctx.save();
+      ctx.clip();
+      ctx.fillStyle = 'rgba(22, 163, 74, 0.1)';
+      ctx.fillRect(fullX, top, sl.w * (1 - sl.fullRatio), sl.h);
+
+      if (val > 0.01) {
+        const fillW = Math.max(12, sl.w * Math.min(1, raw));
+        ctx.fillStyle = val >= 1 ? 'rgba(22, 163, 74, 0.34)' : 'rgba(37, 99, 235, 0.24)';
+        ctx.fillRect(left, top, fillW, sl.h);
+      }
+
+      // 右端1/4 斜め区切り線
+      ctx.strokeStyle = '#64748b';
+      ctx.lineWidth = 1.4;
+      ctx.beginPath();
+      ctx.moveTo(fullX - 4, top);
+      ctx.lineTo(fullX + 4, top + sl.h);
+      ctx.stroke();
+      ctx.restore();
+
+      // 外枠
+      drawRoundRect(ctx, left, top, sl.w, sl.h, rad);
+      ctx.stroke();
+
+      // ペダル記号（左側）
+      const px = left + 20;
+      ctx.strokeStyle = active ? '#15803d' : '#475569';
+      ctx.lineWidth = 1.3;
+      ctx.strokeRect(px - 5, sl.y - 7, 10, 14);
+      ctx.beginPath();
+      ctx.moveTo(px - 3, sl.y - 3);
+      ctx.lineTo(px + 3, sl.y - 3);
+      ctx.moveTo(px - 3, sl.y + 1);
+      ctx.lineTo(px + 3, sl.y + 1);
+      ctx.moveTo(px - 3, sl.y + 4);
+      ctx.lineTo(px + 3, sl.y + 4);
+      ctx.stroke();
+
+      // タッチノブ
+      if (active) {
+        const kx = Math.max(left + 12, Math.min(left + sl.w - 12, left + sl.w * raw));
+        ctx.fillStyle = val >= 1 ? '#16a34a' : '#2563eb';
+        ctx.beginPath();
+        ctx.arc(kx, sl.y, 7.5, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      // ラベル
+      ctx.textAlign = 'center';
+      ctx.fillStyle = '#0f172a';
+      ctx.font = '700 10px "JetBrains Mono", monospace';
+      const pctText = val > 0.01 ? `GAS ${Math.round(val * 100)}%${val >= 1 ? ' [FULL]' : ''}` : 'GAS SLIDER →';
+      ctx.fillText(pctText, sl.x - 2, sl.y + 3.5);
+
+      ctx.fillStyle = '#15803d';
+      ctx.font = '700 8px "JetBrains Mono", monospace';
+      ctx.fillText('FULL', fullX + (sl.w * (1 - sl.fullRatio)) / 2, sl.y + 3);
+      ctx.restore();
+    }
+
+    function drawAnnotationTag(x, y, text) {
+      ctx.save();
+      ctx.font = '700 8.5px "JetBrains Mono", monospace';
+      const w = ctx.measureText(text).width + 8;
+      const cx = Math.max(w / 2 + 6, Math.min(LOGICAL_W - w / 2 - 6, x));
+      const cy = Math.max(14, y);
+      ctx.fillStyle = 'rgba(15, 23, 42, 0.86)';
+      drawRoundRect(ctx, cx - w / 2, cy - 8, w, 14, 3);
+      ctx.fill();
+      ctx.fillStyle = '#f8fafc';
+      ctx.textAlign = 'center';
+      ctx.fillText(text, cx, cy + 2);
+      ctx.restore();
+    }
+
+    // =========================================================================
+    // 9. キャンバスリサイズ＆全画面フィット制御
+    // =========================================================================
+    function resizeCanvas() {
+      const p = PATTERNS[uiState.currentPatternIndex];
+      const isPort = p.orientation === 'portrait';
+      LOGICAL_W = isPort ? 390 : 760;
+      LOGICAL_H = isPort ? 680 : 440;
+
+      let availW, availH;
+      if (uiState.isFullscreen) {
+        availW = Math.max(240, window.innerWidth - 16);
+        availH = Math.max(240, window.innerHeight - 16);
+      } else {
+        const containerRect = canvasContainer.getBoundingClientRect();
+        availW = Math.max(260, containerRect.width - 24);
+        availH = isPort ? Math.min(590, window.innerHeight * 0.72) : Math.min(460, window.innerHeight * 0.65);
+      }
+
+      const scale = Math.min(availW / LOGICAL_W, availH / LOGICAL_H);
+      canvasScale = scale;
+      const cssW = Math.floor(LOGICAL_W * scale);
+      const cssH = Math.floor(LOGICAL_H * scale);
+
+      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      canvas.style.width = `${cssW}px`;
+      canvas.style.height = `${cssH}px`;
+      canvas.width = Math.floor(LOGICAL_W * dpr);
+      canvas.height = Math.floor(LOGICAL_H * dpr);
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    }
+
+    function setFullscreen(enable) {
+      uiState.isFullscreen = enable;
+      document.body.classList.toggle('is-fullscreen', enable);
+
+      // 対応ブラウザではネイティブ全画面も試行（失敗してもCSS 100dvh全画面で完全動作）
+      if (enable) {
+        const el = document.documentElement;
+        if (el.requestFullscreen && !document.fullscreenElement) {
+          el.requestFullscreen().catch(() => {});
+        }
+      } else {
+        if (document.fullscreenElement && document.exitFullscreen) {
+          document.exitFullscreen().catch(() => {});
+        }
+      }
+
+      updateFullscreenBar();
+      setTimeout(resizeCanvas, 50);
+    }
+
+    document.addEventListener('fullscreenchange', () => {
+      if (!document.fullscreenElement && uiState.isFullscreen) {
+        // ブラウザの戻る操作等でネイティブ全画面が解除された場合も同期
+        uiState.isFullscreen = false;
+        document.body.classList.remove('is-fullscreen');
+        setTimeout(resizeCanvas, 50);
+      }
+    });
+
+    function updateFullscreenBar() {
+      const p = PATTERNS[uiState.currentPatternIndex];
+      document.getElementById('fsPatternLabel').textContent = `#${p.num} ${p.shortName}`;
+    }
+
+    // =========================================================================
+    // 10. UIカタログ・インスペクター描画＆パターン切替
+    // =========================================================================
+    function selectPattern(index) {
+      uiState.currentPatternIndex = (index + PATTERNS.length) % PATTERNS.length;
+      world = createInitialWorld();
+      resizeCanvas();
+      renderPatternLists();
+      renderStageHeader();
+      renderInspector();
+      updateFullscreenBar();
+      updateStateBadge();
+      const p = PATTERNS[uiState.currentPatternIndex];
+      pushLog('SELECT', `#${p.num} ${p.name} に切替`);
+    }
+
+    function renderPatternLists() {
+      const desktopEl = document.getElementById('desktopPatternList');
+      const mobileEl = document.getElementById('mobilePatternList');
+      const totalMissions = PATTERNS.reduce((acc, p) => acc + p.missions.length, 0);
+      document.getElementById('totalProgressBadge').textContent = `${uiState.completedMissions.size}/${totalMissions} 達成`;
+
+      desktopEl.innerHTML = PATTERNS.map((p, idx) => {
+        const active = idx === uiState.currentPatternIndex;
+        const doneCount = p.missions.filter(m => uiState.completedMissions.has(m.id)).length;
+        const allDone = doneCount === p.missions.length;
+        return `
+          <button type="button" onclick="selectPattern(${idx})"
+            class="w-full text-left p-2.5 rounded-xl border transition flex items-start gap-2.5 ${active ? 'bg-slate-900 text-white border-slate-900 shadow-sm' : 'bg-white text-slate-800 border-slate-200 hover:bg-slate-50'}">
+            <span class="font-mono-spec text-[11px] font-bold px-1.5 py-0.5 rounded ${active ? 'bg-blue-500 text-white' : 'bg-slate-100 text-slate-700'} shrink-0">${p.num}</span>
+            <div class="min-w-0 flex-1">
+              <div class="text-xs font-bold truncate">${p.name}</div>
+              <div class="flex items-center gap-1.5 mt-1">
+                <span class="font-mono-spec text-[9px] px-1.5 py-0.2 rounded border ${active ? 'border-slate-600 text-slate-300' : 'border-slate-200 text-slate-500'}">${p.orientation === 'portrait' ? '縦持ち' : '横持ち'}</span>
+                <span class="font-mono-spec text-[9px] ${allDone ? 'text-emerald-500 font-bold' : (active ? 'text-slate-400' : 'text-slate-400')}">${doneCount}/${p.missions.length} ✓</span>
+              </div>
+            </div>
+          </button>
+        `;
+      }).join('');
+
+      mobileEl.innerHTML = PATTERNS.map((p, idx) => {
+        const active = idx === uiState.currentPatternIndex;
+        return `
+          <button type="button" onclick="selectPattern(${idx})"
+            class="px-2.5 py-1.5 rounded-lg text-xs font-semibold border whitespace-nowrap transition ${active ? 'bg-slate-900 text-white border-slate-900' : 'bg-slate-50 text-slate-700 border-slate-200'}">
+            <span class="font-mono-spec opacity-75">#${p.num}</span> ${p.shortName}
+          </button>
+        `;
+      }).join('');
+    }
+
+    function renderStageHeader() {
+      const p = PATTERNS[uiState.currentPatternIndex];
+      document.getElementById('stageNumBadge').textContent = `#${p.num}`;
+      document.getElementById('stageTitle').textContent = p.name;
+      document.getElementById('stageOrientBadge').textContent = p.orientation === 'portrait' ? '縦持ち 9:16' : '横持ち 16:9';
+    }
+
+    function updateStateBadge() {
+      const p = PATTERNS[uiState.currentPatternIndex];
+      const pl = world.player;
+      let label = 'ACTIVE';
+      if (p.id === 'twinstick') label = pl.stealth ? 'STEALTH MODE' : 'COMBAT';
+      else if (p.id === 'survival') label = pl.buildMode ? 'BUILD LAYER' : (pl.autoMode ? 'AUTO ON' : 'MANUAL');
+      else if (p.id === 'vehicle') label = pl.inVehicle ? 'DRIVING UI' : 'ON-FOOT UI';
+      else if (p.id === 'gamepad_throttle') {
+        const flags = [pl.gpDeviceLayout === 'phone' ? 'PHONE' : 'TABLET', pl.inVehicle ? 'DRIVING' : 'ON-FOOT'];
+        if (pl.gpAimStick) flags.push('AIM-STICK');
+        if (!pl.gpFloatingStick) flags.push('FIXED');
+        if (pl.gpLeftHanded) flags.push('LH');
+        label = `PAD-THROTTLE: ${flags.join(' + ')}`;
+      }
+      document.getElementById('liveStateBadge').textContent = label;
+    }
+
+    function renderInspector() {
+      const p = PATTERNS[uiState.currentPatternIndex];
+      document.getElementById('specAimType').textContent = p.aimType;
+      document.getElementById('specRightHand').textContent = p.rightHand;
+      document.getElementById('specSummary').textContent = p.summary;
+      document.getElementById('specPros').textContent = p.pros;
+      document.getElementById('specCons').textContent = p.cons;
+      document.getElementById('specExamples').textContent = p.examples;
+      document.getElementById('specExamplesShort').textContent = `PATTERN #${p.num}`;
+
+      const researchBox = document.getElementById('specResearchBox');
+      const researchEl = document.getElementById('specResearch');
+      if (p.researchNote) {
+        researchBox.classList.remove('hidden');
+        researchEl.textContent = p.researchNote;
+      } else {
+        researchBox.classList.add('hidden');
+        researchEl.textContent = '';
+      }
+
+      const doneCount = p.missions.filter(m => uiState.completedMissions.has(m.id)).length;
+      document.getElementById('missionCountBadge').textContent = `${doneCount}/${p.missions.length}`;
+      document.getElementById('missionList').innerHTML = p.missions.map(m => {
+        const done = uiState.completedMissions.has(m.id);
+        return `
+          <li class="flex items-start gap-2 p-2 rounded-xl border ${done ? 'bg-emerald-50/80 border-emerald-200 text-emerald-900' : 'bg-slate-50 border-slate-100 text-slate-700'}">
+            <span class="w-4 h-4 rounded-full flex items-center justify-center text-[10px] font-bold shrink-0 mt-0.5 ${done ? 'bg-emerald-500 text-white' : 'border border-slate-300 text-transparent'}">✓</span>
+            <span class="${done ? 'line-through opacity-80' : ''}">${m.text}</span>
+          </li>
+        `;
+      }).join('');
+
+      document.getElementById('controlBreakdown').innerHTML = p.controls.map(c => `
+        <div class="p-2 rounded-xl bg-slate-50 border border-slate-100">
+          <div class="font-mono-spec text-[11px] font-bold text-slate-800">${c.label}</div>
+          <div class="text-[11px] text-slate-600 mt-0.5">${c.desc}</div>
+        </div>
+      `).join('');
+    }
+
+    // =========================================================================
+    // 11. ボタンバインド＆メインループ起動
+    // =========================================================================
+    function bindToggleButton(id, key) {
+      const btn = document.getElementById(id);
+      btn.addEventListener('click', () => {
+        uiState[key] = !uiState[key];
+        const on = uiState[key];
+        btn.classList.toggle('bg-slate-900', on);
+        btn.classList.toggle('text-white', on);
+        btn.classList.toggle('border-slate-900', on);
+        btn.classList.toggle('bg-white', !on);
+        btn.classList.toggle('text-slate-700', !on);
+        btn.classList.toggle('border-slate-300', !on);
+      });
+    }
+
+    bindToggleButton('toggleGrid', 'showGrid');
+    bindToggleButton('toggleThumb', 'showThumbZone');
+    bindToggleButton('toggleAnnot', 'showAnnotations');
+    bindToggleButton('toggleSafe', 'showSafeArea');
+
+    document.getElementById('btnFullscreenTop').addEventListener('click', () => setFullscreen(!uiState.isFullscreen));
+    document.getElementById('btnFullscreenStage').addEventListener('click', () => setFullscreen(true));
+    document.getElementById('fsExitBtn').addEventListener('click', () => setFullscreen(false));
+    document.getElementById('fsPrevBtn').addEventListener('click', () => selectPattern(uiState.currentPatternIndex - 1));
+    document.getElementById('fsNextBtn').addEventListener('click', () => selectPattern(uiState.currentPatternIndex + 1));
+    document.getElementById('fsResetBtn').addEventListener('click', () => {
+      world = createInitialWorld();
+      updateStateBadge();
+      pushLog('RESET', 'シミュレーターを初期化');
+    });
+    document.getElementById('btnResetSim').addEventListener('click', () => {
+      world = createInitialWorld();
+      updateStateBadge();
+      pushLog('RESET', 'シミュレーターを初期化');
+    });
+    document.getElementById('btnClearLog').addEventListener('click', () => {
+      uiState.logs = [];
+      renderLogList();
+    });
+
+    window.addEventListener('resize', resizeCanvas);
+
+    // メインアニメーションループ
+    let lastTime = performance.now();
+    function gameLoop(now) {
+      try {
+        const dt = Math.min(0.05, (now - lastTime) / 1000);
+        lastTime = now;
+        updateSimulation(dt);
+        renderFrame();
+      } catch (err) {
+        console.error('Simulation loop error:', err);
+      }
+      requestAnimationFrame(gameLoop);
+    }
+
+    window.onload = function () {
+      try {
+        selectPattern(0);
+        renderLogList();
+        lastTime = performance.now();
+        requestAnimationFrame(gameLoop);
+      } catch (err) {
+        console.error('Initialization error:', err);
+      }
+    };
+  </script>
+</body>
+</html>

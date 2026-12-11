@@ -1,0 +1,121 @@
+# 機能仕様書：WebRTC + trystero + QR 実機検証同期（`live-mobile-sync`）
+
+## 1. 概要
+
+PCのエディタモード（Host）とスマートフォンの実機検証モード（Client）を **WebRTC + `trystero` + QRコード** で接続し、PC側で「最後に『実行』した設定」をスマホ実機へ即時反映・ライブ検証するための通信およびクライアントUI仕様を定義する。
+
+## 2. 接続・同期シーケンス
+
+```text
+[PC Editor (Host)]                                         [Smartphone (Client)]
+       |                                                             |
+  1. [▶ 実行] 押下                                                    |
+     lastRunSnapshot = deepClone(draftDocument)                      |
+     rev = 1                                                         |
+       |                                                             |
+  2. [共有] 押下                                                      |
+     roomId = generateRoomId() (例: 8桁英数字)                        |
+     joinRoom({ appId: 'vpad-designer-v1' }, roomId)                 |
+     QRコード表示: https://<host>/?mode=client&room=<roomId>          |
+       |                                                             |
+       | <--------------- 3. スマホカメラでQR読取＆アクセス -----------|
+       |                  joinRoom({ appId: 'vpad-designer-v1' }, roomId)
+       | <--------------- 4. WebRTC P2P接続確立 (onPeerJoin) --------|
+       | <--------------- clientHello { clientId, viewport } --------|
+       |                                                             |
+       | ---------------- 5. syncSnapshot { rev: 1, project } ------>|
+       |                                          VPadRuntime初期化＆全画面描画
+       | <--------------- 6. clientAck { clientId, appliedRev: 1 } --|
+       |                                                             |
+  7. [■ 停止] -> レイアウトを編集（この間スマホ画面は rev: 1 を維持）     |
+       |                                                             |
+  8. 新たに [▶ 実行] 押下                                             |
+     lastRunSnapshot = deepClone(draftDocument)                      |
+     rev = 2                                                         |
+       | ---------------- 9. syncSnapshot { rev: 2, project } ------>|
+       |                                          トースト表示＆新設定へ自動更新
+       | <--------------- 10. clientAck { clientId, appliedRev: 2 } -|
+```
+
+## 3. P2P通信仕様（`trystero`）
+
+* **App ID:** `vpad-designer-v1`
+* **Room ID:** 暗号論的乱数による推測困難な8〜12文字（例：`a7k9m2p4`）。ホストセッションごとに生成し、共有モーダルで再生成（切断＆新ルーム開設）も可能。
+* **ストラテジー:** `trystero/mqtt` または `trystero/nostr` をデフォルト採用（HTTPS環境で安定動作するストラテジーを選択し、必要に応じてフォールバック）。
+* **複数クライアント対応:** 1つのPCホストに対し、複数のスマホ・タブレット（例：異なるOSのスマートフォン同士やタブレットとスマホ）を同時接続でき、PCで「実行」を押すと接続中の全クライアントへブロードキャスト更新される。
+
+### 3.1 メッセージペイロード定義
+
+```ts
+// Host -> Client：最後に「実行」したスナップショット配信
+export interface SyncSnapshotPayload {
+  rev: number;
+  sentAt: number;
+  displayOptions: {
+    showGrid: boolean;
+    showThumbZone: boolean;
+    showAnnotations: boolean;
+    showHud: boolean;
+  };
+  project: VPadProject; // lastRunSnapshot
+}
+
+// Host -> Client：表示トグル変更の軽量同期（任意）
+export interface SyncDisplayOptionsPayload {
+  showGrid: boolean;
+  showThumbZone: boolean;
+  showAnnotations: boolean;
+  showHud: boolean;
+}
+
+// Client -> Host：接続挨拶＆端末情報通知
+export interface ClientHelloPayload {
+  clientId: string;
+  deviceLabel: string; // 例: "Smartphone (844x390)"
+  screenW: number;
+  screenH: number;
+  dpr: number;
+}
+
+// Client -> Host：スナップショット適用完了通知
+export interface ClientAckPayload {
+  clientId: string;
+  appliedRev: number;
+}
+```
+
+### 3.2 エッジケース・初期状態ルール
+
+1. **未実行のまま「共有」を開いた場合:**
+   * ホスト側でまだ一度も「実行」が押されていない状態でクライアントが接続した場合、初期スナップショット（`rev: 0`）として現在の `draftDocument` を一度だけ送信するか、未実行バナーを表示する。標準仕様では **「初回接続時は未実行なら `rev: 0` として現在設定を配信し、以後はホストが『実行』を押下するたびにのみ `rev` をインクリメントして配信する」** ことで、QR読み取り直後の待ち時間をなくす。
+2. **スマホ側の一時切断・リロード:**
+   * クライアントが再接続（`onPeerJoin`）すると、ホストは即座に最新の `lastRunSnapshot` を再送する。
+3. **JSONペイロードサイズ対策:**
+   * `.vpad.json` はテキストのみで通常 5KB〜30KB 程度であり WebRTC DataChannel の制限内に十分収まるが、念のため最大サイズチェック（例：256KB上限）を行う。
+
+## 4. PC側「共有」モーダル仕様
+
+* **QRコード表示:** スマホの標準カメラで確実に読み取れるサイズ（220×220px以上、高コントラスト白背景＋クワイエットゾーン確保）。
+* **URLコピー＆テストリンク:** クライアントURLのコピーボタンおよび「別タブでプレビュー（PCデバッグ用）」リンク。
+* **接続クライアント一覧:** 接続中の端末リスト、各端末の適用済みリビジョン（`v3 同期済`）、最終同期時刻を表示。
+* **ルーム状態表示:** 共有中の場合はツールバーの「共有」ボタンに緑ドットと接続台数バッジ（例：`共有 (1)`）を常時表示する。
+
+## 5. スマホ実機検証クライアント UI仕様（`?mode=client&room=...`）
+
+* **全画面フレーム専用レイアウト:**
+  * ヘッダーや解説パネルは一切表示せず、`100dvh × 100vw`＋`env(safe-area-inset-*)` でコントローラーのDevice Frameだけを画面いっぱいにフィット表示する。
+  * 既存の全画面表示仕様に準拠し、各種モバイルブラウザでスクロール・ピンチズーム・長押しメニューを完全抑止（`touch-action: none`, `user-select: none`）。
+* **端末回転・アスペクト比対応:**
+  * 受信したプロジェクトの `canvas.orientation`（縦／横）と実機の向きが異なる場合でも、画面内に全体が収まるよう自動スケーリングし、必要に応じて「横向き推奨」の極小ヒントを初回のみ表示する。
+* **極小フローティングステータスチップ:**
+  * 画面上端中央（親指操作と干渉しない安全位置）に極小ピルを表示：`● LIVE v3` / リセット（`↺`）/ 表示オプション（グリッド・サムゾーン・注釈の簡易切替）/ 全画面要求ボタン（Fullscreen API対応端末向け）。
+* **更新フィードバック:**
+  * PC側で新たに「実行」が押されて `syncSnapshot` を受信すると、ランタイムを最新レイアウトへ即時差し替え、画面上部に短時間のトースト（`Updated to v4`）を表示する。
+
+## 6. 受入条件（Acceptance Criteria）
+
+- [ ] PC側「共有」ボタンからQRコードが発行され、スマホで読み取ると専用サーバーなしで WebRTC 接続が確立すること。
+- [ ] クライアント接続時、PC側で最後に「実行」とした設定（`lastRunSnapshot`）でコントローラーが表示され、マルチタッチで実際に操作できること。
+- [ ] PC側で「停止」→ 部品位置やプロパティを変更しても、スマホ画面は変更されず前回の実行設定を維持すること。
+- [ ] PC側で再度「実行」を押下すると、接続中のスマホ実機画面が自動的に最新レイアウトへ更新され、PC側に同期完了（ACK）が表示されること。
+- [ ] スマホ実機で開いた際、ブラウザの不要なスクロールや拡大が起きず、コントローラーフレームが全画面フィット表示されること。
