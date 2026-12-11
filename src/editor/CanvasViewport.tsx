@@ -1,0 +1,524 @@
+import { type DragEvent, type PointerEvent, useEffect, useRef, useState } from 'react';
+import { saveProjectToFile } from '../io/fileAccess.ts';
+import { InputRouter } from '../runtime/InputRouter.ts';
+import { VPadRuntime } from '../runtime/VPadRuntime.ts';
+import { WireframeRenderer } from '../runtime/WireframeRenderer.ts';
+import type { ActorType, ControlNode, ControlType, VPadProject } from '../schema/types.ts';
+import { computeSmartSnap, getControlBox, hitTestEditorElements, snapValue } from './canvasGeometry.ts';
+import { type EditorSelection, type EditorStoreState, useEditorStore } from './store/editorStore.ts';
+
+/**
+ * 1. 処理名: 論理座標型
+ * 2. 処理概要: キャンバス上の論理座標 (x, y) を表す
+ * 3. 実装理由: 関数パラメータの型を明示し JSDoc 検証を簡潔にするため
+ */
+interface LogicalPoint {
+  x: number;
+  y: number;
+}
+
+/**
+ * 1. 処理名: スマートガイド座標型
+ * 2. 処理概要: 水平・垂直のスマートガイド線の位置を保持する
+ * 3. 実装理由: ガイド描画ヘルパーの引数型を統一するため
+ */
+interface GuideCoords {
+  x: number | null;
+  y: number | null;
+}
+
+/**
+ * 1. 処理名: 編集ドラッグセッション型
+ * 2. 処理概要: キャンバス上での部品移動またはリサイズ開始時の初期座標とサイズを保持する
+ * 3. 実装理由: ドラッグ中の相対移動量計算と Undo 履歴境界を明確にするため
+ */
+interface EditDragSession {
+  mode: 'move' | 'resize';
+  kind: 'control' | 'actor';
+  id: string;
+  startClientX: number;
+  startClientY: number;
+  origX: number;
+  origY: number;
+  origR: number;
+  origW: number;
+  origH: number;
+}
+
+/**
+ * 1. 処理名: クライアント座標→論理キャンバス座標変換
+ * 2. 処理概要: Canvas 要素の BoundingClientRect と論理解像度比率から論理座標を算出する
+ * 3. 実装理由: ズームやリサイズされた Device Frame 上でも正確な位置に配置・ヒット判定するため
+ *
+ * @param canvas HTMLCanvasElement
+ * @param clientX ブラウザX座標
+ * @param clientY ブラウザY座標
+ * @returns 論理座標 (x, y)
+ */
+function toLogicalCoords(canvas: HTMLCanvasElement, clientX: number, clientY: number): { x: number; y: number } {
+  const rect = canvas.getBoundingClientRect();
+  const scaleX = canvas.width / Math.max(1, rect.width);
+  const scaleY = canvas.height / Math.max(1, rect.height);
+  return { x: (clientX - rect.left) * scaleX, y: (clientY - rect.top) * scaleY };
+}
+
+/**
+ * 1. 処理名: ドラッグセッション生成ヘルパー
+ * 2. 処理概要: 対象要素（Control または Actor）の初期状態から EditDragSession を構築する
+ * 3. 実装理由: 移動・リサイズ・アクター移動間の重複生成コードを排除するため
+ *
+ * @param mode ドラッグ種別
+ * @param kind 要素種別
+ * @param id 要素ID
+ * @param pt 開始論理座標
+ * @param doc 現在のプロジェクト
+ * @returns 構築された EditDragSession（見つからない場合は null）
+ */
+function createDragSession(
+  mode: 'move' | 'resize',
+  kind: 'control' | 'actor',
+  id: string,
+  pt: LogicalPoint,
+  doc: VPadProject,
+): EditDragSession | null {
+  if (kind === 'actor') {
+    const actor = doc.actors.find((a) => a.id === id);
+    if (!actor) return null;
+    return {
+      mode,
+      kind,
+      id,
+      startClientX: pt.x,
+      startClientY: pt.y,
+      origX: actor.x,
+      origY: actor.y,
+      origR: 20,
+      origW: 20,
+      origH: 20,
+    };
+  }
+  const ctrl = doc.controls.find((c) => c.id === id);
+  if (!ctrl) return null;
+  return {
+    mode,
+    kind,
+    id,
+    startClientX: pt.x,
+    startClientY: pt.y,
+    origX: ctrl.transform.x,
+    origY: ctrl.transform.y,
+    origR: ctrl.transform.r ?? 34,
+    origW: ctrl.transform.w ?? 120,
+    origH: ctrl.transform.h ?? 34,
+  };
+}
+
+/**
+ * 1. 処理名: 編集モード選択枠・ガイド線描画
+ * 2. 処理概要: 選択中コントロールの青枠・リサイズハンドルおよびスマートガイド線を描画する
+ * 3. 実装理由: 実行モードでは呼ばれない編集専用オーバーレイを分離して複雑度を抑えるため
+ *
+ * @param ctx Canvas 2D コンテキスト
+ * @param doc プロジェクト定義
+ * @param selection 選択状態
+ * @param guides スマートガイド座標
+ * @returns なし
+ */
+function drawEditOverlay(
+  ctx: CanvasRenderingContext2D,
+  doc: VPadProject,
+  selection: EditorSelection,
+  guides: GuideCoords,
+): void {
+  if (selection.kind === 'control') {
+    for (const id of selection.ids) {
+      const ctrl = doc.controls.find((c) => c.id === id);
+      if (!ctrl) continue;
+      const box = getControlBox(ctrl);
+      ctx.save();
+      ctx.strokeStyle = '#2563eb';
+      ctx.lineWidth = 1.5;
+      ctx.strokeRect(box.x - 2, box.y - 2, box.w + 4, box.h + 4);
+      ctx.fillStyle = '#2563eb';
+      ctx.fillRect(box.x + box.w - 3, box.y + box.h - 3, 8, 8);
+      ctx.restore();
+    }
+  }
+  drawGuideLines(ctx, doc.canvas.width, doc.canvas.height, guides);
+}
+
+/**
+ * 1. 処理名: スマートガイド線描画ヘルパー
+ * 2. 処理概要: 水平・垂直のスマートガイド破線を描画する
+ * 3. 実装理由: drawEditOverlay の認知的複雑度を低く保つため
+ *
+ * @param ctx Canvas 2D コンテキスト
+ * @param width キャンバス幅
+ * @param height キャンバス高さ
+ * @param guides ガイド座標
+ * @returns なし
+ */
+function drawGuideLines(ctx: CanvasRenderingContext2D, width: number, height: number, guides: GuideCoords): void {
+  if (guides.x === null && guides.y === null) return;
+  ctx.save();
+  ctx.strokeStyle = '#ec4899';
+  ctx.setLineDash([3, 3]);
+  ctx.beginPath();
+  if (guides.x !== null) {
+    ctx.moveTo(guides.x, 0);
+    ctx.lineTo(guides.x, height);
+  }
+  if (guides.y !== null) {
+    ctx.moveTo(0, guides.y);
+    ctx.lineTo(width, guides.y);
+  }
+  ctx.stroke();
+  ctx.restore();
+}
+
+/**
+ * 1. 処理名: 編集モード矢印キー移動処理
+ * 2. 処理概要: 矢印キーによる選択コントロールの 1px / 8px 微調整移動を実行する
+ * 3. 実装理由: キーボードショートカットハンドラの複雑度を10以下に抑えるため
+ *
+ * @param e KeyboardEvent
+ * @param store ストア状態
+ * @returns なし
+ */
+function handleArrowNudge(e: KeyboardEvent, store: EditorStoreState): void {
+  const step = e.shiftKey ? 8 : 1;
+  const deltas: Record<string, [number, number]> = {
+    ArrowLeft: [-step, 0],
+    ArrowRight: [step, 0],
+    ArrowUp: [0, -step],
+    ArrowDown: [0, step],
+  };
+  const delta = deltas[e.key];
+  const sel = store.selection;
+  if (!delta || sel.kind !== 'control' || !sel.ids[0]) return;
+  e.preventDefault();
+  const ctrl = store.draftDocument.controls.find((c) => c.id === sel.ids[0]);
+  if (ctrl) {
+    store.updateControl(ctrl.id, {
+      transform: { ...ctrl.transform, x: ctrl.transform.x + delta[0], y: ctrl.transform.y + delta[1] },
+    });
+  }
+}
+
+/**
+ * 1. 処理名: 修飾キー付きショートカット処理
+ * 2. 処理概要: Ctrl/Cmd + S / Z / D のショートカットを処理する
+ * 3. 実装理由: handleEditorKeyDown の認知的複雑度を10以下に抑えるため
+ *
+ * @param e KeyboardEvent
+ * @param store ストア状態
+ * @returns 処理済みなら true
+ */
+function handleModifierShortcut(e: KeyboardEvent, store: EditorStoreState): boolean {
+  if (!e.ctrlKey && !e.metaKey) return false;
+  const key = e.key.toLowerCase();
+  if (key === 's') {
+    e.preventDefault();
+    void saveProjectToFile(store.draftDocument, e.shiftKey).then((res) => {
+      store.setToast(res.ok ? `保存完了: ${res.fileName ?? 'project.vpad.json'}` : `保存中断: ${res.error ?? ''}`);
+    });
+    return true;
+  }
+  if (key === 'z') {
+    e.preventDefault();
+    if (e.shiftKey) store.redo();
+    else store.undo();
+    return true;
+  }
+  if (key === 'd') {
+    e.preventDefault();
+    store.duplicateSelection();
+    return true;
+  }
+  return false;
+}
+
+/**
+ * 1. 処理名: 編集モードショートカット処理
+ * 2. 処理概要: Ctrl+S / Ctrl+Z / Ctrl+Shift+Z / Ctrl+D / Delete / 矢印キーを処理する
+ * 3. 実装理由: useEffect 内のキーボードリスナーを簡潔に保つため
+ *
+ * @param e KeyboardEvent
+ * @param store ストア状態
+ * @returns なし
+ */
+function handleEditorKeyDown(e: KeyboardEvent, store: EditorStoreState): void {
+  const target = e.target as HTMLElement | null;
+  if (target && ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName)) return;
+  if (handleModifierShortcut(e, store)) return;
+
+  const sel = store.selection;
+  if (e.key === 'Delete' || e.key === 'Backspace') {
+    if (sel.kind === 'control') store.deleteControls(sel.ids);
+    else if (sel.kind === 'actor') store.deleteActors(sel.ids);
+    return;
+  }
+  handleArrowNudge(e, store);
+}
+
+/**
+ * 1. 処理名: リサイズハンドルヒット判定
+ * 2. 処理概要: 単一選択中のコントロールの右下リサイズハンドル付近をクリックしたか判定する
+ * 3. 実装理由: pointerDown ハンドラの認知的複雑度を10以下に抑えるため
+ *
+ * @param pt 論理座標
+ * @param selection 選択状態
+ * @param controls コントロール配列
+ * @returns ヒットしたコントロールID（なければ null）
+ */
+function hitTestResizeHandle(pt: LogicalPoint, selection: EditorSelection, controls: ControlNode[]): string | null {
+  if (selection.kind !== 'control' || selection.ids.length !== 1) return null;
+  const ctrl = controls.find((c) => c.id === selection.ids[0]);
+  if (!ctrl) return null;
+  const box = getControlBox(ctrl);
+  return Math.hypot(pt.x - (box.x + box.w), pt.y - (box.y + box.h)) <= 10 ? ctrl.id : null;
+}
+
+/**
+ * 1. 処理名: コントロールリサイズ適用
+ * 2. 処理概要: ドラッグ差分を円形半径 r または矩形幅高 w/h に変換してストアへ反映する
+ * 3. 実装理由: pointerMove ハンドラの分岐を減らし可読性を高めるため
+ *
+ * @param ctrl 対象コントロール
+ * @param drag ドラッグセッション
+ * @param dx X移動量
+ * @param dy Y移動量
+ * @param updateControl 更新コールバック
+ * @returns なし
+ */
+function applyControlResize(
+  ctrl: ControlNode,
+  drag: EditDragSession,
+  dx: number,
+  dy: number,
+  updateControl: EditorStoreState['updateControl'],
+): void {
+  const isBox = Boolean(
+    ctrl.transform.w || ctrl.transform.h || ctrl.type === 'ui_slider' || ctrl.type === 'ui_gesture_zone',
+  );
+  if (isBox) {
+    updateControl(
+      ctrl.id,
+      {
+        transform: {
+          ...ctrl.transform,
+          w: Math.max(24, Math.round(drag.origW + dx * 2)),
+          h: Math.max(24, Math.round(drag.origH + dy * 2)),
+        },
+      },
+      false,
+    );
+    return;
+  }
+  updateControl(
+    ctrl.id,
+    { transform: { ...ctrl.transform, r: Math.max(16, Math.round(drag.origR + Math.max(dx, dy))) } },
+    false,
+  );
+}
+
+/**
+ * 1. 処理名: 中央 Device Frame キャンバスコンポーネント
+ * 2. 処理概要: 編集モード（D&D配置・移動・リサイズ・ショートカット）と実行モード（60fpsシミュレーター）を切り替えて描画する
+ * 3. 実装理由: PC編集プレビューとPC実行検証を同一の WireframeRenderer でシームレスに提供するため
+ *
+ * @returns JSX要素
+ */
+export function CanvasViewport() {
+  const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const dragRef = useRef<EditDragSession | null>(null);
+  const routerRef = useRef<InputRouter | null>(null);
+  const rendererRef = useRef(new WireframeRenderer());
+  const [guides, setGuides] = useState<{ x: number | null; y: number | null }>({ x: null, y: null });
+  const [lastLog, setLastLog] = useState<string>('Ready');
+
+  const store = useEditorStore();
+  const { draftDocument, lastRunSnapshot, isRunning, displayOptions, selection, snapToGrid } = store;
+
+  useEffect(() => {
+    if (!isRunning || !lastRunSnapshot) {
+      routerRef.current = null;
+      return;
+    }
+    const rt = new VPadRuntime(lastRunSnapshot);
+    const router = new InputRouter(rt);
+    routerRef.current = router;
+
+    let rafId = 0;
+    let prevTs = performance.now();
+    let prevTopLog = '';
+
+    const frame = (now: number) => {
+      const dt = (now - prevTs) / 1000;
+      prevTs = now;
+      router.tick(now);
+      rt.step(dt);
+      const ctx = canvasRef.current?.getContext('2d');
+      if (ctx) {
+        rendererRef.current.render(ctx, rt, router.getVisualState(), displayOptions);
+      }
+      const topLog = rt.inputLogs[0] ?? 'Running';
+      if (topLog !== prevTopLog) {
+        prevTopLog = topLog;
+        setLastLog(topLog);
+      }
+      rafId = requestAnimationFrame(frame);
+    };
+    rafId = requestAnimationFrame(frame);
+
+    const onKeyDown = (e: KeyboardEvent) => router.setKeyState(e.code, true);
+    const onKeyUp = (e: KeyboardEvent) => router.setKeyState(e.code, false);
+    window.addEventListener('keydown', onKeyDown);
+    window.addEventListener('keyup', onKeyUp);
+    return () => {
+      cancelAnimationFrame(rafId);
+      window.removeEventListener('keydown', onKeyDown);
+      window.removeEventListener('keyup', onKeyUp);
+    };
+  }, [isRunning, lastRunSnapshot, displayOptions]);
+
+  useEffect(() => {
+    if (isRunning) return;
+    const ctx = canvasRef.current?.getContext('2d');
+    if (!ctx) return;
+
+    const previewRuntime = new VPadRuntime(draftDocument);
+    rendererRef.current.render(ctx, previewRuntime, new InputRouter(previewRuntime).getVisualState(), displayOptions);
+    drawEditOverlay(ctx, draftDocument, selection, guides);
+  }, [isRunning, draftDocument, displayOptions, selection, guides]);
+
+  useEffect(() => {
+    if (isRunning) return;
+    const onKeyDown = (e: KeyboardEvent) => handleEditorKeyDown(e, useEditorStore.getState());
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [isRunning]);
+
+  const handleDrop = (e: DragEvent<HTMLCanvasElement>) => {
+    if (isRunning || !canvasRef.current) return;
+    e.preventDefault();
+    const raw = e.dataTransfer.getData('application/vpad-item');
+    if (!raw) return;
+    const payload = JSON.parse(raw) as { kind: 'actor' | 'control'; type: string };
+    const pt = toLogicalCoords(canvasRef.current, e.clientX, e.clientY);
+    const x = snapValue(pt.x, snapToGrid);
+    const y = snapValue(pt.y, snapToGrid);
+    if (payload.kind === 'actor') store.addActor(payload.type as ActorType, x, y);
+    else store.addControl(payload.type as ControlType, x, y);
+  };
+
+  const resolvePointerContext = (e: PointerEvent<HTMLCanvasElement>) => {
+    const canvas = canvasRef.current;
+    if (!canvas) return null;
+    return { canvas, pt: toLogicalCoords(canvas, e.clientX, e.clientY) };
+  };
+
+  const handlePointerDown = (e: PointerEvent<HTMLCanvasElement>) => {
+    const ctxPt = resolvePointerContext(e);
+    if (!ctxPt) return;
+    if (isRunning && routerRef.current) {
+      ctxPt.canvas.setPointerCapture(e.pointerId);
+      routerRef.current.pointerDown(e.pointerId, ctxPt.pt.x, ctxPt.pt.y, performance.now());
+      return;
+    }
+
+    const resizeId = hitTestResizeHandle(ctxPt.pt, selection, draftDocument.controls);
+    if (resizeId) {
+      ctxPt.canvas.setPointerCapture(e.pointerId);
+      dragRef.current = createDragSession('resize', 'control', resizeId, ctxPt.pt, draftDocument);
+      return;
+    }
+
+    const hit = hitTestEditorElements(ctxPt.pt.x, ctxPt.pt.y, draftDocument.controls, draftDocument.actors);
+    if (!hit) {
+      store.selectCanvas();
+      return;
+    }
+    store.selectItem(hit.kind, hit.id, e.shiftKey);
+    ctxPt.canvas.setPointerCapture(e.pointerId);
+    dragRef.current = createDragSession('move', hit.kind, hit.id, ctxPt.pt, draftDocument);
+  };
+
+  const handlePointerMove = (e: PointerEvent<HTMLCanvasElement>) => {
+    const ctxPt = resolvePointerContext(e);
+    if (!ctxPt) return;
+    if (isRunning && routerRef.current) {
+      routerRef.current.pointerMove(e.pointerId, ctxPt.pt.x, ctxPt.pt.y, performance.now());
+      return;
+    }
+    const drag = dragRef.current;
+    if (!drag) return;
+    const dx = ctxPt.pt.x - drag.startClientX;
+    const dy = ctxPt.pt.y - drag.startClientY;
+
+    if (drag.kind === 'actor') {
+      store.updateActor(
+        drag.id,
+        { x: snapValue(drag.origX + dx, snapToGrid), y: snapValue(drag.origY + dy, snapToGrid) },
+        false,
+      );
+      return;
+    }
+    const ctrl = draftDocument.controls.find((c) => c.id === drag.id);
+    if (!ctrl) return;
+    if (drag.mode === 'move') {
+      const smart = computeSmartSnap(
+        drag.id,
+        snapValue(drag.origX + dx, snapToGrid),
+        snapValue(drag.origY + dy, snapToGrid),
+        draftDocument.controls,
+      );
+      setGuides({ x: smart.guideX, y: smart.guideY });
+      store.updateControl(drag.id, { transform: { ...ctrl.transform, x: smart.x, y: smart.y } }, false);
+    } else {
+      applyControlResize(ctrl, drag, dx, dy, store.updateControl);
+    }
+  };
+
+  const handlePointerUp = (e: PointerEvent<HTMLCanvasElement>) => {
+    const ctxPt = resolvePointerContext(e);
+    if (!ctxPt) return;
+    if (isRunning && routerRef.current) {
+      routerRef.current.pointerUp(e.pointerId, ctxPt.pt.x, ctxPt.pt.y, performance.now());
+      return;
+    }
+    dragRef.current = null;
+    setGuides({ x: null, y: null });
+  };
+
+  return (
+    <main className="relative flex flex-1 flex-col items-center justify-center overflow-auto bg-slate-950 p-6">
+      <div className="mb-2 flex items-center gap-3 text-xs text-slate-400">
+        <span>{draftDocument.meta.name}</span>
+        <span>•</span>
+        <span>
+          {draftDocument.canvas.width}×{draftDocument.canvas.height} ({draftDocument.canvas.orientation})
+        </span>
+        {isRunning && (
+          <span className="rounded bg-emerald-500/20 px-2 py-0.5 text-emerald-300">WASD + Pointer Live: {lastLog}</span>
+        )}
+      </div>
+
+      <div className="rounded-3xl border-4 border-slate-700 bg-slate-900 p-3 shadow-2xl">
+        <canvas
+          ref={canvasRef}
+          width={draftDocument.canvas.width}
+          height={draftDocument.canvas.height}
+          onDragOver={(e) => !isRunning && e.preventDefault()}
+          onDrop={handleDrop}
+          onPointerDown={handlePointerDown}
+          onPointerMove={handlePointerMove}
+          onPointerUp={handlePointerUp}
+          onPointerCancel={handlePointerUp}
+          className="block max-h-[75vh] max-w-full cursor-crosshair touch-none rounded-xl bg-white"
+          style={{ aspectRatio: `${draftDocument.canvas.width} / ${draftDocument.canvas.height}` }}
+        />
+      </div>
+    </main>
+  );
+}

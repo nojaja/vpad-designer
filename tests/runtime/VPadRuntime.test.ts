@@ -175,4 +175,28 @@ describe('VPadRuntime', () => {
     expect(main?.appearance.label).toBe('攻撃');
     expect(main?.appearance.contextMode).toBeFalsy();
   });
+
+  test('各種組み込みアクション（範囲・拡散・近接・必殺・建築・状態巡回）が動作する', () => {
+    const rt = new VPadRuntime(buildTestProject());
+    rt.dispatchAction({ type: 'fire_aoe' }, { dx: 1, dy: 0 });
+    rt.dispatchAction({ type: 'fire_spread', params: { count: 3 } }, { dx: 1, dy: 0 });
+    rt.dispatchAction({ type: 'melee_combo' });
+    rt.dispatchAction({ type: 'ult_burst' });
+    rt.dispatchAction({ type: 'dash_roll' });
+    rt.dispatchAction({ type: 'heal' });
+    rt.dispatchAction({ type: 'toggle_stealth' });
+    rt.dispatchAction({ type: 'toggle_auto' });
+    rt.dispatchAction({ type: 'select_building', params: { kind: 'turret' } });
+    rt.dispatchAction({ type: 'place_building' });
+    rt.dispatchAction({ type: 'cycle_state', params: { key: 'layoutVariant', values: ['tablet', 'phone'] } });
+    rt.dispatchAction({ type: 'set_state', params: { key: 'paused', value: false } });
+    rt.step(0.1);
+    rt.dispatchAction({ type: 'reload' });
+
+    expect(rt.player.ultCharge).toBe(0);
+    expect(rt.player.ammo).toBe(rt.player.maxAmmo);
+    expect(rt.player.stealth).toBe(true);
+    expect(rt.state.layoutVariant).toBe('tablet');
+    expect(rt.actors.some((a) => a.type === 'actor_building')).toBe(true);
+  });
 });

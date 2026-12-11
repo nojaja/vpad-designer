@@ -1,0 +1,288 @@
+import { create } from 'zustand';
+import { createDefaultActor, createDefaultControl, createEmptyProject } from '../../schema/presets.ts';
+import type {
+  ActorNode,
+  ActorType,
+  ControlNode,
+  ControlType,
+  VPadCanvasConfig,
+  VPadProject,
+} from '../../schema/types.ts';
+
+/**
+ * 1. 処理名: 表示オプション型
+ * 2. 処理概要: ツールバーのグリッド・サムゾーン・設計注釈・HUD表示トグル状態を保持する
+ * 3. 実装理由: 編集・実行・共有同期の3箇所で同一の表示設定を共有するため
+ */
+export interface EditorDisplayOptions {
+  showGrid: boolean;
+  showThumbZone: boolean;
+  showAnnotations: boolean;
+  showHud: boolean;
+}
+
+/**
+ * 1. 処理名: 選択対象型
+ * 2. 処理概要: キャンバスフレーム・アクター群・コントローラUI群の現在の選択状態を表現する
+ * 3. 実装理由: プロパティパネルの動的切替と複数選択D&Dを一貫管理するため
+ */
+export type EditorSelection =
+  | { kind: 'canvas' }
+  | { kind: 'actor'; ids: string[] }
+  | { kind: 'control'; ids: string[] };
+
+/**
+ * 1. 処理名: エディタストア状態型
+ * 2. 処理概要: draftDocument と lastRunSnapshot の分離、履歴、選択状態、操作アクションを定義する
+ * 3. 実装理由: ADR-0002 の実行スナップショット分離と Undo/Redo を単一ストアで保証するため
+ */
+export interface EditorStoreState {
+  draftDocument: VPadProject;
+  lastRunSnapshot: VPadProject | null;
+  runRevision: number;
+  isRunning: boolean;
+  activeTool: 'select';
+  snapToGrid: boolean;
+  displayOptions: EditorDisplayOptions;
+  selection: EditorSelection;
+  past: VPadProject[];
+  future: VPadProject[];
+  toastMessage: string | null;
+  loadProject: (project: VPadProject) => void;
+  updateCanvas: (patch: Partial<VPadCanvasConfig>) => void;
+  updateInitialState: (nextState: Record<string, boolean | number | string>) => void;
+  addActor: (type: ActorType, x: number, y: number) => void;
+  updateActor: (id: string, patch: Partial<ActorNode>, recordHistory?: boolean) => void;
+  deleteActors: (ids: string[]) => void;
+  addControl: (type: ControlType, x: number, y: number) => void;
+  updateControl: (id: string, patch: Partial<ControlNode>, recordHistory?: boolean) => void;
+  deleteControls: (ids: string[]) => void;
+  reorderControl: (id: string, direction: 'up' | 'down') => void;
+  duplicateSelection: () => void;
+  selectCanvas: () => void;
+  selectItem: (kind: 'actor' | 'control', id: string, additive?: boolean) => void;
+  undo: () => void;
+  redo: () => void;
+  toggleDisplayOption: (key: keyof EditorDisplayOptions) => void;
+  setSnapToGrid: (enabled: boolean) => void;
+  startRun: () => void;
+  stopRun: () => void;
+  setToast: (message: string | null) => void;
+}
+
+const MAX_HISTORY = 50;
+
+/**
+ * 1. 処理名: プロジェクトディープクローン
+ * 2. 処理概要: VPadProject を完全に独立した新しいオブジェクトへ複製する
+ * 3. 実装理由: Undo履歴および lastRunSnapshot との参照共有による破壊を防ぐため
+ *
+ * @param project 複製元プロジェクト
+ * @returns 複製済み VPadProject
+ */
+function cloneProject(project: VPadProject): VPadProject {
+  return JSON.parse(JSON.stringify(project)) as VPadProject;
+}
+
+/**
+ * 1. 処理名: 履歴スタック付きドキュメント更新ヘルパー
+ * 2. 処理概要: 現在の draftDocument を past に積み、新しいドキュメントを反映する
+ * 3. 実装理由: すべての編集操作で Undo/Redo 履歴記録を一貫化するため
+ *
+ * @param state 現在のストア状態
+ * @param nextDoc 更新後プロジェクト
+ * @param recordHistory 履歴へ積むかどうか
+ * @returns 更新差分状態
+ */
+function commitDraft(state: EditorStoreState, nextDoc: VPadProject, recordHistory = true): Partial<EditorStoreState> {
+  if (!recordHistory) {
+    return { draftDocument: nextDoc };
+  }
+  const nextPast = [...state.past, cloneProject(state.draftDocument)].slice(-MAX_HISTORY);
+  return { draftDocument: nextDoc, past: nextPast, future: [] };
+}
+
+/**
+ * 1. 処理名: コントロール配列順序入替ヘルパー
+ * 2. 処理概要: 指定コントロールを配列内で1つ前または後ろへ移動し zIndex を再採番する
+ * 3. 実装理由: レイヤーパネルの描画順序並べ替えを簡潔に実装するため
+ *
+ * @param controls コントロール配列
+ * @param id 対象ID
+ * @param direction 移動方向
+ * @returns 更新後コントロール配列
+ */
+function reorderControlsList(controls: ControlNode[], id: string, direction: 'up' | 'down'): ControlNode[] {
+  const idx = controls.findIndex((c) => c.id === id);
+  if (idx < 0) return controls;
+  const targetIdx = direction === 'up' ? idx + 1 : idx - 1;
+  if (targetIdx < 0 || targetIdx >= controls.length) return controls;
+  const copy = [...controls];
+  const [moved] = copy.splice(idx, 1);
+  copy.splice(targetIdx, 0, moved);
+  return copy.map((ctrl, i) => ({ ...ctrl, zIndex: i }));
+}
+
+/**
+ * 1. 処理名: エディタ Zustand ストア
+ * 2. 処理概要: 4ペインエディタUIの全編集状態・履歴・実行モード切替を管理する
+ * 3. 実装理由: ツールバー・レイヤー・キャンバス・プロパティ間の即時同期を実現するため
+ */
+export const useEditorStore = create<EditorStoreState>((set, get) => ({
+  draftDocument: createEmptyProject(),
+  lastRunSnapshot: null,
+  runRevision: 0,
+  isRunning: false,
+  activeTool: 'select',
+  snapToGrid: true,
+  displayOptions: { showGrid: true, showThumbZone: true, showAnnotations: true, showHud: true },
+  selection: { kind: 'canvas' },
+  past: [],
+  future: [],
+  toastMessage: null,
+
+  loadProject: (project) =>
+    set({
+      draftDocument: cloneProject(project),
+      isRunning: false,
+      selection: { kind: 'canvas' },
+      past: [],
+      future: [],
+    }),
+
+  updateCanvas: (patch) =>
+    set((state) => {
+      const next = cloneProject(state.draftDocument);
+      next.canvas = { ...next.canvas, ...patch };
+      return commitDraft(state, next, true);
+    }),
+
+  updateInitialState: (nextState) =>
+    set((state) => {
+      const next = cloneProject(state.draftDocument);
+      next.initialState = { ...nextState };
+      return commitDraft(state, next, true);
+    }),
+
+  addActor: (type, x, y) =>
+    set((state) => {
+      const next = cloneProject(state.draftDocument);
+      const id = `${type}_${Date.now().toString(36)}`;
+      next.actors.push(createDefaultActor(type, Math.round(x), Math.round(y), id));
+      return { ...commitDraft(state, next, true), selection: { kind: 'actor', ids: [id] } };
+    }),
+
+  updateActor: (id, patch, recordHistory = true) =>
+    set((state) => {
+      const next = cloneProject(state.draftDocument);
+      next.actors = next.actors.map((a) => (a.id === id ? { ...a, ...patch } : a));
+      return commitDraft(state, next, recordHistory);
+    }),
+
+  deleteActors: (ids) =>
+    set((state) => {
+      const idSet = new Set(ids);
+      const next = cloneProject(state.draftDocument);
+      next.actors = next.actors.filter((a) => !idSet.has(a.id));
+      return { ...commitDraft(state, next, true), selection: { kind: 'canvas' } };
+    }),
+
+  addControl: (type, x, y) =>
+    set((state) => {
+      const next = cloneProject(state.draftDocument);
+      const id = `${type}_${Date.now().toString(36)}`;
+      next.controls.push(createDefaultControl(type, Math.round(x), Math.round(y), id));
+      return { ...commitDraft(state, next, true), selection: { kind: 'control', ids: [id] } };
+    }),
+
+  updateControl: (id, patch, recordHistory = true) =>
+    set((state) => {
+      const next = cloneProject(state.draftDocument);
+      next.controls = next.controls.map((c) => (c.id === id ? { ...c, ...patch } : c));
+      return commitDraft(state, next, recordHistory);
+    }),
+
+  deleteControls: (ids) =>
+    set((state) => {
+      const idSet = new Set(ids);
+      const next = cloneProject(state.draftDocument);
+      next.controls = next.controls.filter((c) => !idSet.has(c.id));
+      return { ...commitDraft(state, next, true), selection: { kind: 'canvas' } };
+    }),
+
+  reorderControl: (id, direction) =>
+    set((state) => {
+      const next = cloneProject(state.draftDocument);
+      next.controls = reorderControlsList(next.controls, id, direction);
+      return commitDraft(state, next, true);
+    }),
+
+  duplicateSelection: () =>
+    set((state) => {
+      if (state.selection.kind !== 'control' || state.selection.ids.length === 0) return {};
+      const next = cloneProject(state.draftDocument);
+      const newIds: string[] = [];
+      for (const id of state.selection.ids) {
+        const orig = next.controls.find((c) => c.id === id);
+        if (!orig) continue;
+        const copy = JSON.parse(JSON.stringify(orig)) as ControlNode;
+        copy.id = `${orig.type}_${Date.now().toString(36)}_${newIds.length}`;
+        copy.name = `${orig.name} Copy`;
+        copy.transform.x += 20;
+        copy.transform.y += 20;
+        next.controls.push(copy);
+        newIds.push(copy.id);
+      }
+      return { ...commitDraft(state, next, true), selection: { kind: 'control', ids: newIds } };
+    }),
+
+  selectCanvas: () => set({ selection: { kind: 'canvas' } }),
+
+  selectItem: (kind, id, additive = false) =>
+    set((state) => {
+      if (!additive || state.selection.kind !== kind) {
+        return { selection: { kind, ids: [id] } };
+      }
+      const exists = state.selection.ids.includes(id);
+      const ids = exists ? state.selection.ids.filter((item) => item !== id) : [...state.selection.ids, id];
+      return { selection: ids.length > 0 ? { kind, ids } : { kind: 'canvas' } };
+    }),
+
+  undo: () =>
+    set((state) => {
+      if (state.past.length === 0) return {};
+      const previous = state.past[state.past.length - 1];
+      const nextPast = state.past.slice(0, -1);
+      const nextFuture = [cloneProject(state.draftDocument), ...state.future].slice(0, MAX_HISTORY);
+      return { draftDocument: previous, past: nextPast, future: nextFuture };
+    }),
+
+  redo: () =>
+    set((state) => {
+      if (state.future.length === 0) return {};
+      const next = state.future[0];
+      const nextFuture = state.future.slice(1);
+      const nextPast = [...state.past, cloneProject(state.draftDocument)].slice(-MAX_HISTORY);
+      return { draftDocument: next, past: nextPast, future: nextFuture };
+    }),
+
+  toggleDisplayOption: (key) =>
+    set((state) => ({
+      displayOptions: { ...state.displayOptions, [key]: !state.displayOptions[key] },
+    })),
+
+  setSnapToGrid: (enabled) => set({ snapToGrid: enabled }),
+
+  startRun: () => {
+    const doc = get().draftDocument;
+    set((state) => ({
+      lastRunSnapshot: cloneProject(doc),
+      runRevision: state.runRevision + 1,
+      isRunning: true,
+    }));
+  },
+
+  stopRun: () => set({ isRunning: false }),
+
+  setToast: (message) => set({ toastMessage: message }),
+}));

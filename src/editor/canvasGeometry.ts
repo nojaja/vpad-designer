@@ -1,0 +1,155 @@
+import type { ActorNode, ControlNode } from '../schema/types.ts';
+
+/**
+ * 1. 処理名: 選択ボックス矩形型
+ * 2. 処理概要: 選択枠およびリサイズハンドル描画用のバウンディングボックスを表す
+ * 3. 実装理由: 円形・矩形・アクターで共通の選択枠描画ロジックを使うため
+ */
+export interface SelectionBox {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  isCircle: boolean;
+}
+
+/**
+ * 1. 処理名: キャンバスヒットテスト結果型
+ * 2. 処理概要: クリック座標に該当する要素種別とIDを表す
+ * 3. 実装理由: 編集モードでのコントロール・アクター・背景選択を統一判定するため
+ */
+export type CanvasHitResult = { kind: 'control'; id: string } | { kind: 'actor'; id: string } | null;
+
+/**
+ * 1. 処理名: コントロール選択枠算出
+ * 2. 処理概要: ControlNode の中心座標とサイズからバウンディングボックスを計算する
+ * 3. 実装理由: 選択枠描画・リサイズハンドル位置計算・スマートガイド吸着を統一するため
+ *
+ * @param ctrl 対象コントロール
+ * @returns バウンディングボックス
+ */
+export function getControlBox(ctrl: ControlNode): SelectionBox {
+  const { x, y, r = 34, w, h } = ctrl.transform;
+  const isRect =
+    ctrl.type === 'ui_slider' ||
+    ctrl.type === 'ui_gesture_zone' ||
+    ctrl.appearance.shape === 'rect' ||
+    ctrl.appearance.shape === 'pill' ||
+    Boolean(w && h);
+  const bw = isRect ? (w ?? r * 2) : r * 2;
+  const bh = isRect ? (h ?? 32) : r * 2;
+  return { x: x - bw / 2, y: y - bh / 2, w: bw, h: bh, isCircle: !isRect };
+}
+
+/**
+ * 1. 処理名: 編集モードコントロール検索
+ * 2. 処理概要: クリック座標に重なる最前面のコントロールを検索する
+ * 3. 実装理由: hitTestEditorElements の認知的複雑度を10以下に保つため
+ *
+ * @param x 論理X座標
+ * @param y 論理Y座標
+ * @param controls コントロール配列
+ * @returns ヒット結果（なければ null）
+ */
+function findHitControl(x: number, y: number, controls: ControlNode[]): CanvasHitResult {
+  for (let i = controls.length - 1; i >= 0; i -= 1) {
+    const ctrl = controls[i];
+    if (ctrl.visible === false || ctrl.locked) continue;
+    const box = getControlBox(ctrl);
+    if (x >= box.x && x <= box.x + box.w && y >= box.y && y <= box.y + box.h) {
+      return { kind: 'control', id: ctrl.id };
+    }
+  }
+  return null;
+}
+
+/**
+ * 1. 処理名: 編集モードアクター検索
+ * 2. 処理概要: クリック座標に重なる最前面のアクターを検索する
+ * 3. 実装理由: hitTestEditorElements の認知的複雑度を10以下に保つため
+ *
+ * @param x 論理X座標
+ * @param y 論理Y座標
+ * @param actors アクター配列
+ * @returns ヒット結果（なければ null）
+ */
+function findHitActor(x: number, y: number, actors: ActorNode[]): CanvasHitResult {
+  for (let i = actors.length - 1; i >= 0; i -= 1) {
+    const actor = actors[i];
+    if (actor.visible === false || actor.locked) continue;
+    if (Math.hypot(x - actor.x, y - actor.y) <= 20) {
+      return { kind: 'actor', id: actor.id };
+    }
+  }
+  return null;
+}
+
+/**
+ * 1. 処理名: 編集モード要素ヒット判定
+ * 2. 処理概要: コントロール優先でクリック座標に重なる最前面の要素を検索する
+ * 3. 実装理由: D&D編集時の直感的なクリック選択を実現するため
+ *
+ * @param x 論理X座標
+ * @param y 論理Y座標
+ * @param controls コントロール配列
+ * @param actors アクター配列
+ * @returns ヒット結果
+ */
+export function hitTestEditorElements(
+  x: number,
+  y: number,
+  controls: ControlNode[],
+  actors: ActorNode[],
+): CanvasHitResult {
+  return findHitControl(x, y, controls) ?? findHitActor(x, y, actors);
+}
+
+/**
+ * 1. 処理名: グリッドスナップ計算
+ * 2. 処理概要: 指定座標を最も近い12pxグリッドへ吸着させる
+ * 3. 実装理由: 24px方眼および半グリッド単位での整列配置を容易にするため
+ *
+ * @param value 元の座標値
+ * @param enabled スナップ有効フラグ
+ * @returns 調整後座標値
+ */
+export function snapValue(value: number, enabled: boolean): number {
+  return enabled ? Math.round(value / 12) * 12 : Math.round(value);
+}
+
+/**
+ * 1. 処理名: スマートガイド吸着計算
+ * 2. 処理概要: 他コントロールの中心X/Y座標に6px以内で近づいた場合に吸着座標とガイド線位置を返す
+ * 3. 実装理由: ボタン群の中心揃え・水平/垂直整列を視覚補助するため
+ *
+ * @param targetId ドラッグ中コントロールID
+ * @param rawX ドラッグ先X
+ * @param rawY ドラッグ先Y
+ * @param controls 全コントロール配列
+ * @returns 吸着後座標とガイド線座標
+ */
+export function computeSmartSnap(
+  targetId: string,
+  rawX: number,
+  rawY: number,
+  controls: ControlNode[],
+): { x: number; y: number; guideX: number | null; guideY: number | null } {
+  let x = rawX;
+  let y = rawY;
+  let guideX: number | null = null;
+  let guideY: number | null = null;
+
+  for (const other of controls) {
+    if (other.id === targetId) continue;
+    if (Math.abs(other.transform.x - rawX) <= 6) {
+      x = other.transform.x;
+      guideX = other.transform.x;
+    }
+    if (Math.abs(other.transform.y - rawY) <= 6) {
+      y = other.transform.y;
+      guideY = other.transform.y;
+    }
+  }
+
+  return { x, y, guideX, guideY };
+}

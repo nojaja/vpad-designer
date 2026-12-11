@@ -122,4 +122,42 @@ describe('InputRouter', () => {
     expect(rt.player.moveX).toBe(0);
     expect(rt.player.moveY).toBe(0);
   });
+
+  test('全面ジェスチャー領域のタップ・フリック・長押しチャージ・ドラッグが判定される', () => {
+    const project = buildInputProject();
+    project.controls = [
+      {
+        id: 'gest',
+        type: 'ui_gesture_zone',
+        name: 'Gesture',
+        transform: { x: 380, y: 220, w: 760, h: 440 },
+        appearance: { shape: 'rect', label: 'GEST' },
+        behavior: { tapMaxMs: 260, flickMinDist: 34, flickMaxMs: 230, holdChargeMs: 380 },
+        actions: {
+          onMove: { type: 'move' },
+          onTap: { type: 'melee_combo' },
+          onFlick: { type: 'dash_roll' },
+          onLongHoldRelease: { type: 'ult_burst' },
+        },
+      },
+    ];
+    const rt = new VPadRuntime(project);
+    const router = new InputRouter(rt);
+
+    // Tap
+    router.pointerDown(1, 200, 200, 0);
+    router.pointerUp(1, 202, 202, 100);
+    expect(rt.player.comboStep).toBe(1);
+
+    // Flick
+    router.pointerDown(2, 200, 200, 200);
+    router.pointerUp(2, 260, 200, 300);
+    expect(rt.inputLogs[0]).toBe('DASH_ROLL');
+
+    // Long hold charge
+    router.pointerDown(3, 200, 200, 400);
+    router.tick(900);
+    router.pointerUp(3, 200, 200, 950);
+    expect(rt.inputLogs[0]).toBe('ULT_BURST');
+  });
 });

@@ -2,7 +2,7 @@ import { describe, expect, test, vi } from 'vitest';
 import { InputRouter } from '../../src/runtime/InputRouter.ts';
 import { VPadRuntime } from '../../src/runtime/VPadRuntime.ts';
 import { WireframeRenderer } from '../../src/runtime/WireframeRenderer.ts';
-import { createEmptyProject } from '../../src/schema/presets.ts';
+import { createDefaultActor, createDefaultControl, createEmptyProject } from '../../src/schema/presets.ts';
 
 /**
  * 1. 処理名: モック CanvasRenderingContext2D 生成ヘルパー
@@ -80,5 +80,32 @@ describe('WireframeRenderer', () => {
 
     expect(ctx.clearRect).toHaveBeenCalled();
     expect(ctx.arc).toHaveBeenCalled();
+  });
+
+  test('全種類のアクターとUI部品（スライダー・キャンセル・視界コーン・注釈）を描画できる', () => {
+    const project = createEmptyProject();
+    project.actors.push(
+      createDefaultActor('actor_chest', 100, 100, 'c1'),
+      createDefaultActor('actor_vehicle', 160, 120, 'v1'),
+      createDefaultActor('actor_resource', 220, 120, 'r1'),
+    );
+    project.controls.push(
+      createDefaultControl('ui_aim_stick', 600, 280, 'aim1'),
+      createDefaultControl('ui_slider', 550, 390, 'sl1'),
+      createDefaultControl('ui_cancel_zone', 700, 90, 'cz1'),
+    );
+    const runtime = new VPadRuntime(project);
+    runtime.player.autoAttackMode = 'in_vision_cone';
+    const router = new InputRouter(runtime);
+    const renderer = new WireframeRenderer();
+    const ctx = createMockCanvasContext();
+
+    renderer.render(ctx, runtime, router.getVisualState(), {
+      showGrid: true,
+      showThumbZone: true,
+      showAnnotations: true,
+      showHud: true,
+    });
+    expect(ctx.strokeRect).toHaveBeenCalled();
   });
 });
