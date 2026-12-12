@@ -16,6 +16,7 @@
 | [`specs/schema-and-runtime.md`](./specs/schema-and-runtime.md) | `.vpad.json` 汎用スキーマ・全部品/アクター定義・条件式・ワイヤーフレームランタイム仕様 | ランタイム・描画・JSONパース実装時 |
 | [`specs/live-mobile-sync.md`](./specs/live-mobile-sync.md) | WebRTC＋`trystero`＋QRコード共有・スマホ実機全画面クライアント・同期プロトコル仕様 | 共有モーダル・P2P同期・スマホ画面実装時 |
 | [`specs/sample-12-patterns.md`](./specs/sample-12-patterns.md) | 仮想コントローラーUI図鑑の全12種サンプル完全再現仕様と受入条件 | 12種サンプルデータ作成・再現テスト時 |
+| [`github-pages-deployment.md`](./github-pages-deployment.md) | GitHub Actions による GitHub Pages 自動ビルド＆デプロイ設定・運用ガイド | CI/CD構築・公開設定・デプロイ確認時 |
 | [`reference/virtual_controller_encyclopedia.html`](./reference/virtual_controller_encyclopedia.html) | 既存の「仮想コントローラーUI図鑑（全12種）」単一HTML原本（※本番配信対象外の正解リファレンス） | 12種の見た目・座標・挙動を完全再現するための照合時 |
 
 ## 2. タスク別クイック参照ガイド（エージェント向け）
