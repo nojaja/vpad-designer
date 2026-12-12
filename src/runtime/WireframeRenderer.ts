@@ -261,6 +261,35 @@ function drawActorEntity(ctx: CanvasRenderingContext2D, actor: RuntimeActorEntit
 }
 
 /**
+ * 1. 処理名: スクワッド追従ミニユニット描画
+ * 2. 処理概要: player.squadCount に応じて自機周囲に追従するミニユニットを描画する
+ * 3. 実装理由: パターン#09のスクワッド編成の見た目をワイヤーフレームで再現するため
+ *
+ * @param ctx Canvas 2D コンテキスト
+ * @param px プレイヤーX座標
+ * @param py プレイヤーY座標
+ * @param squadCount 追従ユニット数
+ * @returns なし
+ */
+function drawSquadUnits(ctx: CanvasRenderingContext2D, px: number, py: number, squadCount: number): void {
+  if (squadCount <= 0) return;
+  ctx.save();
+  ctx.fillStyle = 'rgba(37, 99, 235, 0.45)';
+  ctx.strokeStyle = COLORS.ink;
+  ctx.lineWidth = 1.4;
+  for (let i = 0; i < squadCount; i += 1) {
+    const a = (Math.PI * 2 * i) / squadCount + 0.6;
+    const ux = px + Math.cos(a) * 24;
+    const uy = py + Math.sin(a) * 24;
+    ctx.beginPath();
+    ctx.arc(ux, uy, 6, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+  }
+  ctx.restore();
+}
+
+/**
  * 1. 処理名: プレイヤー＆弾丸描画
  * 2. 処理概要: 自機・スクワッド追従機・視界コーン・発射済み弾丸を描画する
  * 3. 実装理由: コントローラー操作の結果を60fpsでフィードバックするため
@@ -296,6 +325,8 @@ function drawPlayerAndProjectiles(ctx: CanvasRenderingContext2D, runtime: VPadRu
   ctx.lineTo(18, 0);
   ctx.stroke();
   ctx.restore();
+
+  drawSquadUnits(ctx, p.x, p.y, p.squadCount);
 
   for (const proj of runtime.projectiles) {
     ctx.save();
@@ -455,6 +486,12 @@ function drawSliderControl(ctx: CanvasRenderingContext2D, ctrl: ResolvedControl,
   ctx.lineTo(splitX - 6, top + h);
   ctx.strokeStyle = COLORS.success;
   ctx.stroke();
+
+  ctx.fillStyle = COLORS.success;
+  ctx.font = 'bold 9px ui-monospace, monospace';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText('FULL', splitX + (left + w - splitX) / 2, y);
 
   const knobX = left + 14 + (w - 28) * Math.min(1, value * fullRatio);
   ctx.fillStyle = value >= 0.98 ? COLORS.success : COLORS.primary;

@@ -1,0 +1,165 @@
+import { describe, expect, test, vi } from 'vitest';
+import { createEmptyProject } from '../../src/schema/presets.ts';
+import {
+  buildClientShareUrl,
+  generateRoomId,
+  VPAD_SYNC_APP_ID,
+  validateSnapshotPayload,
+} from '../../src/sync/protocol.ts';
+import { TrysteroClientSession } from '../../src/sync/trysteroClient.ts';
+import { TrysteroHostSession } from '../../src/sync/trysteroHost.ts';
+
+const CLIENT_PEER_ID = 'client-peer-1';
+
+/**
+ * 1. 処理名: モック Trystero ルームペア生成
+ * 2. 処理概要: Host と Client 間でメッセージを直結配送するインメモリモックルームを生成する
+ * 3. 実装理由: 外部シグナリングサーバーなしで P2P 同期プロトコルを単体テストするため
+ *
+ * @returns Host 用・Client 用の joinRoom モック関数群
+ */
+function createMockRoomPair() {
+  /**
+   * 1. 処理名: モックメッセージハンドラ型
+   * 2. 処理概要: テスト用インメモリルームでメッセージ受信コールバックの型を定義する
+   * 3. 実装理由: ESLint JSDoc ルールおよび厳格型チェックを満たすため
+   */
+  type Handler = (data: unknown, ctx: { peerId: string }) => void;
+  const hostListeners = new Map<string, Handler>();
+  const clientListeners = new Map<string, Handler>();
+  let hostJoinCb: ((ctx: { peerId: string }) => void) | null = null;
+  let hostLeaveCb: ((ctx: { peerId: string }) => void) | null = null;
+  let clientJoinCb: ((ctx: { peerId: string }) => void) | null = null;
+
+  const hostRoom = {
+    leave: vi.fn().mockResolvedValue(undefined),
+    onPeerJoin: (cb: (ctx: { peerId: string }) => void) => {
+      hostJoinCb = cb;
+    },
+    onPeerLeave: (cb: (ctx: { peerId: string }) => void) => {
+      hostLeaveCb = cb;
+    },
+    makeAction: (ns: string) => ({
+      send: async (data: unknown) => {
+        clientListeners.get(ns)?.(data, { peerId: 'host-peer' });
+      },
+      onMessage: (cb: Handler) => {
+        hostListeners.set(ns, cb);
+        return () => hostListeners.delete(ns);
+      },
+    }),
+  };
+
+  const clientRoom = {
+    leave: vi.fn().mockResolvedValue(undefined),
+    onPeerJoin: (cb: (ctx: { peerId: string }) => void) => {
+      clientJoinCb = cb;
+    },
+    onPeerLeave: vi.fn(),
+    makeAction: (ns: string) => ({
+      send: async (data: unknown) => {
+        hostListeners.get(ns)?.(data, { peerId: CLIENT_PEER_ID });
+      },
+      onMessage: (cb: Handler) => {
+        clientListeners.set(ns, cb);
+        return () => clientListeners.delete(ns);
+      },
+    }),
+  };
+
+  return {
+    hostJoin: vi.fn(() => hostRoom as never),
+    clientJoin: vi.fn(() => clientRoom as never),
+    connectBoth: () => {
+      hostJoinCb?.({ peerId: CLIENT_PEER_ID });
+      clientJoinCb?.({ peerId: 'host-peer' });
+    },
+    disconnectClient: () => {
+      hostLeaveCb?.({ peerId: CLIENT_PEER_ID });
+    },
+  };
+}
+
+describe('sync protocol & TrysteroHost/Client', () => {
+  test('Room ID とクライアントURLを正しく生成し、スナップショットを検証できる', () => {
+    const roomId = generateRoomId(8);
+    expect(roomId).toHaveLength(8);
+    const url = buildClientShareUrl('https://example.com/vpad/', roomId);
+    expect(url).toContain(`?mode=client&room=${roomId}`);
+    expect(VPAD_SYNC_APP_ID).toBe('vpad-designer-v1');
+
+    const project = createEmptyProject();
+    const valid = validateSnapshotPayload({
+      rev: 1,
+      sentAt: Date.now(),
+      displayOptions: { showGrid: true, showThumbZone: true, showAnnotations: true, showHud: true },
+      project,
+    });
+    expect(valid?.rev).toBe(1);
+    expect(validateSnapshotPayload(null)).toBeNull();
+    expect(validateSnapshotPayload({ rev: 'bad' })).toBeNull();
+    expect(validateSnapshotPayload({ rev: 1, sentAt: 1, displayOptions: null })).toBeNull();
+    expect(
+      validateSnapshotPayload({
+        rev: 1,
+        sentAt: 1,
+        displayOptions: { showGrid: true, showThumbZone: true, showAnnotations: true, showHud: true },
+        project: { bad: true },
+      }),
+    ).toBeNull();
+  });
+
+  test('未実行状態の初回接続は rev: 0 を配信し、再実行で rev: 1 へ更新＆ACKを受信する', () => {
+    const pair = createMockRoomPair();
+    const project = createEmptyProject();
+    let currentRev = 0;
+
+    const onSnapshot = vi.fn();
+    const onDisplayOptions = vi.fn();
+    const onPeersChange = vi.fn();
+
+    const host = new TrysteroHostSession(
+      'room1234',
+      () => ({
+        rev: currentRev,
+        project,
+        displayOptions: { showGrid: true, showThumbZone: true, showAnnotations: true, showHud: true },
+      }),
+      onPeersChange,
+      pair.hostJoin,
+    );
+
+    const client = new TrysteroClientSession(
+      'room1234',
+      { onSnapshot, onDisplayOptions, onStatusChange: vi.fn() },
+      pair.clientJoin,
+    );
+
+    pair.connectBoth();
+    expect(onSnapshot).toHaveBeenCalledTimes(1);
+    expect(onSnapshot.mock.calls[0][0].rev).toBe(0);
+    expect(host.getPeers()[0]?.appliedRev).toBe(0);
+
+    // 再実行時のみ rev++ 配信
+    currentRev = 1;
+    const ok = host.broadcastSnapshot(1, project, {
+      showGrid: false,
+      showThumbZone: true,
+      showAnnotations: true,
+      showHud: true,
+    });
+    expect(ok).toBe(true);
+    expect(onSnapshot).toHaveBeenCalledTimes(2);
+    expect(onSnapshot.mock.calls[1][0].rev).toBe(1);
+    expect(host.getPeers()[0]?.appliedRev).toBe(1);
+
+    host.broadcastDisplayOptions({ showGrid: false, showThumbZone: false, showAnnotations: true, showHud: true });
+    expect(onDisplayOptions).toHaveBeenCalledTimes(1);
+
+    pair.disconnectClient();
+    expect(host.getPeers()).toHaveLength(0);
+
+    host.destroy();
+    client.destroy();
+  });
+});

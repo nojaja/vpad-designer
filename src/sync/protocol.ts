@@ -1,0 +1,153 @@
+import type { Room } from 'trystero';
+import type { VPadProject } from '../schema/types.ts';
+import { validateProject } from '../schema/validator.ts';
+
+/**
+ * 1. 処理名: Trystero アプリケーションID定数
+ * 2. 処理概要: Host と Client が同一の WebRTC シグナリング空間を共有するための識別子
+ * 3. 実装理由: docs/specs/live-mobile-sync.md のプロトコル仕様に準拠するため
+ */
+export const VPAD_SYNC_APP_ID = 'vpad-designer-v1';
+
+/**
+ * 1. 処理名: スナップショット最大ペイロードサイズ
+ * 2. 処理概要: WebRTC DataChannel 送信時の安全上限（256KB）を定義する
+ * 3. 実装理由: 過大なJSON送信による接続切断や遅延を防止するため
+ */
+export const MAX_SNAPSHOT_BYTES = 256 * 1024;
+
+/**
+ * 1. 処理名: 同期表示オプション型
+ * 2. 処理概要: グリッド・サムゾーン・設計注釈・HUDの表示フラグを定義する
+ * 3. 実装理由: Host と Client で描画オーバーレイ状態を一致させるため
+ */
+export interface SyncDisplayOptions {
+  showGrid: boolean;
+  showThumbZone: boolean;
+  showAnnotations: boolean;
+  showHud: boolean;
+}
+
+/**
+ * 1. 処理名: スナップショット配信ペイロード型
+ * 2. 処理概要: Host が「実行」時に全 Client へ送信する確定スナップショット構造を定義する
+ * 3. 実装理由: rev 番号と確定済みプロジェクト定義をアトミックに配信するため
+ */
+export interface SyncSnapshotPayload {
+  rev: number;
+  sentAt: number;
+  displayOptions: SyncDisplayOptions;
+  project: VPadProject;
+}
+
+/**
+ * 1. 処理名: クライアント接続挨拶ペイロード型
+ * 2. 処理概要: Client 接続時に端末識別子や解像度情報を Host へ通知する構造を定義する
+ * 3. 実装理由: 共有モーダルの接続クライアント一覧へ端末情報を表示するため
+ */
+export interface ClientHelloPayload {
+  clientId: string;
+  deviceLabel: string;
+  screenW: number;
+  screenH: number;
+  dpr: number;
+}
+
+/**
+ * 1. 処理名: クライアント適用完了通知ペイロード型
+ * 2. 処理概要: Client が受信した rev のスナップショットを適用完了したことを Host へ返す
+ * 3. 実装理由: PC 側共有モーダルで各端末の同期済みリビジョンを表示するため
+ */
+export interface ClientAckPayload {
+  clientId: string;
+  appliedRev: number;
+}
+
+/**
+ * 1. 処理名: 接続中クライアント情報型
+ * 2. 処理概要: Host が保持する各接続ピアの端末情報・適用済み rev・最終同期時刻を表す
+ * 3. 実装理由: ShareModal の接続一覧表示と状態管理に使用するため
+ */
+export interface ConnectedPeerInfo {
+  peerId: string;
+  clientId: string;
+  deviceLabel: string;
+  appliedRev: number | null;
+  lastSyncAt: number | null;
+}
+
+const ROOM_CHARSET = 'abcdefghjkmnpqrstuvwxyz23456789';
+
+/**
+ * 1. 処理名: ランダム Room ID 生成
+ * 2. 処理概要: 暗号論的乱数を用いて推測困難な英数字 Room ID を生成する
+ * 3. 実装理由: 第三者による意図しないルーム参加を防ぐため
+ *
+ * @param length ID文字数（既定 8）
+ * @returns 生成された Room ID
+ */
+export function generateRoomId(length = 8): string {
+  const bytes = new Uint8Array(length);
+  crypto.getRandomValues(bytes);
+  let result = '';
+  for (let i = 0; i < length; i += 1) {
+    result += ROOM_CHARSET[bytes[i] % ROOM_CHARSET.length];
+  }
+  return result;
+}
+
+/**
+ * 1. 処理名: クライアント接続URL構築
+ * 2. 処理概要: 現在のホストURLをベースに ?mode=client&room=<roomId> のURLを生成する
+ * 3. 実装理由: QRコードおよび別タブプレビューリンクで正しい実機検証URLを共有するため
+ *
+ * @param baseHref ベースURL
+ * @param roomId ルームID
+ * @returns クライアント用URL文字列
+ */
+export function buildClientShareUrl(baseHref: string, roomId: string): string {
+  const url = new URL(baseHref);
+  url.searchParams.set('mode', 'client');
+  url.searchParams.set('room', roomId);
+  return url.toString();
+}
+
+/**
+ * 1. 処理名: 受信スナップショット検証
+ * 2. 処理概要: WebRTC 経由で受信した不明ペイロードが有効な SyncSnapshotPayload か検証する
+ * 3. 実装理由: 不正なメッセージによるクライアントランタイムのクラッシュを防ぐため
+ *
+ * @param raw 受信データ
+ * @returns 検証済み SyncSnapshotPayload（不正時は null）
+ */
+export function validateSnapshotPayload(raw: unknown): SyncSnapshotPayload | null {
+  if (typeof raw !== 'object' || raw === null) return null;
+  const obj = raw as Record<string, unknown>;
+  if (typeof obj.rev !== 'number' || typeof obj.sentAt !== 'number') return null;
+  if (typeof obj.displayOptions !== 'object' || obj.displayOptions === null) return null;
+  const validation = validateProject(obj.project);
+  if (!validation.ok) return null;
+  return {
+    rev: obj.rev,
+    sentAt: obj.sentAt,
+    displayOptions: obj.displayOptions as SyncDisplayOptions,
+    project: validation.project,
+  };
+}
+
+/**
+ * 1. 処理名: ルームアクション群生成ヘルパー
+ * 2. 処理概要: Host と Client で共通利用する 4 つの Trystero MessageAction を生成する
+ * 3. 実装理由: チャンネル名定数とアクション初期化コードの重複を排除するため
+ *
+ * @param room Trystero Room インスタンス
+ * @returns snapAction, dispAction, helloAction, ackAction のマップ
+ */
+export function createSyncActions(room: Room) {
+  return {
+    snapAction: room.makeAction('syncSnap'),
+    dispAction: room.makeAction('syncDisp'),
+    helloAction: room.makeAction('cliHello'),
+    ackAction: room.makeAction('cliAck'),
+  };
+}

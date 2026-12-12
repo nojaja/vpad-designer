@@ -199,4 +199,24 @@ describe('VPadRuntime', () => {
     expect(rt.state.layoutVariant).toBe('tablet');
     expect(rt.actors.some((a) => a.type === 'actor_building')).toBe(true);
   });
+
+  test('車両操作・ステアリング・ブレーキ・ポーズ系アクションが動作する', () => {
+    const rt = new VPadRuntime(buildTestProject());
+    rt.dispatchAction({ type: 'toggle_vehicle' });
+    rt.dispatchAction({ type: 'move_or_steer' }, { dx: 0.5, dy: 0 });
+    rt.dispatchAction({ type: 'steer_button', params: { dir: 1 } });
+    rt.dispatchAction({ type: 'gas_button' });
+    rt.step(0.1);
+    expect(rt.player.vehicleSpeed).toBeGreaterThan(0);
+
+    rt.dispatchAction({ type: 'handbrake' });
+    rt.dispatchAction({ type: 'brake' });
+    rt.dispatchAction({ type: 'reverse_button' });
+    rt.dispatchAction({ type: 'horn' });
+    rt.dispatchAction({ type: 'jump' });
+    rt.dispatchAction({ type: 'swap_character' });
+    rt.dispatchAction({ type: 'open_options_menu' });
+    rt.dispatchAction({ type: 'toggle_pause' });
+    expect(rt.player.paused).toBe(true);
+  });
 });

@@ -76,9 +76,12 @@ vpad-designer/
     │   ├── VPadRuntime.ts           # ワールド更新（移動/車両/戦闘/AI/タイマー）
     │   ├── InputRouter.ts           # Pointer Events & WASD → 各UI部品への入力振分
     │   ├── ExpressionEval.ts        # visibleWhen / stateOverrides の安全な評価器
-    │   └── WireframeRenderer.ts     # ワイヤーフレーム描画（グリッド/サムゾーン/HUD/部品）
+    │   ├── WireframeRenderer.ts     # ワイヤーフレーム描画（グリッド/サムゾーン/HUD/部品）
+    │   └── runLoop.ts               # Host/Client共通 60fps requestAnimationFrame ループ
     ├── editor/
     │   ├── store/editorStore.ts     # draftDocument / lastRunSnapshot / mode / selection
+    │   ├── canvasGeometry.ts        # 選択枠・ヒット判定・スナップ・スマートガイド計算
+    │   ├── samplesCatalog.ts        # 図鑑互換12種サンプルカタログ
     │   ├── Toolbar.tsx              # ツールバー9項目
     │   ├── LayerPanel.tsx           # ダミーアクター／コントローラUI 部品箱＆階層ツリー
     │   ├── CanvasViewport.tsx       # Device Frame・D&D・選択枠・ハンドル・スマートガイド

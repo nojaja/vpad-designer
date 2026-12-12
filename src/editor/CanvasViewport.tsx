@@ -1,6 +1,7 @@
 import { type DragEvent, type PointerEvent, useEffect, useRef, useState } from 'react';
 import { saveProjectToFile } from '../io/fileAccess.ts';
 import { InputRouter } from '../runtime/InputRouter.ts';
+import { startRuntimeLoop } from '../runtime/runLoop.ts';
 import { VPadRuntime } from '../runtime/VPadRuntime.ts';
 import { WireframeRenderer } from '../runtime/WireframeRenderer.ts';
 import type { ActorType, ControlNode, ControlType, VPadProject } from '../schema/types.ts';
@@ -345,42 +346,24 @@ export function CanvasViewport() {
       routerRef.current = null;
       return;
     }
-    const rt = new VPadRuntime(lastRunSnapshot);
-    const router = new InputRouter(rt);
-    routerRef.current = router;
+    const loop = startRuntimeLoop(
+      new VPadRuntime(lastRunSnapshot),
+      () => canvasRef.current,
+      () => useEditorStore.getState().displayOptions,
+      (log) => setLastLog(log),
+    );
+    routerRef.current = loop.router;
 
-    let rafId = 0;
-    let prevTs = performance.now();
-    let prevTopLog = '';
-
-    const frame = (now: number) => {
-      const dt = (now - prevTs) / 1000;
-      prevTs = now;
-      router.tick(now);
-      rt.step(dt);
-      const ctx = canvasRef.current?.getContext('2d');
-      if (ctx) {
-        rendererRef.current.render(ctx, rt, router.getVisualState(), displayOptions);
-      }
-      const topLog = rt.inputLogs[0] ?? 'Running';
-      if (topLog !== prevTopLog) {
-        prevTopLog = topLog;
-        setLastLog(topLog);
-      }
-      rafId = requestAnimationFrame(frame);
-    };
-    rafId = requestAnimationFrame(frame);
-
-    const onKeyDown = (e: KeyboardEvent) => router.setKeyState(e.code, true);
-    const onKeyUp = (e: KeyboardEvent) => router.setKeyState(e.code, false);
+    const onKeyDown = (e: KeyboardEvent) => loop.router.setKeyState(e.code, true);
+    const onKeyUp = (e: KeyboardEvent) => loop.router.setKeyState(e.code, false);
     window.addEventListener('keydown', onKeyDown);
     window.addEventListener('keyup', onKeyUp);
     return () => {
-      cancelAnimationFrame(rafId);
+      loop.stop();
       window.removeEventListener('keydown', onKeyDown);
       window.removeEventListener('keyup', onKeyUp);
     };
-  }, [isRunning, lastRunSnapshot, displayOptions]);
+  }, [isRunning, lastRunSnapshot]);
 
   useEffect(() => {
     if (isRunning) return;

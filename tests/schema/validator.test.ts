@@ -57,6 +57,9 @@ describe('validateProject', () => {
     ['schemaVersion不正', { ...validBaseProject, schemaVersion: '2.0.0' }],
     ['meta.id欠落', { ...validBaseProject, meta: { name: 'No ID' } }],
     ['canvas.widthが0以下', { ...validBaseProject, canvas: { ...validBaseProject.canvas, width: 0 } }],
+    ['initialStateが配列', { ...validBaseProject, initialState: [] }],
+    ['actorsが非配列', { ...validBaseProject, actors: 'bad' }],
+    ['controlsが非配列', { ...validBaseProject, controls: 'bad' }],
     [
       '不正なactorType',
       {
