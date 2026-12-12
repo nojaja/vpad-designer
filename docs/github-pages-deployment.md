@@ -9,19 +9,19 @@
 デプロイ用ワークフローは [`.github/workflows/build-and-deploy.yml`](../.github/workflows/build-and-deploy.yml) に定義されています。`build` ジョブと `deploy` ジョブの2段階で構成されています。
 
 ### `build` ジョブ（Build and QA Check）
-1. **リポジトリのチェックアウト** (`actions/checkout@v4`)
-2. **Node.js セットアップ** (`actions/setup-node@v4` / Node.js `22` / `npm` キャッシュ有効化)
+1. **リポジトリのチェックアウト** (`actions/checkout@v5`)
+2. **Node.js セットアップ** (`actions/setup-node@v5` / Node.js `22` / `npm` キャッシュ有効化)
 3. **依存パッケージのインストール** (`npm ci`)
 4. **品質チェック実行**
    - `npm run type-check` / `npm run check:biome` / `npm run lint` / `npm run depcruise` / `npm run cpd` / `npm run test:dedup` / `npm run test:ci` を実行します。
 5. **ビルド実行** (`npm run build`)
    - `tsc -b && vite build` を実行し、`dist/` ディレクトリへ出力します。
-6. **GitHub Pages 用アーティファクトのアップロード** (`actions/upload-pages-artifact@v3`)
+6. **GitHub Pages 用アーティファクトのアップロード** (`actions/upload-pages-artifact@v5`)
    - `main` ブランチへの `push` 時のみ、`dist` ディレクトリをアーティファクトとしてアップロードします。
 
 ### `deploy` ジョブ（Deploy to GitHub Pages）
 - `build` ジョブ成功後、`main` ブランチへの `push` イベント時のみ実行されます（`if: github.ref == 'refs/heads/main' && github.event_name == 'push'`）。
-- `actions/deploy-pages@v4` を使用し、`github-pages` 環境へデプロイします。
+- `actions/deploy-pages@v5` を使用し、`github-pages` 環境へデプロイします。
 - `concurrency` 設定により同時デプロイの競合を防止しています。
 
 ---
