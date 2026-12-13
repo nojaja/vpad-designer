@@ -1,0 +1,522 @@
+import { getLayerAnchor, toAbsolutePosition } from '../schema/layout.ts';
+import type { ActorNode, ControlNode, VPadProject } from '../schema/types.ts';
+
+const SECTION_NONE = '（なし）';
+const STATE_KEY_PATTERN = /\b(state|player)\.([a-zA-Z0-9_]+)/g;
+const NEAR_CALL_PATTERN = /near\(\s*['"]([^'"]+)['"]\s*,\s*([0-9]+(?:\.[0-9]+)?)\s*\)/g;
+
+/**
+ * 1. 処理名: 近接センサー要件型
+ * 2. 処理概要: 条件式内の near(actorType, dist) から抽出したアクター種別と距離閾値を保持する
+ * 3. 実装理由: ゲーム側実装エージェントに必要な近接判定仕様を一覧化するため
+ */
+interface NearRequirement {
+  actorType: string;
+  distancePx: number;
+  controlId: string;
+}
+
+/**
+ * 1. 処理名: 設計書Markdown生成
+ * 2. 処理概要: VPadProject から他の開発エージェントが認識相違なく実装できる7セクション構成の設計書Markdownを生成する
+ * 3. 実装理由: .vpad.json だけでは伝わりにくい座標規約・評価順序・境界条件・テスト観点を明文化するため
+ *
+ * @param project 出力対象の VPadProject
+ * @returns 生成された Markdown 文字列
+ */
+export function generateDesignSpecMarkdown(project: VPadProject): string {
+  const sections = [
+    `# VPad UI 設計書: ${project.meta.name}`,
+    '',
+    buildOverviewSection(project),
+    buildStateModelSection(project),
+    buildControlsSection(project),
+    buildRuntimeRulesSection(),
+    buildActorsAndInterfaceSection(project),
+    buildAcceptanceCriteriaSection(project),
+    buildAppendixSection(project),
+  ];
+  return sections.join('\n');
+}
+
+/**
+ * 1. 処理名: セクション1（概要・座標規約）生成
+ * 2. 処理概要: メタ情報・論理解像度・3レイヤー起点・セーフエリア・HUD干渉禁止領域・左利き反転規約を出力する
+ * 3. 実装理由: UI実装で最もズレやすい画面座標系とアンカー計算の前提を最初に確定させるため
+ *
+ * @param project プロジェクトデータ
+ * @returns セクションMarkdown文字列
+ */
+function buildOverviewSection(project: VPadProject): string {
+  const { meta, canvas } = project;
+  const lines: string[] = [
+    '## 1. 概要・キャンバス・座標規約',
+    '',
+    `- **プロジェクトID:** \`${meta.id}\``,
+    `- **概要:** ${meta.description || SECTION_NONE}`,
+    `- **作成者 / タグ:** ${meta.author || '未設定'} / ${(meta.tags ?? []).join(', ') || SECTION_NONE}`,
+    `- **基準論理解像度:** \`${canvas.width} x ${canvas.height}\`（向き: \`${canvas.orientation}\`）`,
+    `- **縦横切替許可:** \`allowOrientationSwitch\`: \`${canvas.allowOrientationSwitch !== false}\``,
+    `- **セーフエリア (px):** top=${canvas.safeArea.top}, right=${canvas.safeArea.right}, bottom=${canvas.safeArea.bottom}, left=${canvas.safeArea.left}`,
+    '',
+    '### 座標系と3レイヤー配置規約',
+    '- 原点 `(0, 0)` は画面左上、X軸は右向き正、Y軸は下向き正とする。',
+    `- \`left\` レイヤー起点: \`(0, ${canvas.height})\`（左下）`,
+    `- \`center\` レイヤー起点: \`(${canvas.width / 2}, ${canvas.height})\`（中央下）`,
+    `- \`right\` レイヤー起点: \`(${canvas.width}, ${canvas.height})\`（右下）`,
+    '- 各部品の `transform.x / y` は所属レイヤー起点からの相対オフセット（`absX = anchorX + x`, `absY = anchorY + y`）。',
+    '- **左利き反転:** `state.leftHanded === true` かつ `mirrorOnLeftHanded === true` の部品は `absX = W - absX` へ反転する。',
+    '',
+    '### HUD 非干渉領域（hudClearanceZones）',
+  ];
+
+  if (canvas.hudClearanceZones.length === 0) {
+    lines.push(`- ${SECTION_NONE}`);
+  } else {
+    for (const [idx, z] of canvas.hudClearanceZones.entries()) {
+      lines.push(`- Zone ${idx + 1}: \`x=${z.x}, y=${z.y}, w=${z.w}, h=${z.h}\``);
+    }
+  }
+  lines.push('');
+  return lines.join('\n');
+}
+
+/**
+ * 1. 処理名: 条件式内状態変数抽出ヘルパー
+ * 2. 処理概要: visibleWhen や stateOverrides の条件式文字列から state.* / player.* 変数名を収集する
+ * 3. 実装理由: initialState に明示されていない暗黙の状態変数も設計書へ網羅するため
+ *
+ * @param controls コントロール配列
+ * @returns 抽出された変数名セット
+ */
+function collectReferencedVariables(controls: ControlNode[]): Set<string> {
+  const vars = new Set<string>();
+  const scanExpr = (expr: string | undefined) => {
+    if (!expr) return;
+    for (const match of expr.matchAll(STATE_KEY_PATTERN)) {
+      vars.add(`${match[1]}.${match[2]}`);
+    }
+  };
+
+  for (const ctrl of controls) {
+    scanExpr(ctrl.visibleWhen);
+    for (const ov of ctrl.stateOverrides ?? []) {
+      scanExpr(ov.when);
+    }
+  }
+  return vars;
+}
+
+const STATE_ACTION_TYPES = new Set([
+  'toggle_state',
+  'set_state',
+  'cycle_state',
+  'toggle_vehicle',
+  'toggle_build_mode',
+  'toggle_stealth',
+  'toggle_auto',
+  'open_options_menu',
+]);
+
+/**
+ * 1. 処理名: 単一コントロール状態変更抽出ヘルパー
+ * 2. 処理概要: 1つのコントロールから状態変更系のアクション行を抽出する
+ * 3. 実装理由: collectStateTransitions の認知的複雑度を低く保つため
+ *
+ * @param ctrl 対象コントロール
+ * @returns テーブル行配列
+ */
+function extractControlStateTransitions(ctrl: ControlNode): string[] {
+  const rows: string[] = [];
+  for (const [trigger, binding] of Object.entries(ctrl.actions)) {
+    if (!binding || !STATE_ACTION_TYPES.has(binding.type)) continue;
+    const paramsStr = binding.params ? JSON.stringify(binding.params) : '{}';
+    rows.push(`| \`${ctrl.id}\` (${ctrl.name}) | \`${trigger}\` | \`${binding.type}\` | \`${paramsStr}\` |`);
+  }
+  return rows;
+}
+
+/**
+ * 1. 処理名: 状態変更アクション収集ヘルパー
+ * 2. 処理概要: コントロールの actions から状態フラグを操作するバインディングを抽出する
+ * 3. 実装理由: どのUI操作がどの状態遷移を引き起こすかを一覧表で明示するため
+ *
+ * @param controls コントロール配列
+ * @returns 状態変更アクション一覧
+ */
+function collectStateTransitions(controls: ControlNode[]): string[] {
+  return controls.flatMap(extractControlStateTransitions);
+}
+
+/**
+ * 1. 処理名: セクション2（状態モデル・遷移）生成
+ * 2. 処理概要: 初期状態定義・参照変数一覧・状態遷移トリガー表を出力する
+ * 3. 実装理由: 状態フラグの初期値と変更契機の認識齟齬を防ぐため
+ *
+ * @param project プロジェクトデータ
+ * @returns セクションMarkdown文字列
+ */
+function buildStateModelSection(project: VPadProject): string {
+  const referenced = collectReferencedVariables(project.controls);
+  const transitions = collectStateTransitions(project.controls);
+  const lines: string[] = ['## 2. 状態モデル・遷移', '', '### 初期状態（initialState）'];
+
+  const initEntries = Object.entries(project.initialState);
+  if (initEntries.length === 0) {
+    lines.push(`- ${SECTION_NONE}`);
+  } else {
+    lines.push('| 変数キー | 型 | 初期値 |');
+    lines.push('| :--- | :--- | :--- |');
+    for (const [key, val] of initEntries) {
+      lines.push(`| \`state.${key}\` | \`${typeof val}\` | \`${JSON.stringify(val)}\` |`);
+    }
+  }
+
+  lines.push('', '### 条件式で参照される状態・プレイヤー変数');
+  if (referenced.size === 0) {
+    lines.push(`- ${SECTION_NONE}`);
+  } else {
+    for (const v of Array.from(referenced).sort()) {
+      lines.push(`- \`${v}\``);
+    }
+  }
+
+  lines.push('', '### 状態変更トリガー一覧');
+  if (transitions.length === 0) {
+    lines.push(`- ${SECTION_NONE}`);
+  } else {
+    lines.push('| 部品ID (名称) | トリガー | アクション | パラメータ |');
+    lines.push('| :--- | :--- | :--- | :--- |');
+    lines.push(...transitions);
+  }
+
+  lines.push('');
+  return lines.join('\n');
+}
+
+/**
+ * 1. 処理名: 単一コントロール詳細整形ヘルパー
+ * 2. 処理概要: 1つの ControlNode のジオメトリ・外観・挙動閾値・アクション・動的ルールをMarkdown化する
+ * 3. 実装理由: buildControlsSection の複雑度を下げ、全プロパティを漏れなく構造化出力するため
+ *
+ * @param ctrl 対象コントロール
+ * @param width 基準キャンバス幅
+ * @param height 基準キャンバス高さ
+ * @returns コントロール詳細Markdown文字列
+ */
+function formatControlDetail(ctrl: ControlNode, width: number, height: number): string {
+  const layer = ctrl.layer ?? 'left';
+  const anchor = getLayerAnchor(layer, width, height);
+  const abs = toAbsolutePosition(ctrl.transform.x, ctrl.transform.y, layer, width, height);
+  const sizeParts = formatControlSize(ctrl);
+
+  const lines: string[] = [
+    `### ${ctrl.name} (\`${ctrl.id}\`)`,
+    `- **種別 / レイヤー / zIndex:** \`${ctrl.type}\` / \`${layer}\` (起点 \`(${anchor.x}, ${anchor.y})\`) / \`zIndex=${ctrl.zIndex ?? 0}\``,
+    `- **座標:** 相対 \`(${ctrl.transform.x}, ${ctrl.transform.y})\` → 基準解像度絶対座標 \`(${abs.x}, ${abs.y})\``,
+    `- **サイズ・形状:** 形状=\`${ctrl.appearance.shape ?? 'circle'}\`, ${sizeParts}, 左利き反転=\`${Boolean(ctrl.transform.mirrorOnLeftHanded)}\``,
+    `- **外観:** label=\`${ctrl.appearance.label}\`${ctrl.appearance.subLabel ? `, subLabel=\`${ctrl.appearance.subLabel}\`` : ''}${ctrl.appearance.color ? `, color=\`${ctrl.appearance.color}\`` : ''}${ctrl.appearance.primary ? ', `primary=true`' : ''}`,
+  ];
+
+  if (ctrl.appearance.annotation) {
+    lines.push(`- **設計注釈:** ${ctrl.appearance.annotation}`);
+  }
+  if (ctrl.targetActorId) {
+    lines.push(`- **対象アクターID:** \`${ctrl.targetActorId}\``);
+  }
+  if (ctrl.visibleWhen) {
+    lines.push(`- **表示条件 (visibleWhen):** \`${ctrl.visibleWhen}\``);
+  }
+
+  appendBehaviorLines(ctrl, lines);
+  appendActionLines(ctrl, lines);
+  appendOverrideLines(ctrl, lines);
+
+  lines.push('');
+  return lines.join('\n');
+}
+
+/**
+ * 1. 処理名: 部品サイズ文字列表現ヘルパー
+ * 2. 処理概要: ControlTransform の r / knobR / w / h を可読文字列に整形する
+ * 3. 実装理由: 円形と矩形のパラメータ表記を簡潔に統一するため
+ *
+ * @param ctrl 対象コントロール
+ * @returns サイズ文字列
+ */
+function formatControlSize(ctrl: ControlNode): string {
+  const { r, knobR, w, h } = ctrl.transform;
+  const parts: string[] = [];
+  if (r !== undefined) parts.push(`r=${r}`);
+  if (knobR !== undefined) parts.push(`knobR=${knobR}`);
+  if (w !== undefined) parts.push(`w=${w}`);
+  if (h !== undefined) parts.push(`h=${h}`);
+  return parts.length > 0 ? parts.join(', ') : 'サイズ未指定';
+}
+
+/**
+ * 1. 処理名: 挙動閾値行追記ヘルパー
+ * 2. 処理概要: behavior オブジェクト内の定義済みプロパティを箇条書きとして追記する
+ * 3. 実装理由: スティック・スライダー・ジェスチャーの判定境界値を欠落なく出力するため
+ *
+ * @param ctrl 対象コントロール
+ * @param lines 出力行配列
+ * @returns なし
+ */
+function appendBehaviorLines(ctrl: ControlNode, lines: string[]): void {
+  if (!ctrl.behavior) return;
+  const entries = Object.entries(ctrl.behavior).filter(([, val]) => val !== undefined);
+  if (entries.length === 0) return;
+
+  const formatted = entries.map(([key, val]) => `\`${key}\`: \`${JSON.stringify(val)}\``).join(', ');
+  lines.push(`- **操作挙動・閾値 (behavior):** ${formatted}`);
+}
+
+/**
+ * 1. 処理名: アクション結線行追記ヘルパー
+ * 2. 処理概要: actions マップのトリガーと ActionBinding を箇条書きとして追記する
+ * 3. 実装理由: 各イベントで発火するゲームコマンドを明確にするため
+ *
+ * @param ctrl 対象コントロール
+ * @param lines 出力行配列
+ * @returns なし
+ */
+function appendActionLines(ctrl: ControlNode, lines: string[]): void {
+  const entries = Object.entries(ctrl.actions).filter(([, val]) => val !== undefined);
+  if (entries.length === 0) return;
+
+  lines.push('- **イベント結線 (actions):**');
+  for (const [trigger, binding] of entries) {
+    if (!binding) continue;
+    const params = binding.params ? ` (params: \`${JSON.stringify(binding.params)}\`)` : '';
+    lines.push(`  - \`${trigger}\` → \`${binding.type}\`${params}`);
+  }
+}
+
+/**
+ * 1. 処理名: 状態上書きルール行追記ヘルパー
+ * 2. 処理概要: stateOverrides の適用順序付きリストを追記する
+ * 3. 実装理由: 複数ルールが競合した場合の評価順を実装側へ正確に伝えるため
+ *
+ * @param ctrl 対象コントロール
+ * @param lines 出力行配列
+ * @returns なし
+ */
+function appendOverrideLines(ctrl: ControlNode, lines: string[]): void {
+  const overrides = ctrl.stateOverrides ?? [];
+  if (overrides.length === 0) return;
+
+  lines.push('- **状態上書きルール (stateOverrides・上から順に適用):**');
+  for (const [idx, ov] of overrides.entries()) {
+    lines.push(`  ${idx + 1}. 条件 \`${ov.when}\` → \`${JSON.stringify(ov.patch)}\``);
+  }
+}
+
+/**
+ * 1. 処理名: セクション3（UI部品インベントリ）生成
+ * 2. 処理概要: 全コントローラUI部品の詳細仕様を順番に出力する
+ * 3. 実装理由: 各部品の配置・見た目・入力仕様を1箇所で確認可能にするため
+ *
+ * @param project プロジェクトデータ
+ * @returns セクションMarkdown文字列
+ */
+function buildControlsSection(project: VPadProject): string {
+  const lines: string[] = ['## 3. UI部品インベントリ', ''];
+  if (project.controls.length === 0) {
+    lines.push(`- ${SECTION_NONE}`, '');
+    return lines.join('\n');
+  }
+
+  for (const ctrl of project.controls) {
+    lines.push(formatControlDetail(ctrl, project.canvas.width, project.canvas.height));
+  }
+  return lines.join('\n');
+}
+
+/**
+ * 1. 処理名: セクション4（ランタイム評価パイプラインと操作規約）生成
+ * 2. 処理概要: VPad Designer 共通の動的評価順序・マルチタッチ規約・照準分離・キャンセル規約を出力する
+ * 3. 実装理由: 実装エージェントがコードを見ずに暗黙仕様を誤解するのを防ぐため
+ *
+ * @returns セクションMarkdown文字列
+ */
+function buildRuntimeRulesSection(): string {
+  return [
+    '## 4. ランタイム評価パイプラインと操作規約',
+    '',
+    '1. **毎フレーム／状態変更時の解決順序:**',
+    '   1. `visibleWhen` を評価し、偽の場合は描画・ヒットテスト対象から除外する。',
+    '   2. 表示対象に対し `stateOverrides` を配列の上から順に適用する。',
+    '   3. 所属レイヤー起点（`left` / `center` / `right`）から絶対座標へ解決する。',
+    '   4. `state.leftHanded === true` かつ `mirrorOnLeftHanded === true` なら左右ミラー反転を適用する。',
+    '2. **マルチタッチ・ヒットテスト順:** Pointer ID ごとに独立して押下状態を追跡し、重なり時は `zIndex` 降順で手前の部品を優先する（`ui_gesture_zone` は他部品のタッチ領域外で機能する）。',
+    '3. **移動向きと照準向きの分離:** 移動向き（`angle`）とエイム／視界コーン向き（`aimAngle`）は独立して保持し、照準操作中に移動入力で `aimAngle` を上書きしない。',
+    '4. **キャンセル判定規約:** `cancelMode: "center"` はデッドゾーン内へ戻して離した場合にキャンセル、`cancelMode: "zone"` は `ui_cancel_zone` 領域内で指を離した場合にキャンセルとする。',
+    '',
+  ].join('\n');
+}
+
+/**
+ * 1. 処理名: 近接条件抽出ヘルパー
+ * 2. 処理概要: visibleWhen と stateOverrides から near(actorType, dist) の呼び出しを収集する
+ * 3. 実装理由: ゲーム側ワールドに必要な近接センサー仕様を明示するため
+ *
+ * @param controls コントロール配列
+ * @returns 近接要件リスト
+ */
+function collectNearRequirements(controls: ControlNode[]): NearRequirement[] {
+  const results: NearRequirement[] = [];
+  const scan = (expr: string | undefined, controlId: string) => {
+    if (!expr) return;
+    for (const m of expr.matchAll(NEAR_CALL_PATTERN)) {
+      results.push({
+        actorType: m[1],
+        distancePx: Number(m[2]),
+        controlId,
+      });
+    }
+  };
+
+  for (const ctrl of controls) {
+    scan(ctrl.visibleWhen, ctrl.id);
+    for (const ov of ctrl.stateOverrides ?? []) {
+      scan(ov.when, ctrl.id);
+    }
+  }
+  return results;
+}
+
+/**
+ * 1. 処理名: アクターフォーマットヘルパー
+ * 2. 処理概要: ActorNode を Markdown テーブル行に整形する
+ * 3. 実装理由: 配置アクターの初期パラメータを一覧確認しやすくするため
+ *
+ * @param actor 対象アクター
+ * @returns テーブル行文字列
+ */
+function formatActorRow(actor: ActorNode): string {
+  const propsJson = JSON.stringify(actor.props);
+  return `| \`${actor.id}\` | \`${actor.type}\` | ${actor.name} | (${actor.x}, ${actor.y}) | \`${propsJson}\` |`;
+}
+
+/**
+ * 1. 処理名: 使用アクション種別収集ヘルパー
+ * 2. 処理概要: 全コントロールに紐づけられた ActionType 名を重複なく昇順リストで返す
+ * 3. 実装理由: buildActorsAndInterfaceSection の認知的複雑度を下げるため
+ *
+ * @param controls コントロール配列
+ * @returns ソート済みアクション種別配列
+ */
+function collectUsedActionTypes(controls: ControlNode[]): string[] {
+  const used = new Set<string>();
+  for (const ctrl of controls) {
+    for (const binding of Object.values(ctrl.actions)) {
+      if (binding) used.add(binding.type);
+    }
+  }
+  return Array.from(used).sort();
+}
+
+/**
+ * 1. 処理名: セクション5（対象アクター・I/F要件）生成
+ * 2. 処理概要: 配置アクター・近接センサー要件・ゲーム側へ通知すべき全アクション一覧を出力する
+ * 3. 実装理由: UI側とゲームロジック側の接続インターフェースを明確にするため
+ *
+ * @param project プロジェクトデータ
+ * @returns セクションMarkdown文字列
+ */
+function buildActorsAndInterfaceSection(project: VPadProject): string {
+  const lines: string[] = ['## 5. 対象アクター・ゲーム側インターフェース要件', '', '### 配置アクター一覧'];
+
+  if (project.actors.length === 0) {
+    lines.push(`- ${SECTION_NONE}`);
+  } else {
+    lines.push('| ID | 種別 | 名称 | 初期座標 | プロパティ |');
+    lines.push('| :--- | :--- | :--- | :--- | :--- |');
+    lines.push(...project.actors.map(formatActorRow));
+  }
+
+  const nearReqs = collectNearRequirements(project.controls);
+  lines.push('', '### 必要な近接センサー要件 (`near`)');
+  lines.push(
+    ...(nearReqs.length > 0
+      ? nearReqs.map(
+          (r) => `- 対象 \`${r.actorType}\` との距離 \`${r.distancePx}px\` 以内判定（参照元: \`${r.controlId}\`）`,
+        )
+      : [`- ${SECTION_NONE}`]),
+  );
+
+  const usedActions = collectUsedActionTypes(project.controls);
+  lines.push('', '### ゲーム側で実装すべきアクションコマンド');
+  lines.push(...(usedActions.length > 0 ? usedActions.map((a) => `- \`${a}\``) : [`- ${SECTION_NONE}`]));
+  lines.push('');
+  return lines.join('\n');
+}
+
+/**
+ * 1. 処理名: 単一コントロール受け入れ観点生成ヘルパー
+ * 2. 処理概要: 1つの ControlNode の動的ルール・閾値に応じた検証チェック項目を生成する
+ * 3. 実装理由: buildAcceptanceCriteriaSection の認知的複雑度を下げるため
+ *
+ * @param ctrl 対象コントロール
+ * @returns チェック項目配列
+ */
+function buildControlAcceptanceChecks(ctrl: ControlNode): string[] {
+  const checks: string[] = [];
+  if (ctrl.visibleWhen) {
+    checks.push(
+      `- [ ] \`${ctrl.id}\`: 条件 \`${ctrl.visibleWhen}\` の真偽切り替わりで表示・非表示および入力可否が即時切り替わること。`,
+    );
+  }
+  if ((ctrl.stateOverrides ?? []).length > 0) {
+    checks.push(
+      `- [ ] \`${ctrl.id}\`: \`stateOverrides\` の条件成立時に見た目・ラベル・アクションが指定通り上書きされること。`,
+    );
+  }
+  if (ctrl.behavior?.fullRatio !== undefined) {
+    checks.push(
+      `- [ ] \`${ctrl.id}\`: スライダー位置 \`fullRatio=${ctrl.behavior.fullRatio}\` 以上で100%出力（FULL状態）になること。`,
+    );
+  }
+  if (ctrl.behavior?.cancelMode && ctrl.behavior.cancelMode !== 'none') {
+    checks.push(
+      `- [ ] \`${ctrl.id}\`: \`cancelMode="${ctrl.behavior.cancelMode}"\` の条件でリリースした際、発射アクションがキャンセルされること。`,
+    );
+  }
+  return checks;
+}
+
+/**
+ * 1. 処理名: セクション6（受け入れテスト観点）生成
+ * 2. 処理概要: プロジェクト内の動的機能・閾値設定に応じた検証チェックリストを自動生成する
+ * 3. 実装理由: 実装担当エージェントが実装後に自己検証できる基準を提供するため
+ *
+ * @param project プロジェクトデータ
+ * @returns セクションMarkdown文字列
+ */
+function buildAcceptanceCriteriaSection(project: VPadProject): string {
+  const checks: string[] = [
+    `- [ ] 基準解像度 \`${project.canvas.width}x${project.canvas.height}\` で全部品が3レイヤー起点規約通りに配置され、\`hudClearanceZones\` と重ならないこと。`,
+    ...project.controls.flatMap(buildControlAcceptanceChecks),
+  ];
+
+  if (project.controls.some((c) => c.transform.mirrorOnLeftHanded)) {
+    checks.push(
+      '- [ ] `state.leftHanded=true` 切替時、`mirrorOnLeftHanded=true` の部品のみ左右反転し、`false` の部品は元の位置を維持すること。',
+    );
+  }
+
+  return ['## 6. 受け入れテスト観点', '', ...checks, ''].join('\n');
+}
+
+/**
+ * 1. 処理名: セクション7（付録JSON）生成
+ * 2. 処理概要: 検証および機械可読参照用の .vpad.json 全文をコードブロックとして出力する
+ * 3. 実装理由: 設計書単体で人間・AI双方への完全な情報伝達を完結させるため
+ *
+ * @param project プロジェクトデータ
+ * @returns セクションMarkdown文字列
+ */
+function buildAppendixSection(project: VPadProject): string {
+  return ['## 7. 付録（.vpad.json）', '', '```json', JSON.stringify(project, null, 2), '```', ''].join('\n');
+}

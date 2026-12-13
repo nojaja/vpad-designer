@@ -1,5 +1,6 @@
 import { useState } from 'react';
-import { openProjectFromFile, resetFileHandle, saveProjectToFile } from '../io/fileAccess.ts';
+import { exportDesignSpecToFile, openProjectFromFile, resetFileHandle, saveProjectToFile } from '../io/fileAccess.ts';
+import { generateDesignSpecMarkdown } from '../io/specExporter.ts';
 import { validateProject } from '../schema/validator.ts';
 import { SAMPLE_CATALOG } from './samplesCatalog.ts';
 import { type EditorDisplayOptions, useEditorStore } from './store/editorStore.ts';
@@ -51,6 +52,12 @@ export function Toolbar(props: ToolbarProps) {
   const handleSave = async (forceSaveAs: boolean) => {
     const res = await saveProjectToFile(draftDocument, forceSaveAs);
     setToast(res.ok ? `保存完了: ${res.fileName ?? 'project.vpad.json'}` : `保存中断: ${res.error ?? ''}`);
+  };
+
+  const handleExportSpec = async () => {
+    const markdown = generateDesignSpecMarkdown(draftDocument);
+    const res = await exportDesignSpecToFile(draftDocument, markdown);
+    setToast(res.ok ? `設計書出力完了: ${res.fileName ?? 'vpad-spec.md'}` : `設計書出力中断: ${res.error ?? ''}`);
   };
 
   const handleOpenLocal = async () => {
@@ -145,6 +152,15 @@ export function Toolbar(props: ToolbarProps) {
           className={`${btnBase} ${btnDefault}`}
         >
           保存
+        </button>
+
+        <button
+          type="button"
+          onClick={() => void handleExportSpec()}
+          title="開発エージェント向け設計書を出力 (.md)"
+          className={`${btnBase} ${btnDefault}`}
+        >
+          設計書
         </button>
 
         <div className="relative">

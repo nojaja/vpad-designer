@@ -94,7 +94,8 @@ vpad-designer/
     │   ├── trysteroHost.ts          # ホスト側ルーム管理・配信
     │   └── trysteroClient.ts        # クライアント側接続・受信ハンドラ
     └── io/
-        └── fileAccess.ts            # File System Access API ラッパー＆フォールバック
+        ├── fileAccess.ts            # File System Access API ラッパー＆フォールバック
+        └── specExporter.ts          # 開発エージェント向け Markdown 設計書ジェネレーター
 ```
 
 ### リファレンス原本（`docs/reference/`）の扱い
