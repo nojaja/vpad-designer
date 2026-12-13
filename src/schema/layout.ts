@@ -10,10 +10,19 @@ export interface Point2D {
   y: number;
 }
 
+const LAYER_ANCHOR_FACTORS: Record<ControlLayer, { xFactor: number; yFactor: number }> = {
+  left: { xFactor: 0, yFactor: 1 },
+  center: { xFactor: 0.5, yFactor: 1 },
+  right: { xFactor: 1, yFactor: 1 },
+  'top-left': { xFactor: 0, yFactor: 0 },
+  'top-center': { xFactor: 0.5, yFactor: 0 },
+  'top-right': { xFactor: 1, yFactor: 0 },
+};
+
 /**
  * 1. 処理名: レイヤー配置起点取得
- * 2. 処理概要: 所属レイヤーとキャンバスサイズから配置起点座標（左下/中央下/右下）を算出する
- * 3. 実装理由: 実機端末サイズの違いによらず画面端・中央基準でUIを自動整列させるため
+ * 2. 処理概要: 所属レイヤーとキャンバスサイズから配置起点座標（左下/中央下/右下/左上/中央上/右上）を算出する
+ * 3. 実装理由: 実機端末サイズの違いによらず画面上下端・中央基準でUIを自動整列させるため
  *
  * @param layer 所属レイヤー（省略時は left）
  * @param width キャンバス幅
@@ -21,13 +30,8 @@ export interface Point2D {
  * @returns 起点座標
  */
 export function getLayerAnchor(layer: ControlLayer | undefined, width: number, height: number): Point2D {
-  if (layer === 'right') {
-    return { x: width, y: height };
-  }
-  if (layer === 'center') {
-    return { x: width / 2, y: height };
-  }
-  return { x: 0, y: height };
+  const factor = LAYER_ANCHOR_FACTORS[layer ?? 'left'] ?? LAYER_ANCHOR_FACTORS.left;
+  return { x: width * factor.xFactor, y: height * factor.yFactor };
 }
 
 /**
@@ -115,6 +119,25 @@ export function inferLayerFromX(absX: number, width: number): ControlLayer {
   if (absX < width * 0.35) return 'left';
   if (absX > width * 0.65) return 'right';
   return 'center';
+}
+
+/**
+ * 1. 処理名: ドロップXY座標からのレイヤー推定
+ * 2. 処理概要: キャンバス上のX/Y座標から上下6起点のいずれのレイヤーに属すべきかを判定する
+ * 3. 実装理由: 上部HUD付近へのD&D追加時に上側アンカー（top-left/top-center/top-right）を自動割り当てするため
+ *
+ * @param absX キャンバス絶対X座標
+ * @param absY キャンバス絶対Y座標
+ * @param width キャンバス幅
+ * @param height キャンバス高さ
+ * @returns 推定された ControlLayer
+ */
+export function inferLayerFromPoint(absX: number, absY: number, width: number, height: number): ControlLayer {
+  const horiz = inferLayerFromX(absX, width);
+  if (absY >= height * 0.4) return horiz;
+  if (horiz === 'left') return 'top-left';
+  if (horiz === 'right') return 'top-right';
+  return 'top-center';
 }
 
 /**

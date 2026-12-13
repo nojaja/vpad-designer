@@ -28,7 +28,7 @@ const VALID_CONTROL_TYPES = new Set<ControlType>([
   'ui_inventory_slots',
 ]);
 
-const VALID_LAYERS = new Set<ControlLayer>(['left', 'right', 'center']);
+const VALID_LAYERS = new Set<ControlLayer>(['left', 'right', 'center', 'top-left', 'top-center', 'top-right']);
 
 /**
  * 1. 処理名: レコード型判定ヘルパー

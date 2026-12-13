@@ -1,5 +1,5 @@
 import { create } from 'zustand';
-import { inferLayerFromX, toAbsolutePosition, toLayerRelativePosition } from '../../schema/layout.ts';
+import { inferLayerFromPoint, toAbsolutePosition, toLayerRelativePosition } from '../../schema/layout.ts';
 import {
   createDefaultActor,
   createDefaultControl,
@@ -371,7 +371,7 @@ export const useEditorStore = create<EditorStoreState>((set, get) => ({
     set((state) => {
       const next = cloneProject(state.draftDocument);
       const { width, height } = next.canvas;
-      const layer = targetLayer ?? inferLayerFromX(absX, width);
+      const layer = targetLayer ?? inferLayerFromPoint(absX, absY, width, height);
       const rel = toLayerRelativePosition(absX, absY, layer, width, height);
       const id = `${type}_${Date.now().toString(36)}`;
       const layers = next.layers ?? createDefaultLayers();

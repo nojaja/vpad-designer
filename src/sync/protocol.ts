@@ -10,6 +10,49 @@ import { validateProject } from '../schema/validator.ts';
 export const VPAD_SYNC_APP_ID = 'vpad-designer-v1';
 
 /**
+ * 1. 処理名: 安定 Nostr リレーURL一覧定数
+ * 2. 処理概要: trystero のデフォルトリレー群に含まれる死活・互換性問題の多いリレーを避け、疎通確認済みの安定リレーを指定する
+ * 3. 実装理由: wss://nostr.azzamo.net 接続失敗や wss://relay.angor.io リレー拒否エラーを防ぐため
+ */
+export const VPAD_NOSTR_RELAY_URLS: string[] = [
+  'wss://relay.snort.social',
+  'wss://relay.damus.io',
+  'wss://nos.lol',
+  'wss://relay.primal.net',
+  'wss://yabu.me',
+];
+
+/**
+ * 1. 処理名: Trystero ルーム接続設定型
+ * 2. 処理概要: joinRoom へ渡す appId および Nostr リレー設定の型を定義する
+ * 3. 実装理由: Host と Client で同一のリレー設定を型安全に共有するため
+ */
+export interface TrysteroJoinConfig {
+  appId: string;
+  relayConfig: {
+    urls: string[];
+    warnOnRelayFailure: boolean;
+  };
+}
+
+/**
+ * 1. 処理名: Trystero ルーム接続設定生成
+ * 2. 処理概要: Host と Client で共通利用する joinRoom 用設定オブジェクトを返す
+ * 3. 実装理由: 両端で確実に同一リレーへ接続し、リレー失敗時の不要な警告ログを抑止するため
+ *
+ * @returns TrysteroJoinConfig
+ */
+export function createTrysteroJoinConfig(): TrysteroJoinConfig {
+  return {
+    appId: VPAD_SYNC_APP_ID,
+    relayConfig: {
+      urls: VPAD_NOSTR_RELAY_URLS,
+      warnOnRelayFailure: false,
+    },
+  };
+}
+
+/**
  * 1. 処理名: スナップショット最大ペイロードサイズ
  * 2. 処理概要: WebRTC DataChannel 送信時の安全上限（256KB）を定義する
  * 3. 実装理由: 過大なJSON送信による接続切断や遅延を防止するため

@@ -95,13 +95,13 @@ export type ControlType =
   | 'ui_menu_button'
   | 'ui_inventory_slots';
 
-export type ControlLayer = 'left' | 'right' | 'center';
+export type ControlLayer = 'left' | 'right' | 'center' | 'top-left' | 'top-center' | 'top-right';
 
 export interface ControlNode {
   id: string;
   type: ControlType;
   name: string;
-  layer?: ControlLayer; // 配置起点アンカー（省略時は 'left'）。配置起点（左下/右下/中央下）を決定
+  layer?: ControlLayer; // 配置起点アンカー（省略時は 'left'）。配置起点（左下/右下/中央下/左上/右上/中央上）を決定
   layerId?: string;     // 所属する UILayer の ID
   targetActorId?: string;
   zIndex?: number;
@@ -109,8 +109,8 @@ export interface ControlNode {
   locked?: boolean;
   visibleWhen?: string; // 省略時は常時表示
   transform: {
-    x: number; // 所属レイヤー起点からのオフセットX（left: 0, center: W/2, right: W）
-    y: number; // 所属レイヤー起点からのオフセットY（基準: H）
+    x: number; // 所属レイヤー起点からのオフセットX（left/top-left: 0, center/top-center: W/2, right/top-right: W）
+    y: number; // 所属レイヤー起点からのオフセットY（left/center/right: H, top-left/top-center/top-right: 0）
     r?: number;         // 円形部品・スティック外周半径
     knobR?: number;     // スティックノブ半径
     w?: number;         // 矩形・ピル・スライダー・ジェスチャー領域幅
@@ -130,6 +130,7 @@ export interface ControlNode {
     floating?: boolean;
     touchArea?: { x: number; y: number; w: number; h: number };
     deadzone?: number;
+    moveMode?: 'follow_direction' | 'move_only' | 'direction_only'; // 移動スティック方式（方向追随 / 移動のみ / 方向のみ）
     outerFireThreshold?: number; // >0 で外周連射（#05, #12）
     tapAutoAim?: boolean;        // タップ＝オートエイム（#03）
     releaseFire?: boolean;       // ドラッグリリース発射（#03, #04, #09）
@@ -190,8 +191,14 @@ export interface ActionBinding {
 * **参照可能変数:** `state.<key>`, `player.hp`, `player.ultCharge`, `player.ammo`, `player.inVehicle`, `player.stealth`, `player.autoMode`, `player.buildMode`
 * **ビルトイン関数:** `near(actorType, distancePx)`（対象アクターが指定距離以内に未取得/存在するか判定）
 * **演算子:** `!`, `&&`, `||`, `==`, `!=`, `>=`, `<=`, `>`, `<`
-* **評価順序:** 毎フレーム（または状態変更時）に `visibleWhen` を評価して表示有無を決定し、表示対象に対して `stateOverrides` を上から順に適用する。次に所属レイヤー（`left`: `(0, H)` / `center`: `(W / 2, H)` / `right`: `(W, H)`）の起点から絶対座標（`absX = anchorX + x`, `absY = anchorY + y`）へ解決し、実効レイアウト（`ResolvedControl`）を生成する。その後 `state.leftHanded === true` かつ `mirrorOnLeftHanded === true` の部品へミラー座標変換を適用する。
-* **移動向きと照準向きの分離:** プレイヤーは移動入力で更新される `angle` と、`rotate_vision` / エイムスティックで更新される `aimAngle` を独立して保持する。視界コーン（`in_vision_cone`）や外周連射型・照準回転型スティックが有効な場合は、移動スティック操作で `aimAngle` を上書きせず、描画向き・視界コーン・射撃方向は `aimAngle` を優先使用する。
+* **評価順序:** 毎フレーム（または状態変更時）に `visibleWhen` を評価して表示有無を決定し、表示対象に対して `stateOverrides` を上から順に適用する。次に所属レイヤー（`left`: `(0, H)` / `center`: `(W / 2, H)` / `right`: `(W, H)` / `top-left`: `(0, 0)` / `top-center`: `(W / 2, 0)` / `top-right`: `(W, 0)`）の起点から絶対座標（`absX = anchorX + x`, `absY = anchorY + y`）へ解決し、実効レイアウト（`ResolvedControl`）を生成する。その後 `state.leftHanded === true` かつ `mirrorOnLeftHanded === true` の部品へミラー座標変換を適用する。
+* **移動向きと照準向きの分離・移動スティック方式（`moveMode`）:**
+  * プレイヤーは移動入力で更新される `angle` と、`rotate_vision` / エイムスティックで更新される `aimAngle` を独立して保持する。
+  * `ui_move_stick` の `behavior.moveMode` に応じて以下の通り動作する：
+    * `'follow_direction'`（方向追随）: 移動入力に応じて移動し、移動方向にキャラクターの向き（`angle` および `aimAngle`）が合わせて変わる。
+    * `'move_only'`（移動のみ）: 移動入力に応じて移動するが、キャラクターの向きは変更せず、`ui_aim_stick` 等の操作で更新される `aimAngle` を描画・射撃の向きとして使用する。
+    * `'direction_only'`（方向のみ）: キャラクターの向き（`angle` および `aimAngle`）のみを変更し、移動スティック自体では移動しない。徒歩時の移動は `ui_slider`（`analog_throttle`）や `gas_button` 等のスロットル入力により現在向いている方向へ前進制御する。
+  * `moveMode` 未指定時は、視界コーン（`in_vision_cone`）や外周連射型・照準回転型スティックが有効な場合のみ `aimAngle` を優先し、それ以外は方向追随として動作する（後方互換維持）。
 
 ## 7. ワイヤーフレーム描画仕様（`WireframeRenderer` / Three.js）
 

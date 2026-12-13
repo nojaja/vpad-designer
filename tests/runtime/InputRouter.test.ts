@@ -312,4 +312,63 @@ describe('InputRouter', () => {
     router.pointerUp(3, 430, 400, 220);
     expect(rt.player.weaponIdx).toBeGreaterThan(2);
   });
+
+  test('ui_move_stick の moveMode=move_only は移動のみ行い、向きは ui_aim_stick で更新される', () => {
+    const project = buildInputProject();
+    project.controls[0].behavior = { ...project.controls[0].behavior, moveMode: 'move_only' };
+    const rt = new VPadRuntime(project);
+    const router = new InputRouter(rt);
+
+    // 移動スティックを下方向へ倒しても、向き(0)は変わらない
+    router.pointerDown(1, 112, 336, 0);
+    router.pointerMove(1, 112, 386, 16);
+    expect(rt.player.moveY).toBeGreaterThan(0.5);
+    expect(rt.getDisplayAngle()).toBeCloseTo(0, 2);
+
+    // エイムスティックを上方向へ倒すと、向きが上(-PI/2)に変わる
+    router.pointerDown(2, 640, 320, 20);
+    router.pointerMove(2, 640, 280, 36);
+    expect(rt.getDisplayAngle()).toBeCloseTo(-Math.PI / 2, 2);
+  });
+
+  test('ui_move_stick の moveMode=direction_only は向きだけ変わり、ui_slider で前進移動する', () => {
+    const project = buildInputProject();
+    project.controls[0].behavior = { ...project.controls[0].behavior, moveMode: 'direction_only' };
+    const rt = new VPadRuntime(project);
+    const router = new InputRouter(rt);
+
+    const startX = rt.player.x;
+    const startY = rt.player.y;
+
+    // 移動スティックを下方向へ倒しても moveX/moveY は 0 のまま、向きだけ下(PI/2)になる
+    router.pointerDown(1, 112, 336, 0);
+    router.pointerMove(1, 112, 386, 16);
+    expect(rt.player.moveX).toBe(0);
+    expect(rt.player.moveY).toBe(0);
+    expect(rt.getDisplayAngle()).toBeCloseTo(Math.PI / 2, 2);
+
+    rt.step(0.1);
+    expect(rt.player.x).toBeCloseTo(startX, 3);
+    expect(rt.player.y).toBeCloseTo(startY, 3);
+
+    // アナログスライダーを操作すると向いている方向(下)へ前進移動する
+    // gas_slider: right(-160, -40) w=180 -> center=(600, 400), left=510, right=690
+    router.pointerDown(2, 660, 400, 20);
+    router.tick(36);
+    expect(rt.throttleInput).toBe(1);
+    rt.step(0.1);
+    expect(rt.player.y).toBeGreaterThan(startY + 5);
+  });
+
+  test('ui_move_stick の moveMode=follow_direction は移動方向にキャラクターの向きを追随させる', () => {
+    const project = buildInputProject();
+    project.controls[0].behavior = { ...project.controls[0].behavior, moveMode: 'follow_direction' };
+    const rt = new VPadRuntime(project);
+    const router = new InputRouter(rt);
+
+    router.pointerDown(1, 112, 336, 0);
+    router.pointerMove(1, 112, 386, 16);
+    expect(rt.player.moveY).toBeGreaterThan(0.5);
+    expect(rt.getDisplayAngle()).toBeCloseTo(Math.PI / 2, 2);
+  });
 });

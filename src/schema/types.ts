@@ -104,10 +104,17 @@ export interface ActorNode {
 
 /**
  * 1. 処理名: コントローラUI所属レイヤー型
- * 2. 処理概要: コントローラUIの配置起点（左下・中央下・右下）を決定する3アンカーを定義する
- * 3. 実装理由: クライアント端末ごとの画面サイズ差に対して起点基準で柔軟に配置するため
+ * 2. 処理概要: コントローラUIの配置起点（左下・中央下・右下・左上・中央上・右上）を決定する6アンカーを定義する
+ * 3. 実装理由: クライアント端末ごとの画面サイズ差に対して上下左右の起点基準で柔軟に配置するため
  */
-export type ControlLayer = 'left' | 'right' | 'center';
+export type ControlLayer = 'left' | 'right' | 'center' | 'top-left' | 'top-center' | 'top-right';
+
+/**
+ * 1. 処理名: 移動スティック動作方式型
+ * 2. 処理概要: ui_move_stick の移動と向きの連動方式（方向追随 / 移動のみ / 方向のみ）を定義する
+ * 3. 実装理由: ツインスティックやスロットル併用など操作体系に応じた移動・旋回制御を切り替えるため
+ */
+export type MoveStickMode = 'follow_direction' | 'move_only' | 'direction_only';
 
 /**
  * 1. 処理名: UI表示レイヤー定義型
@@ -262,6 +269,7 @@ export interface ControlBehavior {
   floating?: boolean;
   touchArea?: RectBounds;
   deadzone?: number;
+  moveMode?: MoveStickMode;
   outerFireThreshold?: number;
   tapAutoAim?: boolean;
   releaseFire?: boolean;

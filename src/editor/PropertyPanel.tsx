@@ -9,6 +9,7 @@ import type {
   ControlLayer,
   ControlNode,
   ControlType,
+  MoveStickMode,
   UILayer,
 } from '../schema/types.ts';
 import { useEditorStore } from './store/editorStore.ts';
@@ -373,6 +374,9 @@ function ControlInspector(props: ControlInspectorProps) {
             <option value="left">左側起点 (左下)</option>
             <option value="center">中央起点 (中央下)</option>
             <option value="right">右側起点 (右下)</option>
+            <option value="top-left">左上起点 (左上)</option>
+            <option value="top-center">中央上起点 (中央上)</option>
+            <option value="top-right">右上起点 (右上)</option>
           </select>
         </Field>
         <div className="grid grid-cols-2 gap-2">
@@ -509,6 +513,24 @@ function ControlInspector(props: ControlInspectorProps) {
             Holdable
           </label>
         </div>
+        {control.type === 'ui_move_stick' && (
+          <Field label="移動方式 (Move Mode)">
+            <select
+              className={INPUT_CLS}
+              value={beh.moveMode ?? ''}
+              onChange={(e) =>
+                patchBehavior({
+                  moveMode: (e.target.value || undefined) as MoveStickMode | undefined,
+                })
+              }
+            >
+              <option value="">自動 (標準)</option>
+              <option value="follow_direction">方向追随 (移動＋向き追随)</option>
+              <option value="move_only">移動のみ (向きはエイムスティック等)</option>
+              <option value="direction_only">方向のみ (向きのみ・移動はスライダー等)</option>
+            </select>
+          </Field>
+        )}
         {control.type === 'ui_slider' && (
           <Field label="Full Ratio (例: 0.75)">
             <input

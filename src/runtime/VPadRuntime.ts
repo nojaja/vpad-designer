@@ -5,6 +5,7 @@ import type {
   ActorNode,
   ControlNode,
   MenuButtonItem,
+  MoveStickMode,
   StatePrimitive,
   UILayer,
   VPadProject,
@@ -151,6 +152,7 @@ export interface ActionPayload {
   value?: number;
   angle?: number;
   slotIndex?: number;
+  moveMode?: MoveStickMode;
 }
 
 /**
@@ -252,12 +254,12 @@ function formatSubLabel(template: string | undefined, player: RuntimePlayerState
  */
 function buildActionHandlers(): Record<ActionType, ActionHandler> {
   return {
-    move: (rt, _b, p) => rt.setMoveVector(p.dx ?? 0, p.dy ?? 0),
+    move: (rt, _b, p) => rt.setMoveVector(p.dx ?? 0, p.dy ?? 0, p.moveMode),
     move_or_steer: (rt, _b, p) => {
       if (rt.player.inVehicle) {
         rt.steerInput = p.dx ?? 0;
       } else {
-        rt.setMoveVector(p.dx ?? 0, p.dy ?? 0);
+        rt.setMoveVector(p.dx ?? 0, p.dy ?? 0, p.moveMode);
       }
     },
     steer_button: (rt, b, p) => {
@@ -696,33 +698,62 @@ export class VPadRuntime {
   }
 
   /**
+   * 1. 処理名: 移動のみスティック有効判定
+   * 2. 処理概要: 現在の有効コントロールに moveMode === 'move_only' の移動スティックが含まれるか判定する
+   * 3. 実装理由: 移動のみ方式のときにエイムスティック等による aimAngle を優先表示するため
+   *
+   * @returns move_only スティックが有効なら true
+   */
+  public hasMoveOnlyStick(): boolean {
+    return this.resolveControls().some((c) => c.type === 'ui_move_stick' && c.behavior?.moveMode === 'move_only');
+  }
+
+  /**
+   * 1. 処理名: 照準向き設定
+   * 2. 処理概要: プレイヤーの照準向き角度 aimAngle を方向ベクトルから更新する
+   * 3. 実装理由: エイムスティック操作時にキャラクターの向きを即時追従させるため
+   *
+   * @param dx X方向成分
+   * @param dy Y方向成分
+   * @returns なし
+   */
+  public setAimVector(dx: number, dy: number): void {
+    if (Math.hypot(dx, dy) > 0.1) {
+      this.player.aimAngle = Math.atan2(dy, dx);
+    }
+  }
+
+  /**
    * 1. 処理名: 表示用プレイヤー向き取得
-   * 2. 処理概要: 照準スティック有効時は aimAngle、それ以外は移動方向 angle を返す
-   * 3. 実装理由: ツインスティック型や視界コーン型で移動方向と照準方向を分離表示するため
+   * 2. 処理概要: 照準スティックまたは移動のみ方式有効時は aimAngle、それ以外は移動方向 angle を返す
+   * 3. 実装理由: ツインスティック型や視界コーン型・移動のみ方式で移動方向と照準方向を分離表示するため
    *
    * @returns ラジアン角度
    */
   public getDisplayAngle(): number {
-    return this.hasAimAngleControl() ? this.player.aimAngle : this.player.angle;
+    return this.hasAimAngleControl() || this.hasMoveOnlyStick() ? this.player.aimAngle : this.player.angle;
   }
 
   /**
    * 1. 処理名: 移動ベクトル設定
-   * 2. 処理概要: プレイヤーの移動入力ベクトルと移動向きを更新する
-   * 3. 実装理由: 移動スティックやWASDからの入力を統一的に扱うため
+   * 2. 処理概要: プレイヤーの移動入力ベクトルと移動向きを移動方式（moveMode）に応じて更新する
+   * 3. 実装理由: 方向追随・移動のみ・方向のみの3方式および従来の自動判定を統一的に扱うため
    *
    * @param dx X方向成分 (-1..1)
    * @param dy Y方向成分 (-1..1)
+   * @param moveMode 移動スティック方式（省略時は従来の自動判定）
    * @returns なし
    */
-  public setMoveVector(dx: number, dy: number): void {
-    this.player.moveX = dx;
-    this.player.moveY = dy;
-    if (Math.hypot(dx, dy) > 0.1) {
-      this.player.angle = Math.atan2(dy, dx);
-      if (!this.hasAimAngleControl()) {
-        this.player.aimAngle = this.player.angle;
-      }
+  public setMoveVector(dx: number, dy: number, moveMode?: MoveStickMode): void {
+    const isDirectionOnly = moveMode === 'direction_only';
+    this.player.moveX = isDirectionOnly ? 0 : dx;
+    this.player.moveY = isDirectionOnly ? 0 : dy;
+    if (moveMode === 'move_only' || Math.hypot(dx, dy) <= 0.1) {
+      return;
+    }
+    this.player.angle = Math.atan2(dy, dx);
+    if (moveMode === 'follow_direction' || isDirectionOnly || !this.hasAimAngleControl()) {
+      this.player.aimAngle = this.player.angle;
     }
   }
 
@@ -746,6 +777,30 @@ export class VPadRuntime {
   }
 
   /**
+   * 1. 処理名: 徒歩移動ベクトル解決
+   * 2. 処理概要: スティック入力・スロットル入力・AUTOモードの優先順位で徒歩移動ベクトルを算出する
+   * 3. 実装理由: updatePlayerMovement の認知的複雑度を10以下に抑えるため
+   *
+   * @returns 移動ベクトル
+   */
+  private resolveFootMovementVector(): { mx: number; my: number } {
+    const mx = this.player.moveX;
+    const my = this.player.moveY;
+    if (Math.hypot(mx, my) >= 0.05) {
+      return { mx, my };
+    }
+    if (Math.abs(this.throttleInput) > 0.02) {
+      const heading = this.getDisplayAngle();
+      return { mx: Math.cos(heading) * this.throttleInput, my: Math.sin(heading) * this.throttleInput };
+    }
+    if (this.player.autoMode) {
+      const autoVec = this.computeAutoModeVector();
+      return { mx: autoVec.dx, my: autoVec.dy };
+    }
+    return { mx: 0, my: 0 };
+  }
+
+  /**
    * 1. 処理名: プレイヤー移動更新
    * 2. 処理概要: 徒歩移動・AUTO自動移動または車両物理を1フレーム分進める
    * 3. 実装理由: 乗車状態およびAUTOモードに応じて移動ロジックを切り替えるため
@@ -763,14 +818,7 @@ export class VPadRuntime {
       return;
     }
 
-    let mx = this.player.moveX;
-    let my = this.player.moveY;
-    if (this.player.autoMode && Math.hypot(mx, my) < 0.1) {
-      const autoVec = this.computeAutoModeVector();
-      mx = autoVec.dx;
-      my = autoVec.dy;
-    }
-
+    const { mx, my } = this.resolveFootMovementVector();
     const speedMult = this.player.turboActive ? 1.55 : this.player.stealth ? 0.65 : 1.0;
     const vx = mx * this.player.speed * speedMult;
     const vy = my * this.player.speed * speedMult;

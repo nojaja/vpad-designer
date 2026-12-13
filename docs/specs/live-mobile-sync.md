@@ -41,7 +41,8 @@ PCのエディタモード（Host）とスマートフォンの実機検証モ�
 
 * **App ID:** `vpad-designer-v1`
 * **Room ID:** 暗号論的乱数による推測困難な8〜12文字（例：`a7k9m2p4`）。ホストセッションごとに生成し、共有モーダルで再生成（切断＆新ルーム開設）も可能。
-* **ストラテジー:** `trystero/mqtt` または `trystero/nostr` をデフォルト採用（HTTPS環境で安定動作するストラテジーを選択し、必要に応じてフォールバック）。
+* **ストラテジー・リレー設定:** `trystero`（`@trystero-p2p/nostr`）を採用。デフォルトリレー群には閉鎖済みまたは互換性の低いリレーが含まれるため、Host・Client 双方で疎通確認済みの安定 Nostr リレー群（`VPAD_NOSTR_RELAY_URLS`: `wss://relay.snort.social`, `wss://relay.damus.io`, `wss://nos.lol`, `wss://relay.primal.net`, `wss://yabu.me`）を `relayConfig.urls` へ明示指定し、`warnOnRelayFailure: false` を設定する。
+  * **時刻同期の注意:** Nostr の ephemeral event（kind 20000番台）は送信元端末の `Date.now()` を `created_at` として署名されるため、PC またはスマホのシステム時計が現在時刻から大きくズレているとリレーから `invalid: ephemeral event expired` として拒否される場合がある。接続が不安定な場合は端末の自動時刻設定を確認する。
 * **複数クライアント対応:** 1つのPCホストに対し、複数のスマホ・タブレット（例：異なるOSのスマートフォン同士やタブレットとスマホ）を同時接続でき、PCで「実行」を押すと接続中の全クライアントへブロードキャスト更新される。
 
 ### 3.1 メッセージペイロード定義
@@ -111,7 +112,7 @@ export interface ClientAckPayload {
 * **実機サイズ適応レイアウト（レイヤー起点ベース配置）:**
   * ヘッダーや解説パネルは一切表示せず、`100dvh × 100vw`＋`env(safe-area-inset-*)` でコントローラーを画面いっぱいに表示する。
   * 既存の全画面表示仕様に準拠し、各種モバイルブラウザでスクロール・ピンチズーム・長押しメニューを完全抑止（`touch-action: none`, `user-select: none`）。
-  * クライアントの論理キャンバスサイズは実機ビューポートサイズに動的に合わせ、各コントローラUI部品を所属レイヤーの起点（`left`: 左下 / `center`: 中央下 / `right`: 右下）から配置する。
+  * クライアントの論理キャンバスサイズは実機ビューポートサイズに動的に合わせ、各コントローラUI部品を所属レイヤーの起点（`left`: 左下 / `center`: 中央下 / `right`: 右下 / `top-left`: 左上 / `top-center`: 中央上 / `top-right`: 右上）から配置する。
 * **端末回転・向き固定（`allowOrientationSwitch`）対応:**
   * `canvas.allowOrientationSwitch === false` かつ `canvas.orientation === 'landscape'`（または `'portrait'`）の場合、実機が縦持ち状態（または異なる向き）であっても、画面を90度回転させて指定向きの表示画面として強制表示し、ポインター入力座標も回転に合わせて逆変換する。
   * `allowOrientationSwitch !== false` の場合は実機の現在サイズに合わせてそのまま全画面配置する。
