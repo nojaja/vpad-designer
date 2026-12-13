@@ -7,6 +7,13 @@ PCエディタの実行モードおよびスマホ実機検証クライアント
 ## 2. `.vpad.json` ルートスキーマ構造
 
 ```ts
+export interface UILayer {
+  id: string;
+  name: string;
+  visibleWhen?: string;
+  editorVisible?: boolean;
+}
+
 export interface VPadProject {
   schemaVersion: '1.0.0';
   meta: {
@@ -25,6 +32,7 @@ export interface VPadProject {
     hudClearanceZones: Array<{ x: number; y: number; w: number; h: number }>;
   };
   initialState: Record<string, boolean | number | string>;
+  layers?: UILayer[];
   actors: ActorNode[];
   controls: ControlNode[];
 }
@@ -84,7 +92,8 @@ export type ControlType =
   | 'ui_slider'
   | 'ui_gesture_zone'
   | 'ui_cancel_zone'
-  | 'ui_menu_button';
+  | 'ui_menu_button'
+  | 'ui_inventory_slots';
 
 export type ControlLayer = 'left' | 'right' | 'center';
 
@@ -92,7 +101,8 @@ export interface ControlNode {
   id: string;
   type: ControlType;
   name: string;
-  layer?: ControlLayer; // 所属レイヤー（省略時は 'left'）。配置起点（左下/右下/中央下）を決定
+  layer?: ControlLayer; // 配置起点アンカー（省略時は 'left'）。配置起点（左下/右下/中央下）を決定
+  layerId?: string;     // 所属する UILayer の ID
   targetActorId?: string;
   zIndex?: number;
   visible?: boolean;
@@ -143,6 +153,9 @@ export interface ControlNode {
       label: string;
       action: ActionBinding;
     }>;
+    // Inventory Slots
+    visibleSlots?: number;
+    maxSlots?: number;
   };
   actions: Partial<Record<
     'onPress' | 'onHold' | 'onRelease' | 'onTap' | 'onMove' | 'onAimRelease' | 'onOuterHold' | 'onFlick' | 'onLongHoldRelease' | 'onValueChange',
@@ -166,7 +179,7 @@ export interface ActionBinding {
 | :--- | :--- | :--- |
 | **移動・車両** | `move`, `move_or_steer`, `steer_button`, `gas_button`, `reverse_button`, `analog_throttle`, `brake`, `handbrake`, `dash_roll`, `jump`, `toggle_vehicle` | 徒歩移動、車両操舵（スティック／左右ボタン）、デジタル／アナログ加減速、ブレーキ（長押しで減速→停止後バック）、ハンドブレーキ、回避、ジャンプ、乗降切替 |
 | **攻撃・照準** | `fire_auto`, `fire_manual`, `fire_spread`, `fire_aoe`, `melee_combo`, `charge_shot`, `ult_burst`, `rotate_vision` | オート照準弾、手動方向弾、拡散弾、着弾範囲攻撃、近接コンボ、長押しチャージ、全方位必殺、視界コーン回転 |
-| **戦術・補助** | `reload`, `heal`, `toggle_stealth`, `scan_vision`, `turbo_dual`, `cycle_weapon`, `horn`, `swap_character` | リロード、HP回復、ステルス切替、視界拡大スキャン、ターボ（移動加速／停止連射二役）、武器切替、クラクション、キャラ交代 |
+| **戦術・補助** | `reload`, `heal`, `toggle_stealth`, `scan_vision`, `turbo_dual`, `cycle_weapon`, `select_inventory_slot`, `horn`, `swap_character` | リロード、HP回復、ステルス切替、視界拡大スキャン、ターボ（移動加速／停止連射二役）、武器切替、スロット選択、クラクション、キャラ交代 |
 | **探索・建築** | `interact_or_attack`, `interact_nearest`, `gather_or_attack`, `toggle_auto`, `toggle_build_mode`, `select_building`, `place_building` | 宝箱開封／攻撃兼用、最寄り対象インタラクト、資源採取、AUTOトグル、建築モード切替、壁/砲台設置 |
 | **システム・状態** | `toggle_pause`, `open_options_menu`, `toggle_state`, `set_state`, `cycle_state` | 一時停止、オプションメニュー展開、任意の状態フラグ（`showAimStick`, `floatingStick`, `leftHanded`, `layoutVariant`等）の切替 |
 
@@ -191,7 +204,7 @@ export interface ActionBinding {
   * エイム／スキル照準ガイド：ドラッグ中（`mag > 0.16` かつ `!visionConeOnly`）に、自機から目標方向への破線射線ガイド（210px）または `aoePreview` 時の着弾円（半径54px）を描画し、キャンセル状態時は赤色（`#dc2626`）で強調する
   * エフェクト＆フローティングテキスト：ジャンプ・回避・クラクション・武器切替・リロード等の波紋エフェクトおよび上昇フェードするテキストを描画する
   * プライマリボタン：内周破線リング強調
-  * アナログスライダー：カプセル枠＋左側ペダル記号（縦枠＋横スリット3本）＋`fullRatio` 位置の斜め区切り線＋カプセル形状に沿ってクリップされた `FULL` ゾーン薄緑塗り（`rgba(22,163,74,0.1)`）および現在スロットル進捗バー＋`GAS SLIDER →` / `GAS XX% [FULL]` ラベル＋操作中タッチノブ
+  * アナログスライダー：カプセル枠＋左側ペダル記号（縦枠＋横スリット3本）＋`fullRatio` 位置の斜め区切り線＋カプセル形状に沿ってクリップされた `FULL` ゾーン薄緑塗り（`rgba(22,163,74,0.1)`）および現在スロットル進捗バー＋`GAS SLIDER →` / `GAS XX% [FULL]` ラベル＋操作中タッチノブ。カプセル端は真円弧（リファレンスの `arcTo` 相当）とし、線幅はリファレンスどおり外枠 1.6px（操作中 2.2px・緑）、斜め区切り線 1.4px、ペダル記号 1.3px とする（WebGL の 1px 固定線ではなく塗りメッシュの太線で描画）。設計注釈タグはカプセル上端から 11px 上に、文字幅＋8px × 高さ 14px・角丸 3px で描画し、キャンバス左右端からはみ出さないようクランプする
   * 車両操舵の継続入力：乗車中（`inVehicle == true`）に `ui_move_stick`（`move_or_steer`）を保持操作している間、およびキーボード左右入力中は、毎フレーム `steerInput` を維持・更新し、`ui_slider` 等での加速・走行と並行して方向転換できること
   * 全面ジェスチャー領域：破線矩形枠＋`FULL-SCREEN GESTURE ZONE`・操作ヒントテキスト＋操作中ガイド（開始点円・チャージ中琥珀色・方向線）
   * オプションメニュー：`ui_menu_button` 展開時（`state.menuOpen == true`）にワールド更新を停止し、メニューパネル枠と各 `menuItems` ボタンをキャンバス上へ描画・操作可能にする

@@ -101,16 +101,17 @@ async function saveViaFileSystemApi(
 }
 
 /**
- * 1. 処理名: Blob ダウンロード保存フォールバック
- * 2. 処理概要: 非対応ブラウザ向けに a[download] で JSON ファイルをダウンロードさせる
- * 3. 実装理由: Safari や Firefox でも保存機能が破綻しないようにするため
+ * 1. 処理名: テキストファイルダウンロードフォールバック
+ * 2. 処理概要: File System Access API 非対応ブラウザ向けに a[download] でテキストファイルを保存させる
+ * 3. 実装理由: JSON保存とMarkdown設計書出力の双方で全ブラウザ互換フォールバックを共通利用するため
  *
- * @param jsonText 出力JSON文字列
+ * @param content 出力文字列
  * @param fileName ダウンロードファイル名
+ * @param mimeType MIMEタイプ
  * @returns 保存結果
  */
-function saveViaBlobDownload(jsonText: string, fileName: string): FileSaveResult {
-  const blob = new Blob([jsonText], { type: 'application/json' });
+function saveViaBlobDownload(content: string, fileName: string, mimeType = 'application/json'): FileSaveResult {
+  const blob = new Blob([content], { type: mimeType });
   const url = URL.createObjectURL(blob);
   const link = document.createElement('a');
   link.href = url;
@@ -118,6 +119,37 @@ function saveViaBlobDownload(jsonText: string, fileName: string): FileSaveResult
   link.click();
   URL.revokeObjectURL(url);
   return { ok: true, fileName };
+}
+
+/**
+ * 1. 処理名: 開発エージェント向け設計書エクスポート
+ * 2. 処理概要: 生成済み Markdown 設計書を .vpad-spec.md としてローカル保存する（JSON用ハンドルは変更しない）
+ * 3. 実装理由: .vpad.json の上書き保存状態を壊さずに別ファイルとして設計書を出力するため
+ *
+ * @param project 対象プロジェクト
+ * @param markdownText 出力する Markdown 文字列
+ * @returns 保存結果
+ */
+export async function exportDesignSpecToFile(project: VPadProject, markdownText: string): Promise<FileSaveResult> {
+  const suggestedName = `${project.meta.id || 'vpad-project'}.vpad-spec.md`;
+  const pickerWin = (typeof window !== 'undefined' ? window : {}) as unknown as PickerWindow;
+
+  if (!pickerWin.showSaveFilePicker) {
+    return saveViaBlobDownload(markdownText, suggestedName, 'text/markdown');
+  }
+
+  try {
+    const handle = await pickerWin.showSaveFilePicker({
+      suggestedName,
+      types: [{ description: 'Markdown Design Specification', accept: { 'text/markdown': ['.md'] } }],
+    });
+    const writable = await handle.createWritable();
+    await writable.write(markdownText);
+    await writable.close();
+    return { ok: true, fileName: handle.name };
+  } catch (err) {
+    return { ok: false, error: err instanceof Error ? err.message : 'Export cancelled' };
+  }
 }
 
 /**

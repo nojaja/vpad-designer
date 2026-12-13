@@ -135,17 +135,19 @@ function parseFontSize(font: string): number {
  * @returns THREE.Shape
  */
 function createRoundRectShape(x: number, y: number, w: number, h: number, r: number): THREE.Shape {
+  // 図鑑リファレンスの Canvas2D arcTo と同じく、角は真円弧で構成する（二次曲線だとピル端が角張る）
   const rad = Math.min(r, w / 2, h / 2);
+  const half = Math.PI / 2;
   const shape = new THREE.Shape();
   shape.moveTo(x + rad, y);
   shape.lineTo(x + w - rad, y);
-  shape.quadraticCurveTo(x + w, y, x + w, y + rad);
+  shape.absarc(x + w - rad, y + rad, rad, -half, 0, false);
   shape.lineTo(x + w, y + h - rad);
-  shape.quadraticCurveTo(x + w, y + h, x + w - rad, y + h);
+  shape.absarc(x + w - rad, y + h - rad, rad, 0, half, false);
   shape.lineTo(x + rad, y + h);
-  shape.quadraticCurveTo(x, y + h, x, y + h - rad);
+  shape.absarc(x + rad, y + h - rad, rad, half, Math.PI, false);
   shape.lineTo(x, y + rad);
-  shape.quadraticCurveTo(x, y, x + rad, y);
+  shape.absarc(x + rad, y + rad, rad, Math.PI, Math.PI + half, false);
   return shape;
 }
 
@@ -359,6 +361,140 @@ export function addPolyline(
   if (userData) Object.assign(line.userData, userData);
   parent.add(line);
   return line;
+}
+
+/**
+ * 1. 処理名: 太線セグメント頂点追加ヘルパー
+ * 2. 処理概要: 線分 a→b を線幅 width の矩形（2三角形）として頂点配列へ追記する
+ * 3. 実装理由: WebGL の Line は線幅1px固定のため、Canvas2D の lineWidth 相当を塗りメッシュで再現するため
+ *
+ * @param out 頂点座標の出力配列（x, y, z の並び）
+ * @param a 始点
+ * @param b 終点
+ * @param hw 線幅の半分
+ * @returns なし
+ */
+function pushThickSegment(out: number[], a: PolyPoint, b: PolyPoint, hw: number): void {
+  const dx = b[0] - a[0];
+  const dy = b[1] - a[1];
+  const len = Math.hypot(dx, dy);
+  if (len < 1e-6) return;
+  const nx = (-dy / len) * hw;
+  const ny = (dx / len) * hw;
+  const a0 = [a[0] + nx, a[1] + ny];
+  const a1 = [a[0] - nx, a[1] - ny];
+  const b0 = [b[0] + nx, b[1] + ny];
+  const b1 = [b[0] - nx, b[1] - ny];
+  out.push(a0[0], a0[1], 0, a1[0], a1[1], 0, b0[0], b0[1], 0);
+  out.push(b0[0], b0[1], 0, a1[0], a1[1], 0, b1[0], b1[1], 0);
+}
+
+/**
+ * 1. 処理名: 太線ラウンド結合頂点追加ヘルパー
+ * 2. 処理概要: 折れ線の結合点に半径 hw の円盤（扇形三角形群）を頂点配列へ追記する
+ * 3. 実装理由: 太線セグメント同士の継ぎ目に生じる隙間を埋めるため
+ *
+ * @param out 頂点座標の出力配列
+ * @param p 結合点
+ * @param hw 線幅の半分
+ * @returns なし
+ */
+function pushRoundJoin(out: number[], p: PolyPoint, hw: number): void {
+  const steps = 8;
+  for (let i = 0; i < steps; i += 1) {
+    const a0 = (Math.PI * 2 * i) / steps;
+    const a1 = (Math.PI * 2 * (i + 1)) / steps;
+    out.push(p[0], p[1], 0);
+    out.push(p[0] + Math.cos(a0) * hw, p[1] + Math.sin(a0) * hw, 0);
+    out.push(p[0] + Math.cos(a1) * hw, p[1] + Math.sin(a1) * hw, 0);
+  }
+}
+
+/**
+ * 1. 処理名: 太線折れ線追加
+ * 2. 処理概要: 頂点配列から指定線幅の折れ線を塗りメッシュとして構築し追加する
+ * 3. 実装理由: 図鑑リファレンスの lineWidth（1.3〜2.2px 等）を WebGL 上で忠実に再現するため
+ *
+ * @param parent 追加先 Object3D
+ * @param points 頂点座標配列
+ * @param z Z座標
+ * @param color 線色
+ * @param width 線幅（論理px）
+ * @param opacity 不透明度（重なり部分の濃淡を避けるため 1 を推奨）
+ * @param closed 終点と始点を閉じるか
+ * @param userData 任意メタデータ（strokeWidth を自動付与）
+ * @returns 生成された Mesh
+ */
+export function addThickPolyline(
+  parent: THREE.Object3D,
+  points: PolyPoint[],
+  z: number,
+  color: string,
+  width: number,
+  opacity = 1,
+  closed = false,
+  userData?: Record<string, unknown>,
+): THREE.Mesh {
+  const hw = width / 2;
+  const pts = closed && points.length > 0 ? [...points, points[0]] : points;
+  const verts: number[] = [];
+  for (let i = 0; i < pts.length - 1; i += 1) {
+    pushThickSegment(verts, pts[i], pts[i + 1], hw);
+  }
+  const joints = closed ? points : points.slice(1, -1);
+  for (const p of joints) {
+    pushRoundJoin(verts, p, hw);
+  }
+  const geom = new THREE.BufferGeometry();
+  geom.setAttribute('position', new THREE.Float32BufferAttribute(verts, 3));
+  return addFillMesh(parent, geom, 0, 0, z, color, opacity, { ...userData, strokeWidth: width });
+}
+
+/**
+ * 1. 処理名: 太線角丸矩形枠追加
+ * 2. 処理概要: 角丸矩形の輪郭を指定線幅の塗りメッシュとして追加する
+ * 3. 実装理由: スライダー等のカプセル外枠をリファレンスの lineWidth どおりに描画するため
+ *
+ * @param parent 追加先 Object3D
+ * @param x 左上X
+ * @param y 左上Y
+ * @param w 幅
+ * @param h 高さ
+ * @param r 角丸半径
+ * @param z Z座標
+ * @param color 線色
+ * @param width 線幅（論理px）
+ * @param userData 任意メタデータ
+ * @returns 生成された Mesh
+ */
+export function addThickRoundRectLine(
+  parent: THREE.Object3D,
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+  r: number,
+  z: number,
+  color: string,
+  width: number,
+  userData?: Record<string, unknown>,
+): THREE.Mesh {
+  const shape = createRoundRectShape(x, y, w, h, r);
+  const pts = shape.getSpacedPoints(96).map((p) => [p.x, p.y] as const);
+  return addThickPolyline(parent, pts, z, color, width, 1, true, userData);
+}
+
+/**
+ * 1. 処理名: テキストボックス幅推定
+ * 2. 処理概要: 等幅フォント近似（1文字 0.6em）で文字幅を見積もり、左右余白 8px を加えた幅を返す
+ * 3. 実装理由: DOM 非対応環境（ヘッドレステスト等）でも注釈タグ寸法（measureText 幅 + 8px）を決定するため
+ *
+ * @param text 対象文字列
+ * @param font CSSフォント指定
+ * @returns ボックス幅（論理px）
+ */
+export function estimateTextBoxWidth(text: string, font: string): number {
+  return text.length * parseFontSize(font) * 0.6 + 8;
 }
 
 /**

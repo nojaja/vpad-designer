@@ -1,5 +1,10 @@
 import { beforeEach, describe, expect, test, vi } from 'vitest';
-import { openProjectFromFile, resetFileHandle, saveProjectToFile } from '../../src/io/fileAccess.ts';
+import {
+  exportDesignSpecToFile,
+  openProjectFromFile,
+  resetFileHandle,
+  saveProjectToFile,
+} from '../../src/io/fileAccess.ts';
 import { createEmptyProject } from '../../src/schema/presets.ts';
 
 describe('fileAccess', () => {
@@ -55,5 +60,38 @@ describe('fileAccess', () => {
     const res = await openProjectFromFile();
     expect(res.ok).toBe(true);
     expect(res.project?.meta.id).toBe(project.meta.id);
+  });
+
+  test('設計書エクスポートが既存の .vpad.json ファイルハンドルを上書きせず保存できる', async () => {
+    const jsonWrite = vi.fn().mockResolvedValue(undefined);
+    const jsonClose = vi.fn().mockResolvedValue(undefined);
+    const jsonHandle = {
+      name: 'my-pad.vpad.json',
+      createWritable: vi.fn().mockResolvedValue({ write: jsonWrite, close: jsonClose }),
+    };
+
+    const mdWrite = vi.fn().mockResolvedValue(undefined);
+    const mdClose = vi.fn().mockResolvedValue(undefined);
+    const mdHandle = {
+      name: 'my-pad.vpad-spec.md',
+      createWritable: vi.fn().mockResolvedValue({ write: mdWrite, close: mdClose }),
+    };
+
+    const showSaveFilePicker = vi.fn().mockResolvedValueOnce(jsonHandle).mockResolvedValueOnce(mdHandle);
+    vi.stubGlobal('window', { showSaveFilePicker });
+
+    const project = createEmptyProject();
+    await saveProjectToFile(project, false);
+
+    const specRes = await exportDesignSpecToFile(project, '# Spec Markdown');
+    expect(specRes.ok).toBe(true);
+    expect(specRes.fileName).toBe('my-pad.vpad-spec.md');
+    expect(mdWrite).toHaveBeenCalledWith('# Spec Markdown');
+
+    // 設計書出力後も、次の .vpad.json 保存は元の jsonHandle へ上書きされること
+    const secondSave = await saveProjectToFile(project, false);
+    expect(secondSave.ok).toBe(true);
+    expect(secondSave.fileName).toBe('my-pad.vpad.json');
+    expect(showSaveFilePicker).toHaveBeenCalledTimes(2);
   });
 });

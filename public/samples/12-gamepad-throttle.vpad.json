@@ -51,7 +51,12 @@
         "speed": 185,
         "maxHp": 100,
         "maxAmmo": 24,
-        "weapons": ["PISTOL", "SMG", "ROCKET", "FLAME"]
+        "weapons": [
+          "PISTOL",
+          "SMG",
+          "ROCKET",
+          "FLAME"
+        ]
       }
     },
     {
@@ -131,13 +136,13 @@
           }
         }
       ],
-      "layer": "left"
+      "layer": "left",
+      "layerId": "layer_default"
     },
     {
       "id": "gp_sub_aim",
       "type": "ui_aim_stick",
       "name": "黄色サブスティック",
-      "visibleWhen": "state.showAimStick",
       "transform": {
         "x": -214,
         "y": -122,
@@ -163,7 +168,8 @@
           "type": "fire_manual"
         }
       },
-      "layer": "right"
+      "layer": "right",
+      "layerId": "layer_aim_sub"
     },
     {
       "id": "gp_prev",
@@ -187,7 +193,8 @@
           "type": "cycle_weapon"
         }
       },
-      "layer": "left"
+      "layer": "left",
+      "layerId": "layer_default"
     },
     {
       "id": "gp_pause",
@@ -234,13 +241,13 @@
           }
         }
       ],
-      "layer": "right"
+      "layer": "right",
+      "layerId": "layer_default"
     },
     {
       "id": "gp_next",
       "type": "ui_button",
       "name": "次切替ピル",
-      "visibleWhen": "!state.inVehicle",
       "transform": {
         "x": -106,
         "y": -184,
@@ -267,7 +274,8 @@
           }
         }
       ],
-      "layer": "right"
+      "layer": "right",
+      "layerId": "layer_onfoot"
     },
     {
       "id": "gp_fire",
@@ -301,7 +309,8 @@
           }
         }
       ],
-      "layer": "right"
+      "layer": "right",
+      "layerId": "layer_default"
     },
     {
       "id": "gp_jump",
@@ -347,7 +356,8 @@
           }
         }
       ],
-      "layer": "right"
+      "layer": "right",
+      "layerId": "layer_default"
     },
     {
       "id": "gp_enter",
@@ -392,7 +402,8 @@
           }
         }
       ],
-      "layer": "right"
+      "layer": "right",
+      "layerId": "layer_default"
     },
     {
       "id": "gp_horn",
@@ -424,13 +435,13 @@
           }
         }
       ],
-      "layer": "right"
+      "layer": "right",
+      "layerId": "layer_default"
     },
     {
       "id": "gp_brake",
       "type": "ui_button",
       "name": "紫ブレーキ",
-      "visibleWhen": "state.inVehicle",
       "transform": {
         "x": -248,
         "y": -34,
@@ -460,13 +471,13 @@
           }
         }
       ],
-      "layer": "right"
+      "layer": "right",
+      "layerId": "layer_vehicle"
     },
     {
       "id": "gp_gas",
       "type": "ui_slider",
       "name": "アナログアクセルスライダー",
-      "visibleWhen": "state.inVehicle",
       "transform": {
         "x": -126,
         "y": -34,
@@ -498,7 +509,8 @@
           }
         }
       ],
-      "layer": "right"
+      "layer": "right",
+      "layerId": "layer_vehicle"
     },
     {
       "id": "gp_menu",
@@ -587,7 +599,33 @@
           "type": "open_options_menu"
         }
       },
-      "layer": "right"
+      "layer": "right",
+      "layerId": "layer_default"
+    }
+  ],
+  "layers": [
+    {
+      "id": "layer_default",
+      "name": "基本レイヤー",
+      "editorVisible": true
+    },
+    {
+      "id": "layer_aim_sub",
+      "name": "サブスティックUI",
+      "visibleWhen": "state.showAimStick",
+      "editorVisible": true
+    },
+    {
+      "id": "layer_onfoot",
+      "name": "徒歩UI",
+      "visibleWhen": "!state.inVehicle",
+      "editorVisible": true
+    },
+    {
+      "id": "layer_vehicle",
+      "name": "車両UI",
+      "visibleWhen": "state.inVehicle",
+      "editorVisible": true
     }
   ]
 }

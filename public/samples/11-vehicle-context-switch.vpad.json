@@ -77,7 +77,6 @@
       "id": "vh_move",
       "type": "ui_move_stick",
       "name": "徒歩移動スティック",
-      "visibleWhen": "!state.inVehicle",
       "transform": {
         "x": 112,
         "y": -104,
@@ -104,13 +103,13 @@
           "type": "move"
         }
       },
-      "layer": "left"
+      "layer": "left",
+      "layerId": "layer_onfoot"
     },
     {
       "id": "vh_atk",
       "type": "ui_button",
       "name": "徒歩攻撃",
-      "visibleWhen": "!state.inVehicle",
       "transform": {
         "x": -92,
         "y": -92,
@@ -128,13 +127,13 @@
           "type": "fire_auto"
         }
       },
-      "layer": "right"
+      "layer": "right",
+      "layerId": "layer_onfoot"
     },
     {
       "id": "vh_dodge",
       "type": "ui_button",
       "name": "回避",
-      "visibleWhen": "!state.inVehicle",
       "transform": {
         "x": -180,
         "y": -124,
@@ -151,13 +150,13 @@
           "type": "dash_roll"
         }
       },
-      "layer": "right"
+      "layer": "right",
+      "layerId": "layer_onfoot"
     },
     {
       "id": "vh_run",
       "type": "ui_button",
       "name": "ダッシュ",
-      "visibleWhen": "!state.inVehicle",
       "transform": {
         "x": -180,
         "y": -60,
@@ -186,13 +185,13 @@
           }
         }
       },
-      "layer": "right"
+      "layer": "right",
+      "layerId": "layer_onfoot"
     },
     {
       "id": "vh_left",
       "type": "ui_button",
       "name": "左操舵",
-      "visibleWhen": "state.inVehicle",
       "transform": {
         "x": 84,
         "y": -84,
@@ -217,13 +216,13 @@
           }
         }
       },
-      "layer": "left"
+      "layer": "left",
+      "layerId": "layer_vehicle"
     },
     {
       "id": "vh_right",
       "type": "ui_button",
       "name": "右操舵",
-      "visibleWhen": "state.inVehicle",
       "transform": {
         "x": 174,
         "y": -84,
@@ -247,13 +246,13 @@
           }
         }
       },
-      "layer": "left"
+      "layer": "left",
+      "layerId": "layer_vehicle"
     },
     {
       "id": "vh_gas",
       "type": "ui_button",
       "name": "加速",
-      "visibleWhen": "state.inVehicle",
       "transform": {
         "x": -88,
         "y": -86,
@@ -275,13 +274,13 @@
           "type": "gas_button"
         }
       },
-      "layer": "right"
+      "layer": "right",
+      "layerId": "layer_vehicle"
     },
     {
       "id": "vh_rev",
       "type": "ui_button",
       "name": "後退",
-      "visibleWhen": "state.inVehicle",
       "transform": {
         "x": -182,
         "y": -72,
@@ -301,13 +300,13 @@
           "type": "reverse_button"
         }
       },
-      "layer": "right"
+      "layer": "right",
+      "layerId": "layer_vehicle"
     },
     {
       "id": "vh_drift",
       "type": "ui_button",
       "name": "ドリフト",
-      "visibleWhen": "state.inVehicle",
       "transform": {
         "x": -144,
         "y": -146,
@@ -327,13 +326,13 @@
           "type": "handbrake"
         }
       },
-      "layer": "right"
+      "layer": "right",
+      "layerId": "layer_vehicle"
     },
     {
       "id": "vh_drivefire",
       "type": "ui_button",
       "name": "ドライブ発砲",
-      "visibleWhen": "state.inVehicle",
       "transform": {
         "x": -216,
         "y": -140,
@@ -350,7 +349,8 @@
           "type": "fire_manual"
         }
       },
-      "layer": "right"
+      "layer": "right",
+      "layerId": "layer_vehicle"
     },
     {
       "id": "vh_toggle",
@@ -392,7 +392,27 @@
           }
         }
       ],
-      "layer": "right"
+      "layer": "right",
+      "layerId": "layer_default"
+    }
+  ],
+  "layers": [
+    {
+      "id": "layer_default",
+      "name": "基本レイヤー",
+      "editorVisible": true
+    },
+    {
+      "id": "layer_onfoot",
+      "name": "徒歩UI",
+      "visibleWhen": "!state.inVehicle",
+      "editorVisible": true
+    },
+    {
+      "id": "layer_vehicle",
+      "name": "車両UI",
+      "visibleWhen": "state.inVehicle",
+      "editorVisible": true
     }
   ]
 }

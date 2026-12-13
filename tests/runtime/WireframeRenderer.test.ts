@@ -1,3 +1,4 @@
+import type * as THREE from 'three';
 import { describe, expect, test } from 'vitest';
 import { InputRouter } from '../../src/runtime/InputRouter.ts';
 import { VPadRuntime } from '../../src/runtime/VPadRuntime.ts';
@@ -149,8 +150,87 @@ describe('WireframeRenderer (Three.js)', () => {
 
     const pedalSlits = scene.children.filter((c) => c.userData.kind === 'slider_pedal_slit');
     expect(pedalSlits).toHaveLength(3);
+    expect(scene.children.some((c) => c.userData.kind === 'slider_pedal_box')).toBe(true);
+    expect(scene.children.some((c) => c.userData.kind === 'slider_divider')).toBe(true);
     expect(scene.children.some((c) => c.userData.kind === 'slider_full_zone')).toBe(true);
     expect(scene.children.some((c) => c.userData.kind === 'slider_fill_bar')).toBe(true);
+    renderer.dispose();
+  });
+
+  test('アナログスライダーの線幅がリファレンス GAS SLIDER と一致する（外枠1.6/操作中2.2・区切り1.4・ペダル1.3）', () => {
+    const project = createEmptyProject();
+    project.controls.push(createDefaultControl('ui_slider', -126, -34, 'gp_gas', 'right'));
+    const runtime = new VPadRuntime(project);
+    const router = new InputRouter(runtime);
+    const renderer = new WireframeRenderer();
+    const opts = { showGrid: false, showThumbZone: false, showAnnotations: false, showHud: false };
+
+    const idle = renderer.buildScene(runtime, router.getVisualState(), opts).scene;
+    const idleOutline = idle.children.find((c) => c.userData.kind === 'slider_outline') as THREE.Mesh;
+    expect(idleOutline.userData.strokeWidth).toBe(1.6);
+    expect((idleOutline.material as THREE.MeshBasicMaterial).color.getHexString()).toBe('334155');
+    expect(idle.children.find((c) => c.userData.kind === 'slider_divider')?.userData.strokeWidth).toBe(1.4);
+    expect(idle.children.find((c) => c.userData.kind === 'slider_pedal_box')?.userData.strokeWidth).toBe(1.3);
+    for (const slit of idle.children.filter((c) => c.userData.kind === 'slider_pedal_slit')) {
+      expect(slit.userData.strokeWidth).toBe(1.3);
+    }
+
+    router.pointerDown(1, 760 - 126, 440 - 34, 100);
+    const active = renderer.buildScene(runtime, router.getVisualState(), opts).scene;
+    const activeOutline = active.children.find((c) => c.userData.kind === 'slider_outline') as THREE.Mesh;
+    expect(activeOutline.userData.strokeWidth).toBe(2.2);
+    expect((activeOutline.material as THREE.MeshBasicMaterial).color.getHexString()).toBe('16a34a');
+    renderer.dispose();
+  });
+
+  test('スライダーの設計注釈タグはリファレンス同様に文字幅+8px・高さ14px・上端から11px上に配置される', () => {
+    const project = createEmptyProject();
+    const slider = createDefaultControl('ui_slider', -126, -34, 'gp_gas', 'right');
+    slider.appearance = { ...slider.appearance, annotation: 'ANALOG GAS (RIGHT 1/4 = FULL)' };
+    project.controls.push(slider);
+    const runtime = new VPadRuntime(project);
+    const router = new InputRouter(runtime);
+    const renderer = new WireframeRenderer();
+
+    const { scene } = renderer.buildScene(runtime, router.getVisualState(), {
+      showGrid: false,
+      showThumbZone: false,
+      showAnnotations: true,
+      showHud: false,
+    });
+
+    const tag = scene.children.find((c) => c.userData.kind === 'annotation_tag');
+    expect(tag).toBeDefined();
+    // ノード環境では等幅近似: 29文字 × 8.5px × 0.6 + 8
+    expect(tag?.userData.width).toBeCloseTo(29 * 8.5 * 0.6 + 8, 3);
+    expect(tag?.userData.height).toBe(14);
+    expect(tag?.userData.centerX).toBeCloseTo(760 - 126, 3);
+    expect(tag?.userData.centerY).toBeCloseTo(440 - 34 - 17 - 11, 3);
+    renderer.dispose();
+  });
+
+  test('ui_inventory_slots が表示スロット数・最大スロット数に応じて描画されスクロールインジケータを持つ', () => {
+    const project = createEmptyProject();
+    const inv = createDefaultControl('ui_inventory_slots', 0, -40, 'inv1', 'center');
+    inv.behavior = { visibleSlots: 3, maxSlots: 6 };
+    inv.transform = { ...inv.transform, w: 148, h: 52 };
+    project.controls.push(inv);
+
+    const runtime = new VPadRuntime(project);
+    const router = new InputRouter(runtime);
+    const renderer = new WireframeRenderer();
+
+    const { scene } = renderer.buildScene(runtime, router.getVisualState(), {
+      showGrid: false,
+      showThumbZone: false,
+      showAnnotations: false,
+      showHud: false,
+    });
+
+    const slots = scene.children.filter((c) => c.userData.kind === 'inventory_slot');
+    expect(slots.length).toBe(3);
+    expect(scene.children.some((c) => c.userData.kind === 'inventory_bar')).toBe(true);
+    expect(scene.children.some((c) => c.userData.kind === 'inventory_scroll_thumb')).toBe(true);
     renderer.dispose();
   });
 });

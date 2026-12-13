@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, test } from 'vitest';
+import { buildClipboardPayload } from '../../src/editor/clipboard.ts';
 import { useEditorStore } from '../../src/editor/store/editorStore.ts';
 import { createEmptyProject } from '../../src/schema/presets.ts';
 
@@ -103,5 +104,72 @@ describe('editorStore', () => {
     store.undo();
     store.undo();
     expect(useEditorStore.getState().selection).toEqual({ kind: 'canvas' });
+  });
+
+  test('レイヤーの追加・条件編集・エディタ表示切替・削除が動作する', () => {
+    const store = useEditorStore.getState();
+    const initialLayers = store.draftDocument.layers ?? [];
+    expect(initialLayers.length).toBeGreaterThanOrEqual(1);
+
+    store.addLayer('車両レイヤー');
+    const afterAdd = useEditorStore.getState().draftDocument.layers ?? [];
+    expect(afterAdd).toHaveLength(initialLayers.length + 1);
+    const newLayer = afterAdd[afterAdd.length - 1];
+    expect(newLayer.name).toBe('車両レイヤー');
+
+    store.updateLayer(newLayer.id, { visibleWhen: 'state.inVehicle', editorVisible: false });
+    const updatedLayer = (useEditorStore.getState().draftDocument.layers ?? []).find((l) => l.id === newLayer.id);
+    expect(updatedLayer?.visibleWhen).toBe('state.inVehicle');
+    expect(updatedLayer?.editorVisible).toBe(false);
+
+    store.selectLayer(newLayer.id);
+    store.addControl('ui_button', 500, 300);
+    const addedCtrl = useEditorStore.getState().draftDocument.controls.at(-1);
+    expect(addedCtrl?.layerId).toBe(newLayer.id);
+
+    store.deleteLayer(newLayer.id);
+    expect((useEditorStore.getState().draftDocument.layers ?? []).some((l) => l.id === newLayer.id)).toBe(false);
+    const movedCtrl = useEditorStore.getState().draftDocument.controls.find((c) => c.id === addedCtrl?.id);
+    expect(movedCtrl?.layerId).toBe(initialLayers[0].id);
+  });
+
+  test('クリップボードペイロードからコントロールおよびアクターを貼り付け・Undoできる', () => {
+    const store = useEditorStore.getState();
+    const origCtrl = store.draftDocument.controls[0];
+    const ctrlPayload = buildClipboardPayload(store.draftDocument, { kind: 'control', ids: [origCtrl.id] });
+    expect(ctrlPayload).not.toBeNull();
+    if (!ctrlPayload) throw new Error('ctrlPayload is null');
+    if (ctrlPayload.kind === 'control') {
+      ctrlPayload.items[0].layerId = 'non_existent_layer_from_other_tab';
+    }
+
+    const beforeCount = store.draftDocument.controls.length;
+    store.pasteClipboardPayload(ctrlPayload);
+    const afterState = useEditorStore.getState();
+    expect(afterState.draftDocument.controls).toHaveLength(beforeCount + 1);
+    const pastedCtrl = afterState.draftDocument.controls[beforeCount];
+    expect(pastedCtrl.id).not.toBe(origCtrl.id);
+    expect(pastedCtrl.layerId).toBe(afterState.activeLayerId);
+    expect(afterState.selection).toEqual({ kind: 'control', ids: [pastedCtrl.id] });
+
+    store.undo();
+    expect(useEditorStore.getState().draftDocument.controls).toHaveLength(beforeCount);
+
+    const origActor = useEditorStore.getState().draftDocument.actors[0];
+    const actorPayload = buildClipboardPayload(useEditorStore.getState().draftDocument, {
+      kind: 'actor',
+      ids: [origActor.id],
+    });
+    expect(actorPayload).not.toBeNull();
+    if (!actorPayload) throw new Error('actorPayload is null');
+
+    const beforeActors = useEditorStore.getState().draftDocument.actors.length;
+    store.pasteClipboardPayload(actorPayload);
+    const afterActorState = useEditorStore.getState();
+    expect(afterActorState.draftDocument.actors).toHaveLength(beforeActors + 1);
+    const pastedActor = afterActorState.draftDocument.actors[beforeActors];
+    expect(pastedActor.id).not.toBe(origActor.id);
+    expect(pastedActor.x).toBe(origActor.x + 20);
+    expect(afterActorState.selection).toEqual({ kind: 'actor', ids: [pastedActor.id] });
   });
 });

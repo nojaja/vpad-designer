@@ -244,4 +244,72 @@ describe('InputRouter', () => {
     expect(rt.steerInput).toBeLessThan(-0.5);
     expect(rt.player.angle).toBeLessThan(angleBeforeKey - 0.1);
   });
+
+  test('ui_button の onPress / onHold / onRelease / onTap がすべて発火する', () => {
+    const project = buildInputProject();
+    project.controls = [
+      {
+        id: 'btn_all',
+        type: 'ui_button',
+        name: 'AllTriggers',
+        layer: 'right',
+        transform: { x: -100, y: -100, r: 40 },
+        appearance: { shape: 'circle', label: 'ALL' },
+        actions: {
+          onPress: { type: 'jump' },
+          onHold: { type: 'gas_button' },
+          onRelease: { type: 'reload' },
+          onTap: { type: 'horn' },
+        },
+      },
+    ];
+    const rt = new VPadRuntime(project);
+    const router = new InputRouter(rt);
+
+    router.pointerDown(1, 660, 340, 0);
+    expect(rt.inputLogs).toContain('JUMP');
+    router.tick(16);
+    expect(rt.throttleInput).toBe(1);
+
+    router.pointerUp(1, 660, 340, 80);
+    expect(rt.inputLogs).toContain('RELOAD');
+    expect(rt.inputLogs).toContain('HORN');
+  });
+
+  test('ui_inventory_slots のタップで該当スロットを選択し、横ドラッグでスクロールできる', () => {
+    const project = buildInputProject();
+    project.controls = [
+      {
+        id: 'inv_1',
+        type: 'ui_inventory_slots',
+        name: 'Inventory',
+        layer: 'center',
+        transform: { x: 0, y: -40, w: 148, h: 52 },
+        appearance: { shape: 'rect', label: 'SLOTS', color: '#38bdf8' },
+        behavior: { visibleSlots: 3, maxSlots: 6 },
+        actions: { onTap: { type: 'select_inventory_slot' } },
+      },
+    ];
+    const rt = new VPadRuntime(project);
+    const router = new InputRouter(rt);
+
+    // center (380, 400), w=148 -> left=306, pad=4, slotSize=44, gap=4
+    // slot 0: 310..354, slot 1: 358..402, slot 2: 406..450
+    router.pointerDown(1, 380, 400, 0);
+    router.pointerUp(1, 380, 400, 50);
+    expect(rt.player.weaponIdx).toBe(1);
+    expect(rt.state.weaponIdx).toBe(1);
+
+    // 12px を超える横ドラッグで左にスクロールし、タップ判定は無効になる
+    router.pointerDown(2, 430, 400, 100);
+    router.pointerMove(2, 330, 400, 140);
+    router.pointerUp(2, 330, 400, 160);
+    expect(router.getVisualState().inventoryScrollX.get('inv_1')).toBeGreaterThan(50);
+    expect(rt.player.weaponIdx).toBe(1);
+
+    // スクロール後の位置で右端付近をタップすると後ろのスロットが選択される
+    router.pointerDown(3, 430, 400, 200);
+    router.pointerUp(3, 430, 400, 220);
+    expect(rt.player.weaponIdx).toBeGreaterThan(2);
+  });
 });
