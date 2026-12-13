@@ -6,6 +6,7 @@ import {
   createDefaultLayers,
   createEmptyProject,
   DEFAULT_LAYER_ID,
+  HUD_LAYER_ID,
 } from '../../schema/presets.ts';
 import type {
   ActorNode,
@@ -29,6 +30,7 @@ export interface EditorDisplayOptions {
   showThumbZone: boolean;
   showAnnotations: boolean;
   showHud: boolean;
+  showNotch: boolean;
 }
 
 /**
@@ -271,7 +273,7 @@ export const useEditorStore = create<EditorStoreState>((set, get) => ({
   isRunning: false,
   activeTool: 'select',
   snapToGrid: true,
-  displayOptions: { showGrid: true, showThumbZone: true, showAnnotations: true, showHud: true },
+  displayOptions: { showGrid: true, showThumbZone: true, showAnnotations: true, showHud: true, showNotch: true },
   selection: { kind: 'canvas' },
   activeLayerId: DEFAULT_LAYER_ID,
   past: [],
@@ -375,9 +377,22 @@ export const useEditorStore = create<EditorStoreState>((set, get) => ({
       const rel = toLayerRelativePosition(absX, absY, layer, width, height);
       const id = `${type}_${Date.now().toString(36)}`;
       const layers = next.layers ?? createDefaultLayers();
-      const targetLayerId = layers.some((l) => l.id === state.activeLayerId)
+      let targetLayerId = layers.some((l) => l.id === state.activeLayerId)
         ? state.activeLayerId
         : (layers[0]?.id ?? DEFAULT_LAYER_ID);
+
+      if (type === 'ui_hud') {
+        const existingHud = layers.find((l) => l.id === HUD_LAYER_ID || l.name.trim().toUpperCase() === 'HUD');
+        if (existingHud) {
+          targetLayerId = existingHud.id;
+          next.layers = layers;
+        } else {
+          const hudLayer: UILayer = { id: HUD_LAYER_ID, name: 'HUD', editorVisible: true };
+          next.layers = [...layers, hudLayer];
+          targetLayerId = HUD_LAYER_ID;
+        }
+      }
+
       next.controls.push(createDefaultControl(type, Math.round(rel.x), Math.round(rel.y), id, layer, targetLayerId));
       return { ...commitDraft(state, next, true), selection: { kind: 'control', ids: [id] } };
     }),

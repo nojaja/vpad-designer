@@ -9,6 +9,8 @@ import type {
   ControlLayer,
   ControlNode,
   ControlType,
+  HudWidgetKind,
+  InventorySlotLayoutMode,
   MoveStickMode,
   UILayer,
 } from '../schema/types.ts';
@@ -32,6 +34,7 @@ const CONTROL_TYPE_LABELS: Record<ControlType, string> = {
   ui_cancel_zone: 'キャンセル領域',
   ui_menu_button: 'オプションメニューボタン',
   ui_inventory_slots: 'インベントリスロット',
+  ui_hud: 'HUD',
 };
 
 const ACTION_TYPE_LABELS: Record<ActionType, string> = {
@@ -306,6 +309,131 @@ function ActorInspector(props: ActorInspectorProps) {
 }
 
 /**
+ * 1. 処理名: インベントリスロット詳細設定プロパティ型
+ * 2. 処理概要: インベントリスロットの設定UIに必要なコントロールと更新関数を受け取る
+ * 3. 実装理由: ControlInspector の認知的複雑度を10以下に保つため
+ */
+interface InventoryBehaviorEditorProps {
+  control: ControlNode;
+  onPatchBehavior: (patch: Partial<NonNullable<ControlNode['behavior']>>) => void;
+  onUpdateControl: (id: string, patch: Partial<ControlNode>) => void;
+}
+
+/**
+ * 1. 処理名: インベントリスロット詳細設定コンポーネント
+ * 2. 処理概要: スロット数・配置形状（水平/斜め/扇形）・角度/半径パラメータを編集する
+ * 3. 実装理由: インベントリの水平・斜め・扇形配置をプロパティパネルから直感的に変更するため
+ *
+ * @param props InventoryBehaviorEditorProps
+ * @returns JSX要素
+ */
+function InventoryBehaviorEditor(props: InventoryBehaviorEditorProps) {
+  const { control, onPatchBehavior, onUpdateControl } = props;
+  const beh = control.behavior ?? {};
+  const slotLayout: InventorySlotLayoutMode = beh.slotLayout ?? 'horizontal';
+
+  return (
+    <div className="space-y-2">
+      <div className="grid grid-cols-2 gap-2">
+        <Field label="表示スロット数">
+          <input
+            type="number"
+            min={1}
+            max={12}
+            className={INPUT_CLS}
+            value={beh.visibleSlots ?? 4}
+            onChange={(e) => {
+              const maxSlots = Math.max(1, Math.round(beh.maxSlots ?? 6));
+              const nextVisible = Math.max(1, Math.min(maxSlots, Math.round(Number(e.target.value) || 1)));
+              const nextW = computeInventoryBarWidth(nextVisible, control.transform.h ?? 52);
+              onUpdateControl(control.id, {
+                behavior: { ...beh, visibleSlots: nextVisible },
+                transform: { ...control.transform, w: nextW },
+              });
+            }}
+          />
+        </Field>
+        <Field label="最大スロット数">
+          <input
+            type="number"
+            min={1}
+            max={12}
+            className={INPUT_CLS}
+            value={beh.maxSlots ?? 6}
+            onChange={(e) => {
+              const nextMax = Math.max(1, Math.min(12, Math.round(Number(e.target.value) || 1)));
+              const nextVisible = Math.max(1, Math.min(nextMax, Math.round(beh.visibleSlots ?? 4)));
+              const nextW = computeInventoryBarWidth(nextVisible, control.transform.h ?? 52);
+              onUpdateControl(control.id, {
+                behavior: { ...beh, maxSlots: nextMax, visibleSlots: nextVisible },
+                transform: { ...control.transform, w: nextW },
+              });
+            }}
+          />
+        </Field>
+      </div>
+
+      <Field label="配置形状 (slotLayout)">
+        <select
+          className={INPUT_CLS}
+          value={slotLayout}
+          onChange={(e) => onPatchBehavior({ slotLayout: e.target.value as InventorySlotLayoutMode })}
+        >
+          <option value="horizontal">水平バー (horizontal)</option>
+          <option value="diagonal">斜め配置 (diagonal)</option>
+          <option value="fan">扇形配置 (fan)</option>
+        </select>
+      </Field>
+
+      {slotLayout === 'diagonal' && (
+        <Field label="斜め角度 (度)">
+          <input
+            type="number"
+            step="5"
+            className={INPUT_CLS}
+            value={beh.slotAngle ?? -30}
+            onChange={(e) => onPatchBehavior({ slotAngle: Number(e.target.value) || 0 })}
+          />
+        </Field>
+      )}
+
+      {slotLayout === 'fan' && (
+        <div className="grid grid-cols-3 gap-1.5">
+          <Field label="半径 (px)">
+            <input
+              type="number"
+              min={24}
+              max={300}
+              className={INPUT_CLS}
+              value={beh.fanRadius ?? 92}
+              onChange={(e) => onPatchBehavior({ fanRadius: Math.max(24, Number(e.target.value) || 92) })}
+            />
+          </Field>
+          <Field label="開始角 (度)">
+            <input
+              type="number"
+              step="5"
+              className={INPUT_CLS}
+              value={beh.fanStartAngle ?? -150}
+              onChange={(e) => onPatchBehavior({ fanStartAngle: Number(e.target.value) || 0 })}
+            />
+          </Field>
+          <Field label="展開角 (度)">
+            <input
+              type="number"
+              step="5"
+              className={INPUT_CLS}
+              value={beh.fanSweepAngle ?? 90}
+              onChange={(e) => onPatchBehavior({ fanSweepAngle: Number(e.target.value) || 0 })}
+            />
+          </Field>
+        </div>
+      )}
+    </div>
+  );
+}
+
+/**
  * 1. 処理名: コントロールインスペクタプロパティ型
  * 2. 処理概要: 選択中の ControlNode と紐づけ先アクター一覧を保持する
  * 3. 実装理由: JSDocパラメータ検証を型名で完結させるため
@@ -543,44 +671,22 @@ function ControlInspector(props: ControlInspectorProps) {
           </Field>
         )}
         {control.type === 'ui_inventory_slots' && (
-          <div className="grid grid-cols-2 gap-2">
-            <Field label="表示スロット数">
-              <input
-                type="number"
-                min={1}
-                max={12}
-                className={INPUT_CLS}
-                value={beh.visibleSlots ?? 4}
-                onChange={(e) => {
-                  const maxSlots = Math.max(1, Math.round(beh.maxSlots ?? 6));
-                  const nextVisible = Math.max(1, Math.min(maxSlots, Math.round(Number(e.target.value) || 1)));
-                  const nextW = computeInventoryBarWidth(nextVisible, control.transform.h ?? 52);
-                  updateControl(control.id, {
-                    behavior: { ...beh, visibleSlots: nextVisible },
-                    transform: { ...control.transform, w: nextW },
-                  });
-                }}
-              />
-            </Field>
-            <Field label="最大スロット数">
-              <input
-                type="number"
-                min={1}
-                max={12}
-                className={INPUT_CLS}
-                value={beh.maxSlots ?? 6}
-                onChange={(e) => {
-                  const nextMax = Math.max(1, Math.min(12, Math.round(Number(e.target.value) || 1)));
-                  const nextVisible = Math.max(1, Math.min(nextMax, Math.round(beh.visibleSlots ?? 4)));
-                  const nextW = computeInventoryBarWidth(nextVisible, control.transform.h ?? 52);
-                  updateControl(control.id, {
-                    behavior: { ...beh, maxSlots: nextMax, visibleSlots: nextVisible },
-                    transform: { ...control.transform, w: nextW },
-                  });
-                }}
-              />
-            </Field>
-          </div>
+          <InventoryBehaviorEditor control={control} onPatchBehavior={patchBehavior} onUpdateControl={updateControl} />
+        )}
+        {control.type === 'ui_hud' && (
+          <Field label="HUD表示種別 (hudKind)">
+            <select
+              className={INPUT_CLS}
+              value={beh.hudKind ?? 'status_bar'}
+              onChange={(e) => patchBehavior({ hudKind: e.target.value as HudWidgetKind })}
+            >
+              <option value="status_bar">ステータスバー (HP / ULT)</option>
+              <option value="minimap">ミニマップ / レーダー</option>
+              <option value="ammo_counter">武器・残弾表示</option>
+              <option value="timer">タイマー / スコア</option>
+              <option value="custom">カスタムHUD枠</option>
+            </select>
+          </Field>
         )}
       </section>
 

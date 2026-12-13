@@ -21,6 +21,7 @@ const DISPLAY_TOGGLES: Array<{ key: keyof EditorDisplayOptions; label: string }>
   { key: 'showThumbZone', label: 'サムゾーン' },
   { key: 'showAnnotations', label: '設計注釈' },
   { key: 'showHud', label: 'HUD' },
+  { key: 'showNotch', label: 'ノッチ' },
 ];
 
 /**

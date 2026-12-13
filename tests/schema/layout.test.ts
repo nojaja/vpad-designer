@@ -2,6 +2,7 @@ import { describe, expect, test } from 'vitest';
 import {
   computeInventoryBarWidth,
   computeInventorySlotLayout,
+  computeInventorySlotPositions,
   getLayerAnchor,
   inferLayerFromPoint,
   inferLayerFromX,
@@ -86,5 +87,45 @@ describe('schema/layout レイヤー起点座標計算', () => {
 
     const noScroll = computeInventorySlotLayout(5, 5, computeInventoryBarWidth(5, 52), 52);
     expect(noScroll.maxScrollX).toBe(0);
+  });
+
+  test('インベントリスロットの斜め(diagonal)と扇形(fan)配置座標を算出できる', () => {
+    const diag = computeInventorySlotPositions(
+      {
+        visibleSlots: 3,
+        maxSlots: 3,
+        slotLayout: 'diagonal',
+        slotAngle: -45,
+      },
+      300,
+      200,
+      0,
+    );
+    expect(diag.slots).toHaveLength(3);
+    expect(diag.slots[0].centerX).toBeLessThan(diag.slots[1].centerX);
+    expect(diag.slots[0].centerY).toBeGreaterThan(diag.slots[1].centerY);
+    expect(diag.slots[2].centerX).toBeGreaterThan(diag.slots[1].centerX);
+    expect(diag.slots[2].centerY).toBeLessThan(diag.slots[1].centerY);
+
+    const fan = computeInventorySlotPositions(
+      {
+        visibleSlots: 3,
+        maxSlots: 3,
+        slotLayout: 'fan',
+        fanRadius: 100,
+        fanStartAngle: -180,
+        fanSweepAngle: 180,
+      },
+      400,
+      300,
+      0,
+    );
+    expect(fan.slots).toHaveLength(3);
+    expect(fan.slots[0].centerX).toBeCloseTo(300, 1);
+    expect(fan.slots[0].centerY).toBeCloseTo(300, 1);
+    expect(fan.slots[1].centerX).toBeCloseTo(400, 1);
+    expect(fan.slots[1].centerY).toBeCloseTo(200, 1);
+    expect(fan.slots[2].centerX).toBeCloseTo(500, 1);
+    expect(fan.slots[2].centerY).toBeCloseTo(300, 1);
   });
 });

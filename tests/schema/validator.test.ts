@@ -54,6 +54,30 @@ describe('validateProject', () => {
     }
   });
 
+  test('ui_hud 部品を含むプロジェクトがバリデーションを通過し、デフォルトでHUDレイヤーを含む', () => {
+    const withHud = {
+      ...validBaseProject,
+      controls: [
+        ...validBaseProject.controls,
+        {
+          id: 'hud_1',
+          type: 'ui_hud',
+          name: 'HUD',
+          layer: 'top-left',
+          transform: { x: 20, y: 20, w: 160, h: 36 },
+          appearance: { shape: 'rect', label: 'STATUS' },
+          behavior: { hudKind: 'status_bar' },
+          actions: {},
+        },
+      ],
+    };
+    const result = validateProject(withHud);
+    expect(result.ok).toBe(true);
+    if (result.ok) {
+      expect(result.project.layers?.some((l) => l.name === 'HUD')).toBe(true);
+    }
+  });
+
   test('不正な layer 値を拒否する', () => {
     const invalid = {
       ...validBaseProject,

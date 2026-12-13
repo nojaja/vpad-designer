@@ -257,6 +257,7 @@ export function MobilePreviewPage(props: MobilePreviewPageProps) {
     showThumbZone: true,
     showAnnotations: true,
     showHud: true,
+    showNotch: true,
   });
 
   const [reconnectRoomId, setReconnectRoomId] = useState<string | null>(() =>

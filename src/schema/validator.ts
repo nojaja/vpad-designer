@@ -26,6 +26,7 @@ const VALID_CONTROL_TYPES = new Set<ControlType>([
   'ui_cancel_zone',
   'ui_menu_button',
   'ui_inventory_slots',
+  'ui_hud',
 ]);
 
 const VALID_LAYERS = new Set<ControlLayer>(['left', 'right', 'center', 'top-left', 'top-center', 'top-right']);

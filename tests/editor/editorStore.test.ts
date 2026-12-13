@@ -81,6 +81,21 @@ describe('editorStore', () => {
 
     store.toggleDisplayOption('showGrid');
     expect(useEditorStore.getState().displayOptions.showGrid).toBe(false);
+
+    const initialNotch = useEditorStore.getState().displayOptions.showNotch;
+    store.toggleDisplayOption('showNotch');
+    expect(useEditorStore.getState().displayOptions.showNotch).toBe(!initialNotch);
+  });
+
+  test('ui_hud を追加すると自動的に HUD レイヤーに配置される', () => {
+    const store = useEditorStore.getState();
+    store.addControl('ui_hud', 90, 30);
+    const state = useEditorStore.getState();
+    const added = state.draftDocument.controls.at(-1);
+    const hudLayer = state.draftDocument.layers?.find((l) => l.name === 'HUD');
+    expect(added?.type).toBe('ui_hud');
+    expect(hudLayer).toBeDefined();
+    expect(added?.layerId).toBe(hudLayer?.id);
   });
 
   test('ドラッグ移動の履歴スナップショット確定とUndo後の選択整合性が保たれる', () => {
