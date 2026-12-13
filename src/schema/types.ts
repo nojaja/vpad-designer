@@ -104,14 +104,26 @@ export interface ActorNode {
 
 /**
  * 1. 処理名: コントローラUI所属レイヤー型
- * 2. 処理概要: コントローラUIの配置起点（左下・中央下・右下）を決定する3レイヤーを定義する
+ * 2. 処理概要: コントローラUIの配置起点（左下・中央下・右下）を決定する3アンカーを定義する
  * 3. 実装理由: クライアント端末ごとの画面サイズ差に対して起点基準で柔軟に配置するため
  */
 export type ControlLayer = 'left' | 'right' | 'center';
 
 /**
+ * 1. 処理名: UI表示レイヤー定義型
+ * 2. 処理概要: 表示条件式（visibleWhen）とエディタ上での表示有無をレイヤー単位で管理する
+ * 3. 実装理由: 条件付きUIのグループ管理と編集時の視認性切替を容易にするため
+ */
+export interface UILayer {
+  id: string;
+  name: string;
+  visibleWhen?: string;
+  editorVisible?: boolean;
+}
+
+/**
  * 1. 処理名: コントローラUI部品種別型
- * 2. 処理概要: キャンバスに配置可能な7種類の仮想コントローラー部品種別を定義する
+ * 2. 処理概要: キャンバスに配置可能な8種類の仮想コントローラー部品種別を定義する
  * 3. 実装理由: 図鑑12種およびユーザー設計を汎用部品の組み合わせで構築するため
  */
 export type ControlType =
@@ -121,7 +133,8 @@ export type ControlType =
   | 'ui_slider'
   | 'ui_gesture_zone'
   | 'ui_cancel_zone'
-  | 'ui_menu_button';
+  | 'ui_menu_button'
+  | 'ui_inventory_slots';
 
 /**
  * 1. 処理名: 組み込みアクション種別型
@@ -154,6 +167,7 @@ export type ActionType =
   | 'scan_vision'
   | 'turbo_dual'
   | 'cycle_weapon'
+  | 'select_inventory_slot'
   | 'horn'
   | 'swap_character'
   | 'interact_or_attack'
@@ -263,6 +277,8 @@ export interface ControlBehavior {
   flickMaxMs?: number;
   holdChargeMs?: number;
   menuItems?: MenuButtonItem[];
+  visibleSlots?: number;
+  maxSlots?: number;
 }
 
 /**
@@ -285,6 +301,7 @@ export interface ControlNode {
   type: ControlType;
   name: string;
   layer?: ControlLayer;
+  layerId?: string;
   targetActorId?: string;
   zIndex?: number;
   visible?: boolean;
@@ -314,6 +331,7 @@ export interface VPadProject {
   meta: VPadMeta;
   canvas: VPadCanvasConfig;
   initialState: Record<string, StatePrimitive>;
+  layers?: UILayer[];
   actors: ActorNode[];
   controls: ControlNode[];
 }

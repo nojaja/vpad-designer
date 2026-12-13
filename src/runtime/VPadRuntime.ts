@@ -6,9 +6,19 @@ import type {
   ControlNode,
   MenuButtonItem,
   StatePrimitive,
+  UILayer,
   VPadProject,
 } from '../schema/types.ts';
 import { type ExpressionContext, evaluateExpression } from './ExpressionEval.ts';
+
+/**
+ * 1. 処理名: ランタイム初期化オプション型
+ * 2. 処理概要: VPadRuntime の動作モード（編集プレビューモードか実行モードか）を指定する
+ * 3. 実装理由: エディット時は visibleWhen を無視しレイヤーの editorVisible のみで表示制御するため
+ */
+export interface VPadRuntimeOptions {
+  editMode?: boolean;
+}
 
 /**
  * 1. 処理名: 解決済みコントロール型
@@ -140,6 +150,7 @@ export interface ActionPayload {
   mag?: number;
   value?: number;
   angle?: number;
+  slotIndex?: number;
 }
 
 /**
@@ -320,6 +331,15 @@ function buildActionHandlers(): Record<ActionType, ActionHandler> {
       const wepName = rt.player.weapons[rt.player.weaponIdx] ?? `W${rt.player.weaponIdx + 1}`;
       rt.addFloatingText(rt.player.x, rt.player.y - 22, wepName, '#0f172a');
     },
+    select_inventory_slot: (rt, b, p) => {
+      const rawIdx = typeof p.slotIndex === 'number' ? p.slotIndex : Number(b.params?.slotIndex ?? 0);
+      const idx = Number.isFinite(rawIdx) ? Math.max(0, Math.floor(rawIdx)) : 0;
+      rt.player.weaponIdx = idx;
+      rt.state.weaponIdx = idx;
+      const wepName = rt.player.weapons[idx % Math.max(1, rt.player.weapons.length)] ?? `Slot ${idx + 1}`;
+      rt.addFloatingText(rt.player.x, rt.player.y - 22, wepName, '#0284c7');
+      rt.logEvent(`SLOT:${idx + 1}`);
+    },
     horn: (rt) => rt.performHorn(),
     swap_character: (rt) => rt.logEvent('SWAP_CHARACTER'),
     interact_or_attack: (rt) => rt.interactOrAttack(),
@@ -374,6 +394,7 @@ export class VPadRuntime {
   public handbrakeInput = false;
   public viewportWidth: number;
   public viewportHeight: number;
+  public readonly editMode: boolean;
 
   /**
    * 1. 処理名: ランタイム初期化
@@ -381,9 +402,11 @@ export class VPadRuntime {
    * 3. 実装理由: 停止時に編集データへ安全に戻れるよう定義データを破壊せず実行状態を生成するため
    *
    * @param project VPadProject 定義
+   * @param options ランタイム初期化オプション
    */
-  constructor(project: VPadProject) {
+  constructor(project: VPadProject, options: VPadRuntimeOptions = {}) {
     this.project = project;
+    this.editMode = Boolean(options.editMode);
     this.viewportWidth = project.canvas.width;
     this.viewportHeight = project.canvas.height;
     this.state = { ...project.initialState };
@@ -522,14 +545,39 @@ export class VPadRuntime {
   public resolveControls(): ResolvedControl[] {
     const ctx = this.getExpressionContext();
     const leftHanded = Boolean(this.state.leftHanded);
+    const layerMap = new Map<string, UILayer>();
+    for (const layer of this.project.layers ?? []) {
+      layerMap.set(layer.id, layer);
+    }
     const resolved: ResolvedControl[] = [];
 
     for (const rawCtrl of this.project.controls) {
-      const ctrl = this.resolveSingleControl(rawCtrl, ctx, leftHanded);
+      const ctrl = this.resolveSingleControl(rawCtrl, ctx, leftHanded, layerMap);
       if (ctrl) resolved.push(ctrl);
     }
 
     return resolved.sort((a, b) => (a.zIndex ?? 0) - (b.zIndex ?? 0));
+  }
+
+  /**
+   * 1. 処理名: コントロール表示可否判定ヘルパー
+   * 2. 処理概要: 編集モード時は editorVisible、実行モード時はレイヤーおよび部品の visibleWhen を評価する
+   * 3. 実装理由: 編集時のレイヤー単位表示切替と実行時の条件式表示切替を明確に分離するため
+   *
+   * @param rawCtrl 元コントロール定義
+   * @param layerMap レイヤーIDマップ
+   * @param ctx 式評価コンテキスト
+   * @returns 表示可能なら true
+   */
+  private isControlVisible(rawCtrl: ControlNode, layerMap: Map<string, UILayer>, ctx: ExpressionContext): boolean {
+    if (rawCtrl.visible === false) return false;
+    const layer = rawCtrl.layerId ? layerMap.get(rawCtrl.layerId) : undefined;
+    if (this.editMode) {
+      return layer?.editorVisible !== false;
+    }
+    if (layer?.visibleWhen && !evaluateExpression(layer.visibleWhen, ctx)) return false;
+    if (rawCtrl.visibleWhen && !evaluateExpression(rawCtrl.visibleWhen, ctx)) return false;
+    return true;
   }
 
   /**
@@ -540,15 +588,16 @@ export class VPadRuntime {
    * @param rawCtrl 元コントロール定義
    * @param ctx 式評価コンテキスト
    * @param leftHanded 左利き反転有効フラグ
+   * @param layerMap レイヤーIDマップ
    * @returns 解決済みコントロール（非表示時は null）
    */
   private resolveSingleControl(
     rawCtrl: ControlNode,
     ctx: ExpressionContext,
     leftHanded: boolean,
+    layerMap: Map<string, UILayer>,
   ): ResolvedControl | null {
-    if (rawCtrl.visible === false) return null;
-    if (rawCtrl.visibleWhen && !evaluateExpression(rawCtrl.visibleWhen, ctx)) return null;
+    if (!this.isControlVisible(rawCtrl, layerMap, ctx)) return null;
 
     const ctrl = cloneControl(rawCtrl);
     this.applyOverrides(ctrl, ctx);

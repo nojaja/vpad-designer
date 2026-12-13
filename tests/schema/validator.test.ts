@@ -85,6 +85,20 @@ describe('validateProject', () => {
         controls: [{ ...validBaseProject.controls[0], type: 'ui_invalid' }],
       },
     ],
+    [
+      'layersが非配列',
+      {
+        ...validBaseProject,
+        layers: 'invalid',
+      },
+    ],
+    [
+      'layers要素のid欠落',
+      {
+        ...validBaseProject,
+        layers: [{ id: '', name: 'Base' }],
+      },
+    ],
   ])('不正なプロジェクト (%s) をエラーとして拒否する', (_label, invalidInput) => {
     const result = validateProject(invalidInput);
     expect(result.ok).toBe(false);

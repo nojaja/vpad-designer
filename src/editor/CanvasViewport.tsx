@@ -6,7 +6,7 @@ import { VPadRuntime } from '../runtime/VPadRuntime.ts';
 import { type EditOverlayData, WireframeRenderer } from '../runtime/WireframeRenderer.ts';
 import { toAbsolutePosition, toLayerRelativePosition } from '../schema/layout.ts';
 import { DEVICE_PRESETS } from '../schema/presets.ts';
-import type { ActorType, ControlNode, ControlType, VPadProject } from '../schema/types.ts';
+import type { ActorType, ControlNode, ControlType, UILayer, VPadProject } from '../schema/types.ts';
 import {
   computeFittedCanvasSize,
   computeSmartSnap,
@@ -14,6 +14,13 @@ import {
   hitTestEditorElements,
   snapValue,
 } from './canvasGeometry.ts';
+import {
+  buildClipboardPayload,
+  parseClipboardPayload,
+  readClipboardStorage,
+  serializeClipboardPayload,
+  writeClipboardStorage,
+} from './clipboard.ts';
 import { cloneProject, type EditorSelection, type EditorStoreState, useEditorStore } from './store/editorStore.ts';
 
 /**
@@ -138,6 +145,20 @@ function createDragSession(
 }
 
 /**
+ * 1. 処理名: 編集モード表示コントロール抽出ヘルパー
+ * 2. 処理概要: 部品自身の visible と所属レイヤーの editorVisible が有効なコントロールのみを抽出する
+ * 3. 実装理由: エディタ上で非表示にしたレイヤーの部品がヒットテストやスナップに干渉しないようにするため
+ *
+ * @param controls コントロール配列
+ * @param layers レイヤー配列
+ * @returns エディタ上で表示中のコントロール配列
+ */
+function getEditorVisibleControls(controls: ControlNode[], layers: UILayer[] | undefined): ControlNode[] {
+  const hiddenLayerIds = new Set((layers ?? []).filter((l) => l.editorVisible === false).map((l) => l.id));
+  return controls.filter((c) => c.visible !== false && !(c.layerId && hiddenLayerIds.has(c.layerId)));
+}
+
+/**
  * 1. 処理名: 編集オーバーレイデータ生成
  * 2. 処理概要: 選択中コントロールのバウンディングボックスとスマートガイド座標をまとめる
  * 3. 実装理由: Three.js の WireframeRenderer へ渡す編集ガイドを構築するため
@@ -150,7 +171,9 @@ function createDragSession(
 function buildEditOverlayData(doc: VPadProject, selection: EditorSelection, guides: GuideCoords): EditOverlayData {
   const boxes: EditOverlayData['boxes'] = [];
   if (selection.kind === 'control') {
+    const visibleIds = new Set(getEditorVisibleControls(doc.controls, doc.layers).map((c) => c.id));
     for (const id of selection.ids) {
+      if (!visibleIds.has(id)) continue;
       const ctrl = doc.controls.find((c) => c.id === id);
       if (!ctrl) continue;
       const box = getControlBox(ctrl, doc.canvas.width, doc.canvas.height);
@@ -228,6 +251,60 @@ function handleModifierShortcut(e: KeyboardEvent, store: EditorStoreState): bool
 }
 
 /**
+ * 1. 処理名: 編集可能要素判定ヘルパー
+ * 2. 処理概要: イベント対象がテキスト入力欄（INPUT/TEXTAREA/SELECT/contentEditable）であるか判定する
+ * 3. 実装理由: プロパティ入力欄での文字編集や通常のコピー・貼り付けを妨げないため
+ *
+ * @param target イベントターゲット
+ * @returns 入力要素であれば true
+ */
+function isEditableTarget(target: EventTarget | null): boolean {
+  if (!(target instanceof HTMLElement)) return false;
+  if (target.isContentEditable) return true;
+  return ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName);
+}
+
+/**
+ * 1. 処理名: 編集モードコピー処理
+ * 2. 処理概要: 選択中の配置済みアイテムをシステムクリップボードおよび localStorage へ書き込む
+ * 3. 実装理由: 同一タブおよび別タブで開いている同ツールへの Ctrl+C / Ctrl+V 貼り付けを実現するため
+ *
+ * @param e ClipboardEvent
+ * @param store ストア状態
+ * @returns なし
+ */
+function handleEditorCopy(e: ClipboardEvent, store: EditorStoreState): void {
+  if (isEditableTarget(e.target)) return;
+  if ((window.getSelection()?.toString() ?? '').length > 0) return;
+  const payload = buildClipboardPayload(store.draftDocument, store.selection);
+  if (!payload) return;
+  const serialized = serializeClipboardPayload(payload);
+  e.clipboardData?.setData('text/plain', serialized);
+  e.preventDefault();
+  writeClipboardStorage(serialized);
+  store.setToast(`コピーしました (${payload.items.length}件)`);
+}
+
+/**
+ * 1. 処理名: 編集モード貼り付け処理
+ * 2. 処理概要: クリップボードまたは localStorage からアイテムデータを解析して現在のキャンバスへ貼り付ける
+ * 3. 実装理由: Ctrl+V で同一タブおよび別タブから配置済みアイテムを復元できるようにするため
+ *
+ * @param e ClipboardEvent
+ * @param store ストア状態
+ * @returns なし
+ */
+function handleEditorPaste(e: ClipboardEvent, store: EditorStoreState): void {
+  if (isEditableTarget(e.target)) return;
+  const rawText = e.clipboardData?.getData('text/plain') ?? '';
+  const sourceText = rawText.trim().length > 0 ? rawText : (readClipboardStorage() ?? '');
+  const payload = parseClipboardPayload(sourceText);
+  if (!payload) return;
+  e.preventDefault();
+  store.pasteClipboardPayload(payload);
+}
+
+/**
  * 1. 処理名: 編集モードショートカット処理
  * 2. 処理概要: Ctrl+S / Ctrl+Z / Ctrl+Shift+Z / Ctrl+D / Delete / 矢印キーを処理する
  * 3. 実装理由: useEffect 内のキーボードリスナーを簡潔に保つため
@@ -237,8 +314,7 @@ function handleModifierShortcut(e: KeyboardEvent, store: EditorStoreState): bool
  * @returns なし
  */
 function handleEditorKeyDown(e: KeyboardEvent, store: EditorStoreState): void {
-  const target = e.target as HTMLElement | null;
-  if (target && ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName)) return;
+  if (isEditableTarget(e.target)) return;
   if (handleModifierShortcut(e, store)) return;
 
   const sel = store.selection;
@@ -296,7 +372,11 @@ function applyControlResize(
   updateControl: EditorStoreState['updateControl'],
 ): void {
   const isBox = Boolean(
-    ctrl.transform.w || ctrl.transform.h || ctrl.type === 'ui_slider' || ctrl.type === 'ui_gesture_zone',
+    ctrl.transform.w ||
+      ctrl.transform.h ||
+      ctrl.type === 'ui_slider' ||
+      ctrl.type === 'ui_gesture_zone' ||
+      ctrl.type === 'ui_inventory_slots',
   );
   if (isBox) {
     updateControl(
@@ -499,7 +579,7 @@ export function CanvasViewport() {
     const canvas = canvasRef.current;
     if (!canvas) return;
 
-    const previewRuntime = new VPadRuntime(draftDocument);
+    const previewRuntime = new VPadRuntime(draftDocument, { editMode: true });
     const editOverlay = buildEditOverlayData(draftDocument, selection, guides);
     rendererRef.current.renderToCanvas(canvas, previewRuntime, new InputRouter(previewRuntime).getVisualState(), {
       ...displayOptions,
@@ -510,8 +590,16 @@ export function CanvasViewport() {
   useEffect(() => {
     if (isRunning) return;
     const onKeyDown = (e: KeyboardEvent) => handleEditorKeyDown(e, useEditorStore.getState());
+    const onCopy = (e: ClipboardEvent) => handleEditorCopy(e, useEditorStore.getState());
+    const onPaste = (e: ClipboardEvent) => handleEditorPaste(e, useEditorStore.getState());
     window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
+    window.addEventListener('copy', onCopy);
+    window.addEventListener('paste', onPaste);
+    return () => {
+      window.removeEventListener('keydown', onKeyDown);
+      window.removeEventListener('copy', onCopy);
+      window.removeEventListener('paste', onPaste);
+    };
   }, [isRunning]);
 
   const handleDrop = (e: DragEvent<HTMLCanvasElement>) => {
@@ -551,14 +639,15 @@ export function CanvasViewport() {
     }
 
     const { width: cw, height: ch } = draftDocument.canvas;
-    const resizeId = hitTestResizeHandle(ctxPt.pt, selection, draftDocument.controls, cw, ch);
+    const visibleControls = getEditorVisibleControls(draftDocument.controls, draftDocument.layers);
+    const resizeId = hitTestResizeHandle(ctxPt.pt, selection, visibleControls, cw, ch);
     if (resizeId) {
       ctxPt.canvas.setPointerCapture(e.pointerId);
       dragRef.current = createDragSession('resize', 'control', resizeId, ctxPt.pt, draftDocument);
       return;
     }
 
-    const hit = hitTestEditorElements(ctxPt.pt.x, ctxPt.pt.y, draftDocument.controls, draftDocument.actors, cw, ch);
+    const hit = hitTestEditorElements(ctxPt.pt.x, ctxPt.pt.y, visibleControls, draftDocument.actors, cw, ch);
     if (!hit) {
       store.selectCanvas();
       return;
@@ -595,11 +684,12 @@ export function CanvasViewport() {
     if (!ctrl) return;
     if (drag.mode === 'move') {
       const { width: cw, height: ch } = draftDocument.canvas;
+      const visibleControls = getEditorVisibleControls(draftDocument.controls, draftDocument.layers);
       const smart = computeSmartSnap(
         drag.id,
         snapValue(drag.origX + dx, snapToGrid),
         snapValue(drag.origY + dy, snapToGrid),
-        draftDocument.controls,
+        visibleControls,
         cw,
         ch,
       );

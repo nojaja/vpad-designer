@@ -1,12 +1,9 @@
 import type { DragEvent } from 'react';
-import type { ActorType, ControlLayer, ControlNode, ControlType } from '../schema/types.ts';
+import { createDefaultLayers, DEFAULT_LAYER_ID } from '../schema/presets.ts';
+import type { ActorType, ControlLayer, ControlNode, ControlType, UILayer } from '../schema/types.ts';
 import { useEditorStore } from './store/editorStore.ts';
 
-const CONTROL_LAYERS: Array<{ id: ControlLayer; label: string; anchorHint: string }> = [
-  { id: 'left', label: '左側レイヤー', anchorHint: '左下起点' },
-  { id: 'center', label: '中央レイヤー', anchorHint: '中央下起点' },
-  { id: 'right', label: '右側レイヤー', anchorHint: '右下起点' },
-];
+const ANCHOR_OPTIONS: ControlLayer[] = ['left', 'center', 'right'];
 
 const ACTOR_PALETTE: Array<{ type: ActorType; label: string }> = [
   { type: 'actor_player', label: 'プレイヤー' },
@@ -25,6 +22,7 @@ const CONTROL_PALETTE: Array<{ type: ControlType; label: string }> = [
   { type: 'ui_gesture_zone', label: '全面ジェスチャー' },
   { type: 'ui_cancel_zone', label: 'キャンセル領域' },
   { type: 'ui_menu_button', label: 'オプションメニュー' },
+  { type: 'ui_inventory_slots', label: 'インベントリスロット' },
 ];
 
 /**
@@ -43,9 +41,243 @@ function handlePaletteDragStart(e: DragEvent<HTMLElement>, kind: 'actor' | 'cont
 }
 
 /**
+ * 1. 処理名: コントロール行プロパティ型
+ * 2. 処理概要: レイヤー内の個別コントロール行を描画するためのプロパティを定義する
+ * 3. 実装理由: LayerPanel の認知的複雑度を10以下に抑えるため
+ */
+interface ControlRowProps {
+  ctrl: ControlNode;
+  selected: boolean;
+  isRunning: boolean;
+  layers: UILayer[];
+}
+
+/**
+ * 1. 処理名: レイヤー内コントロール行コンポーネント
+ * 2. 処理概要: コントロール選択・配置起点切替・所属レイヤー変更・前後順・表示/ロック/削除を提供する
+ * 3. 実装理由: レイヤーカードから行単位の操作責務を分離し見通しを保つため
+ *
+ * @param props ControlRowProps
+ * @returns JSX要素
+ */
+function ControlRow(props: ControlRowProps) {
+  const { ctrl, selected, isRunning, layers } = props;
+  const selectItem = useEditorStore((s) => s.selectItem);
+  const updateControl = useEditorStore((s) => s.updateControl);
+  const deleteControls = useEditorStore((s) => s.deleteControls);
+  const reorderControl = useEditorStore((s) => s.reorderControl);
+  const changeControlLayer = useEditorStore((s) => s.changeControlLayer);
+  const changeControlLayerId = useEditorStore((s) => s.changeControlLayerId);
+
+  return (
+    <div
+      className={`flex flex-col gap-1 rounded px-1.5 py-1 ${selected ? 'bg-blue-600/30 text-white ring-1 ring-blue-500' : 'text-slate-300 hover:bg-slate-800'}`}
+    >
+      <div className="flex items-center justify-between gap-1">
+        <button
+          type="button"
+          onClick={(e) => !isRunning && selectItem('control', ctrl.id, e.shiftKey)}
+          className="flex-1 truncate text-left"
+        >
+          {ctrl.name}
+        </button>
+        <div className="flex items-center gap-0.5">
+          {ANCHOR_OPTIONS.map((anchor) => (
+            <button
+              key={anchor}
+              type="button"
+              disabled={isRunning || (ctrl.layer ?? 'left') === anchor}
+              onClick={(e) => {
+                e.stopPropagation();
+                changeControlLayer(ctrl.id, anchor);
+              }}
+              className={`rounded px-1 text-[9px] ${(ctrl.layer ?? 'left') === anchor ? 'bg-sky-600/40 text-sky-200' : 'text-slate-500 hover:text-white'}`}
+              title={`配置起点: ${anchor}`}
+            >
+              {anchor[0].toUpperCase()}
+            </button>
+          ))}
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              reorderControl(ctrl.id, 'up');
+            }}
+            className="px-1 text-[10px] text-slate-400 hover:text-white"
+            title="前面へ"
+          >
+            ↑
+          </button>
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              reorderControl(ctrl.id, 'down');
+            }}
+            className="px-1 text-[10px] text-slate-400 hover:text-white"
+            title="背面へ"
+          >
+            ↓
+          </button>
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              updateControl(ctrl.id, { visible: ctrl.visible === false });
+            }}
+            className="px-1 text-[10px] text-slate-400 hover:text-white"
+            title="部品表示切替"
+          >
+            {ctrl.visible === false ? '非' : '目'}
+          </button>
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              updateControl(ctrl.id, { locked: !ctrl.locked });
+            }}
+            className="px-1 text-[10px] text-slate-400 hover:text-white"
+            title="ロック切替"
+          >
+            {ctrl.locked ? '鍵' : '開'}
+          </button>
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              deleteControls([ctrl.id]);
+            }}
+            className="px-1 text-[10px] text-slate-400 hover:text-red-400"
+            title="削除"
+          >
+            ×
+          </button>
+        </div>
+      </div>
+      {layers.length > 1 && (
+        <div className="flex items-center justify-end gap-1">
+          <span className="text-[9px] text-slate-500">レイヤー:</span>
+          <select
+            disabled={isRunning}
+            value={ctrl.layerId ?? layers[0]?.id ?? DEFAULT_LAYER_ID}
+            onChange={(e) => changeControlLayerId(ctrl.id, e.target.value)}
+            className="rounded border border-slate-700 bg-slate-900 px-1 py-0.5 text-[10px] text-slate-300"
+          >
+            {layers.map((l) => (
+              <option key={l.id} value={l.id}>
+                {l.name}
+              </option>
+            ))}
+          </select>
+        </div>
+      )}
+    </div>
+  );
+}
+
+/**
+ * 1. 処理名: レイヤーカードプロパティ型
+ * 2. 処理概要: 1つの UILayer と所属コントロール群を描画するためのプロパティを定義する
+ * 3. 実装理由: LayerPanel の認知的複雑度を10以下に抑えるため
+ */
+interface LayerCardProps {
+  layer: UILayer;
+  allLayers: UILayer[];
+  items: ControlNode[];
+  isActive: boolean;
+  isRunning: boolean;
+  selectedControlIds: string[];
+  hasControlSelection: boolean;
+}
+
+/**
+ * 1. 処理名: レイヤーカードコンポーネント
+ * 2. 処理概要: レイヤー名・エディタ表示切替・Visible When 条件式・所属コントロール一覧を表示・編集する
+ * 3. 実装理由: レイヤー単位の表示条件定義とエディタ上での表示切替をリスト上で直感的に操作できるようにするため
+ *
+ * @param props LayerCardProps
+ * @returns JSX要素
+ */
+function LayerCard(props: LayerCardProps) {
+  const { layer, allLayers, items, isActive, isRunning, selectedControlIds, hasControlSelection } = props;
+  const selectLayer = useEditorStore((s) => s.selectLayer);
+  const updateLayer = useEditorStore((s) => s.updateLayer);
+  const deleteLayer = useEditorStore((s) => s.deleteLayer);
+  const isEditorVisible = layer.editorVisible !== false;
+
+  return (
+    <div
+      className={`rounded border p-1.5 ${isActive ? 'border-sky-500/70 bg-slate-900/90' : 'border-slate-800 bg-slate-950/50'}`}
+    >
+      <div className="mb-1.5 flex items-center gap-1">
+        <button
+          type="button"
+          disabled={isRunning}
+          onClick={() => updateLayer(layer.id, { editorVisible: !isEditorVisible })}
+          className={`rounded border px-1.5 py-0.5 text-[10px] ${
+            isEditorVisible
+              ? 'border-emerald-600/60 bg-emerald-500/15 text-emerald-300'
+              : 'border-slate-700 bg-slate-800 text-slate-500'
+          }`}
+          title="エディタ上での表示有無を切替"
+        >
+          {isEditorVisible ? '表示' : '非表示'}
+        </button>
+        <input
+          type="text"
+          disabled={isRunning}
+          value={layer.name}
+          onFocus={() => selectLayer(layer.id)}
+          onChange={(e) => updateLayer(layer.id, { name: e.target.value })}
+          className="min-w-0 flex-1 rounded border border-transparent bg-transparent px-1 py-0.5 text-[11px] font-semibold text-slate-200 hover:border-slate-700 focus:border-sky-500 focus:bg-slate-900 focus:outline-none"
+          title="クリックしてアクティブ化 / レイヤー名編集"
+        />
+        <span className="text-[9px] text-slate-500">({items.length})</span>
+        {allLayers.length > 1 && (
+          <button
+            type="button"
+            disabled={isRunning}
+            onClick={() => deleteLayer(layer.id)}
+            className="px-1 text-[10px] text-slate-500 hover:text-red-400"
+            title="レイヤー削除"
+          >
+            ×
+          </button>
+        )}
+      </div>
+
+      <div className="mb-1.5 flex items-center gap-1 px-0.5">
+        <span className="shrink-0 text-[9px] font-semibold text-slate-500">Visible When</span>
+        <input
+          type="text"
+          disabled={isRunning}
+          value={layer.visibleWhen ?? ''}
+          placeholder="常時表示 (例: state.inVehicle)"
+          onChange={(e) => updateLayer(layer.id, { visibleWhen: e.target.value || undefined })}
+          className="min-w-0 flex-1 rounded border border-slate-800 bg-slate-900 px-1.5 py-0.5 font-mono text-[10px] text-sky-200 placeholder:text-slate-600 focus:border-sky-500 focus:outline-none"
+        />
+      </div>
+
+      <div className="space-y-1">
+        {items.map((ctrl) => (
+          <ControlRow
+            key={ctrl.id}
+            ctrl={ctrl}
+            selected={hasControlSelection && selectedControlIds.includes(ctrl.id)}
+            isRunning={isRunning}
+            layers={allLayers}
+          />
+        ))}
+        {items.length === 0 && <div className="px-1 py-0.5 text-[10px] text-slate-600">部品なし</div>}
+      </div>
+    </div>
+  );
+}
+
+/**
  * 1. 処理名: 左側レイヤー・アセットパネル
- * 2. 処理概要: 「ダミーアクター」「コントローラUI」のD&D追加パレットと配置済み階層ツリーを表示・操作する
- * 3. 実装理由: docs/specs/editor-ui.md のレイヤーパネル要件を満たすため
+ * 2. 処理概要: 「ダミーアクター」「コントローラUI」のD&D追加パレットとレイヤー一覧・配置済み階層を表示・操作する
+ * 3. 実装理由: docs/specs/editor-ui.md のレイヤーパネル要件とレイヤー単位の表示条件・エディタ表示切替を満たすため
  *
  * @returns JSX要素
  */
@@ -53,19 +285,19 @@ export function LayerPanel() {
   const isRunning = useEditorStore((s) => s.isRunning);
   const actors = useEditorStore((s) => s.draftDocument.actors);
   const controls = useEditorStore((s) => s.draftDocument.controls);
+  const rawLayers = useEditorStore((s) => s.draftDocument.layers);
+  const activeLayerId = useEditorStore((s) => s.activeLayerId);
   const selection = useEditorStore((s) => s.selection);
   const selectItem = useEditorStore((s) => s.selectItem);
   const updateActor = useEditorStore((s) => s.updateActor);
-  const updateControl = useEditorStore((s) => s.updateControl);
   const deleteActors = useEditorStore((s) => s.deleteActors);
-  const deleteControls = useEditorStore((s) => s.deleteControls);
-  const reorderControl = useEditorStore((s) => s.reorderControl);
-  const changeControlLayer = useEditorStore((s) => s.changeControlLayer);
+  const addLayer = useEditorStore((s) => s.addLayer);
 
-  const isSelected = (kind: 'actor' | 'control', id: string) => selection.kind === kind && selection.ids.includes(id);
+  const layers = rawLayers && rawLayers.length > 0 ? rawLayers : createDefaultLayers();
+  const fallbackLayerId = layers[0]?.id ?? DEFAULT_LAYER_ID;
 
   return (
-    <aside className="flex w-68 shrink-0 flex-col overflow-y-auto border-r border-slate-800 bg-slate-900/95 p-3 text-xs">
+    <aside className="flex w-72 shrink-0 flex-col overflow-y-auto border-r border-slate-800 bg-slate-900/95 p-3 text-xs">
       <section className="mb-4">
         <h2 className="mb-2 text-[11px] font-semibold uppercase tracking-wider text-slate-400">
           ダミーアクター（D&amp;D追加）
@@ -109,152 +341,78 @@ export function LayerPanel() {
           配置済みアクター ({actors.length})
         </h2>
         <div className="space-y-1">
-          {actors.map((actor) => (
-            <div
-              key={actor.id}
-              className={`flex items-center justify-between rounded px-2 py-1 ${isSelected('actor', actor.id) ? 'bg-blue-600/30 text-white ring-1 ring-blue-500' : 'text-slate-300 hover:bg-slate-800'}`}
-            >
-              <button
-                type="button"
-                onClick={(e) => !isRunning && selectItem('actor', actor.id, e.shiftKey)}
-                className="flex-1 truncate text-left"
+          {actors.map((actor) => {
+            const selected = selection.kind === 'actor' && selection.ids.includes(actor.id);
+            return (
+              <div
+                key={actor.id}
+                className={`flex items-center justify-between rounded px-2 py-1 ${selected ? 'bg-blue-600/30 text-white ring-1 ring-blue-500' : 'text-slate-300 hover:bg-slate-800'}`}
               >
-                {actor.name}
-              </button>
-              <div className="flex items-center gap-1">
                 <button
                   type="button"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    updateActor(actor.id, { visible: actor.visible === false });
-                  }}
-                  className="px-1 text-[10px] text-slate-400 hover:text-white"
-                  title="表示切替"
+                  onClick={(e) => !isRunning && selectItem('actor', actor.id, e.shiftKey)}
+                  className="flex-1 truncate text-left"
                 >
-                  {actor.visible === false ? '非' : '目'}
+                  {actor.name}
                 </button>
-                <button
-                  type="button"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    deleteActors([actor.id]);
-                  }}
-                  className="px-1 text-[10px] text-slate-400 hover:text-red-400"
-                  title="削除"
-                >
-                  ×
-                </button>
+                <div className="flex items-center gap-1">
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      updateActor(actor.id, { visible: actor.visible === false });
+                    }}
+                    className="px-1 text-[10px] text-slate-400 hover:text-white"
+                    title="表示切替"
+                  >
+                    {actor.visible === false ? '非' : '目'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      deleteActors([actor.id]);
+                    }}
+                    className="px-1 text-[10px] text-slate-400 hover:text-red-400"
+                    title="削除"
+                  >
+                    ×
+                  </button>
+                </div>
               </div>
-            </div>
-          ))}
+            );
+          })}
         </div>
       </section>
 
       <section>
-        <h2 className="mb-1.5 text-[11px] font-semibold uppercase tracking-wider text-slate-400">
-          配置済みコントローラUI ({controls.length})
-        </h2>
+        <div className="mb-1.5 flex items-center justify-between">
+          <h2 className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+            レイヤー一覧 ({layers.length})
+          </h2>
+          <button
+            type="button"
+            disabled={isRunning}
+            onClick={() => addLayer()}
+            className="rounded border border-slate-700 bg-slate-800 px-1.5 py-0.5 text-[10px] text-sky-300 hover:border-sky-500 disabled:opacity-50"
+          >
+            + レイヤー追加
+          </button>
+        </div>
         <div className="space-y-2.5">
-          {CONTROL_LAYERS.map((layerDef) => {
-            const items = controls.filter((c) => (c.layer ?? 'left') === layerDef.id);
+          {layers.map((layer) => {
+            const items = controls.filter((c) => (c.layerId ?? fallbackLayerId) === layer.id);
             return (
-              <div key={layerDef.id} className="rounded border border-slate-800 bg-slate-950/50 p-1.5">
-                <div className="mb-1 flex items-center justify-between px-1 text-[10px] font-semibold text-slate-400">
-                  <span>{layerDef.label}</span>
-                  <span className="text-[9px] text-slate-500">
-                    {layerDef.anchorHint} ({items.length})
-                  </span>
-                </div>
-                <div className="space-y-1">
-                  {items.map((ctrl: ControlNode) => (
-                    <div
-                      key={ctrl.id}
-                      className={`flex items-center justify-between rounded px-1.5 py-1 ${isSelected('control', ctrl.id) ? 'bg-blue-600/30 text-white ring-1 ring-blue-500' : 'text-slate-300 hover:bg-slate-800'}`}
-                    >
-                      <button
-                        type="button"
-                        onClick={(e) => !isRunning && selectItem('control', ctrl.id, e.shiftKey)}
-                        className="flex-1 truncate text-left"
-                      >
-                        {ctrl.name}
-                      </button>
-                      <div className="flex items-center gap-0.5">
-                        {(['left', 'center', 'right'] as const).map((targetLayer) => (
-                          <button
-                            key={targetLayer}
-                            type="button"
-                            disabled={isRunning || (ctrl.layer ?? 'left') === targetLayer}
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              changeControlLayer(ctrl.id, targetLayer);
-                            }}
-                            className={`rounded px-1 text-[9px] ${(ctrl.layer ?? 'left') === targetLayer ? 'bg-sky-600/40 text-sky-200' : 'text-slate-500 hover:text-white'}`}
-                            title={`${targetLayer}レイヤーへ移動`}
-                          >
-                            {targetLayer[0].toUpperCase()}
-                          </button>
-                        ))}
-                        <button
-                          type="button"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            reorderControl(ctrl.id, 'up');
-                          }}
-                          className="px-1 text-[10px] text-slate-400 hover:text-white"
-                          title="前面へ"
-                        >
-                          ↑
-                        </button>
-                        <button
-                          type="button"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            reorderControl(ctrl.id, 'down');
-                          }}
-                          className="px-1 text-[10px] text-slate-400 hover:text-white"
-                          title="背面へ"
-                        >
-                          ↓
-                        </button>
-                        <button
-                          type="button"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            updateControl(ctrl.id, { visible: ctrl.visible === false });
-                          }}
-                          className="px-1 text-[10px] text-slate-400 hover:text-white"
-                          title="表示切替"
-                        >
-                          {ctrl.visible === false ? '非' : '目'}
-                        </button>
-                        <button
-                          type="button"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            updateControl(ctrl.id, { locked: !ctrl.locked });
-                          }}
-                          className="px-1 text-[10px] text-slate-400 hover:text-white"
-                          title="ロック切替"
-                        >
-                          {ctrl.locked ? '鍵' : '開'}
-                        </button>
-                        <button
-                          type="button"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            deleteControls([ctrl.id]);
-                          }}
-                          className="px-1 text-[10px] text-slate-400 hover:text-red-400"
-                          title="削除"
-                        >
-                          ×
-                        </button>
-                      </div>
-                    </div>
-                  ))}
-                  {items.length === 0 && <div className="px-1 py-0.5 text-[10px] text-slate-600">部品なし</div>}
-                </div>
-              </div>
+              <LayerCard
+                key={layer.id}
+                layer={layer}
+                allLayers={layers}
+                items={items}
+                isActive={activeLayerId === layer.id}
+                isRunning={isRunning}
+                selectedControlIds={selection.kind === 'control' ? selection.ids : []}
+                hasControlSelection={selection.kind === 'control'}
+              />
             );
           })}
         </div>

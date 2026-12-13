@@ -1,15 +1,23 @@
 import { create } from 'zustand';
 import { inferLayerFromX, toAbsolutePosition, toLayerRelativePosition } from '../../schema/layout.ts';
-import { createDefaultActor, createDefaultControl, createEmptyProject } from '../../schema/presets.ts';
+import {
+  createDefaultActor,
+  createDefaultControl,
+  createDefaultLayers,
+  createEmptyProject,
+  DEFAULT_LAYER_ID,
+} from '../../schema/presets.ts';
 import type {
   ActorNode,
   ActorType,
   ControlLayer,
   ControlNode,
   ControlType,
+  UILayer,
   VPadCanvasConfig,
   VPadProject,
 } from '../../schema/types.ts';
+import type { VPadClipboardPayload } from '../clipboard.ts';
 
 /**
  * 1. 処理名: 表示オプション型
@@ -47,10 +55,16 @@ export interface EditorStoreState {
   snapToGrid: boolean;
   displayOptions: EditorDisplayOptions;
   selection: EditorSelection;
+  activeLayerId: string;
   past: VPadProject[];
   future: VPadProject[];
   toastMessage: string | null;
   loadProject: (project: VPadProject) => void;
+  selectLayer: (layerId: string) => void;
+  addLayer: (name?: string) => void;
+  updateLayer: (layerId: string, patch: Partial<UILayer>) => void;
+  deleteLayer: (layerId: string) => void;
+  changeControlLayerId: (id: string, layerId: string) => void;
   updateCanvas: (patch: Partial<VPadCanvasConfig>) => void;
   updateInitialState: (nextState: Record<string, boolean | number | string>) => void;
   addActor: (type: ActorType, x: number, y: number) => void;
@@ -63,6 +77,7 @@ export interface EditorStoreState {
   deleteControls: (ids: string[]) => void;
   reorderControl: (id: string, direction: 'up' | 'down') => void;
   duplicateSelection: () => void;
+  pasteClipboardPayload: (payload: VPadClipboardPayload) => void;
   selectCanvas: () => void;
   selectItem: (kind: 'actor' | 'control', id: string, additive?: boolean) => void;
   undo: () => void;
@@ -144,6 +159,107 @@ function reorderControlsList(controls: ControlNode[], id: string, direction: 'up
 }
 
 /**
+ * 1. 処理名: 一意ID生成ヘルパー
+ * 2. 処理概要: 既存ID集合と衝突しない新しいアイテムIDを生成して集合へ登録する
+ * 3. 実装理由: 同一タブ・別タブからの複数回貼り付けでIDが重複するのを防ぐため
+ *
+ * @param prefix ID接頭辞（部品種別など）
+ * @param existingIds 既存IDの集合
+ * @returns 一意な新規ID
+ */
+function createUniqueItemId(prefix: string, existingIds: Set<string>): string {
+  const stamp = Date.now().toString(36);
+  let seq = 0;
+  let candidate = `${prefix}_${stamp}_${seq}`;
+  while (existingIds.has(candidate)) {
+    seq += 1;
+    candidate = `${prefix}_${stamp}_${seq}`;
+  }
+  existingIds.add(candidate);
+  return candidate;
+}
+
+/**
+ * 1. 処理名: コントローラUI複製追加ヘルパー
+ * 2. 処理概要: コントロール配列を複製・オフセット・レイヤーID補完してプロジェクト末尾へ追加する
+ * 3. 実装理由: 複製(Ctrl+D)と貼り付け(Ctrl+V)で同一の追加ロジックを共有するため
+ *
+ * @param next 更新対象プロジェクト
+ * @param sources 複製元コントロール配列
+ * @param fallbackLayerId レイヤーID欠損時のフォールバック先
+ * @returns 追加された新ID配列
+ */
+function appendClonedControls(next: VPadProject, sources: ControlNode[], fallbackLayerId: string): string[] {
+  const existingIds = new Set(next.controls.map((c) => c.id));
+  const validLayerIds = new Set((next.layers ?? createDefaultLayers()).map((l) => l.id));
+  const resolvedFallback = validLayerIds.has(fallbackLayerId)
+    ? fallbackLayerId
+    : (next.layers?.[0]?.id ?? DEFAULT_LAYER_ID);
+  const newIds: string[] = [];
+  for (const orig of sources) {
+    const copy = JSON.parse(JSON.stringify(orig)) as ControlNode;
+    copy.id = createUniqueItemId(orig.type, existingIds);
+    copy.name = `${orig.name} Copy`;
+    copy.transform.x += 20;
+    copy.transform.y += 20;
+    if (!copy.layerId || !validLayerIds.has(copy.layerId)) {
+      copy.layerId = resolvedFallback;
+    }
+    next.controls.push(copy);
+    newIds.push(copy.id);
+  }
+  return newIds;
+}
+
+/**
+ * 1. 処理名: アクター複製追加ヘルパー
+ * 2. 処理概要: アクター配列を複製・オフセットしてプロジェクト末尾へ追加する
+ * 3. 実装理由: 複製と貼り付けの両方でアクターの一貫した新規採番を行うため
+ *
+ * @param next 更新対象プロジェクト
+ * @param sources 複製元アクター配列
+ * @returns 追加された新ID配列
+ */
+function appendClonedActors(next: VPadProject, sources: ActorNode[]): string[] {
+  const existingIds = new Set(next.actors.map((a) => a.id));
+  const newIds: string[] = [];
+  for (const orig of sources) {
+    const copy = JSON.parse(JSON.stringify(orig)) as ActorNode;
+    copy.id = createUniqueItemId(orig.type, existingIds);
+    copy.name = `${orig.name} Copy`;
+    copy.x += 20;
+    copy.y += 20;
+    next.actors.push(copy);
+    newIds.push(copy.id);
+  }
+  return newIds;
+}
+
+/**
+ * 1. 処理名: レイヤー定義正規化ヘルパー
+ * 2. 処理概要: 読み込んだプロジェクトに layers 配列と各コントロールの layerId を補完する
+ * 3. 実装理由: レイヤー未定義の既存プロジェクトでもレイヤー一覧編集を一貫して行えるようにするため
+ *
+ * @param project 正規化対象プロジェクト
+ * @returns 正規化済み VPadProject
+ */
+function normalizeProjectLayers(project: VPadProject): VPadProject {
+  const cloned = cloneProject(project);
+  const layers =
+    cloned.layers && cloned.layers.length > 0
+      ? cloned.layers.map((l) => ({ ...l, editorVisible: l.editorVisible ?? true }))
+      : createDefaultLayers();
+  const fallbackId = layers[0]?.id ?? DEFAULT_LAYER_ID;
+  const layerIdSet = new Set(layers.map((l) => l.id));
+  cloned.layers = layers;
+  cloned.controls = cloned.controls.map((c) => ({
+    ...c,
+    layerId: c.layerId && layerIdSet.has(c.layerId) ? c.layerId : fallbackId,
+  }));
+  return cloned;
+}
+
+/**
  * 1. 処理名: エディタ Zustand ストア
  * 2. 処理概要: 4ペインエディタUIの全編集状態・履歴・実行モード切替を管理する
  * 3. 実装理由: ツールバー・レイヤー・キャンバス・プロパティ間の即時同期を実現するため
@@ -157,17 +273,61 @@ export const useEditorStore = create<EditorStoreState>((set, get) => ({
   snapToGrid: true,
   displayOptions: { showGrid: true, showThumbZone: true, showAnnotations: true, showHud: true },
   selection: { kind: 'canvas' },
+  activeLayerId: DEFAULT_LAYER_ID,
   past: [],
   future: [],
   toastMessage: null,
 
-  loadProject: (project) =>
+  loadProject: (project) => {
+    const normalized = normalizeProjectLayers(project);
     set({
-      draftDocument: cloneProject(project),
+      draftDocument: normalized,
       isRunning: false,
       selection: { kind: 'canvas' },
+      activeLayerId: normalized.layers?.[0]?.id ?? DEFAULT_LAYER_ID,
       past: [],
       future: [],
+    });
+  },
+
+  selectLayer: (layerId) => set({ activeLayerId: layerId }),
+
+  addLayer: (name) =>
+    set((state) => {
+      const next = cloneProject(state.draftDocument);
+      const layers = next.layers ?? createDefaultLayers();
+      const id = `layer_${Date.now().toString(36)}`;
+      const layerName = name?.trim() || `レイヤー ${layers.length + 1}`;
+      next.layers = [...layers, { id, name: layerName, editorVisible: true }];
+      return { ...commitDraft(state, next, true), activeLayerId: id };
+    }),
+
+  updateLayer: (layerId, patch) =>
+    set((state) => {
+      const next = cloneProject(state.draftDocument);
+      const layers = next.layers ?? createDefaultLayers();
+      next.layers = layers.map((l) => (l.id === layerId ? { ...l, ...patch } : l));
+      return commitDraft(state, next, true);
+    }),
+
+  deleteLayer: (layerId) =>
+    set((state) => {
+      const next = cloneProject(state.draftDocument);
+      const layers = next.layers ?? createDefaultLayers();
+      if (layers.length <= 1) return {};
+      const remaining = layers.filter((l) => l.id !== layerId);
+      const fallbackId = remaining[0]?.id ?? DEFAULT_LAYER_ID;
+      next.layers = remaining;
+      next.controls = next.controls.map((c) => (c.layerId === layerId ? { ...c, layerId: fallbackId } : c));
+      const nextActive = state.activeLayerId === layerId ? fallbackId : state.activeLayerId;
+      return { ...commitDraft(state, next, true), activeLayerId: nextActive };
+    }),
+
+  changeControlLayerId: (id, layerId) =>
+    set((state) => {
+      const next = cloneProject(state.draftDocument);
+      next.controls = next.controls.map((c) => (c.id === id ? { ...c, layerId } : c));
+      return commitDraft(state, next, true);
     }),
 
   updateCanvas: (patch) =>
@@ -214,7 +374,11 @@ export const useEditorStore = create<EditorStoreState>((set, get) => ({
       const layer = targetLayer ?? inferLayerFromX(absX, width);
       const rel = toLayerRelativePosition(absX, absY, layer, width, height);
       const id = `${type}_${Date.now().toString(36)}`;
-      next.controls.push(createDefaultControl(type, Math.round(rel.x), Math.round(rel.y), id, layer));
+      const layers = next.layers ?? createDefaultLayers();
+      const targetLayerId = layers.some((l) => l.id === state.activeLayerId)
+        ? state.activeLayerId
+        : (layers[0]?.id ?? DEFAULT_LAYER_ID);
+      next.controls.push(createDefaultControl(type, Math.round(rel.x), Math.round(rel.y), id, layer, targetLayerId));
       return { ...commitDraft(state, next, true), selection: { kind: 'control', ids: [id] } };
     }),
 
@@ -265,21 +429,39 @@ export const useEditorStore = create<EditorStoreState>((set, get) => ({
 
   duplicateSelection: () =>
     set((state) => {
-      if (state.selection.kind !== 'control' || state.selection.ids.length === 0) return {};
+      if (state.selection.kind === 'canvas' || state.selection.ids.length === 0) return {};
       const next = cloneProject(state.draftDocument);
-      const newIds: string[] = [];
-      for (const id of state.selection.ids) {
-        const orig = next.controls.find((c) => c.id === id);
-        if (!orig) continue;
-        const copy = JSON.parse(JSON.stringify(orig)) as ControlNode;
-        copy.id = `${orig.type}_${Date.now().toString(36)}_${newIds.length}`;
-        copy.name = `${orig.name} Copy`;
-        copy.transform.x += 20;
-        copy.transform.y += 20;
-        next.controls.push(copy);
-        newIds.push(copy.id);
+      const idSet = new Set(state.selection.ids);
+      if (state.selection.kind === 'control') {
+        const sources = next.controls.filter((c) => idSet.has(c.id));
+        const newIds = appendClonedControls(next, sources, state.activeLayerId);
+        if (newIds.length === 0) return {};
+        return { ...commitDraft(state, next, true), selection: { kind: 'control', ids: newIds } };
       }
-      return { ...commitDraft(state, next, true), selection: { kind: 'control', ids: newIds } };
+      const sources = next.actors.filter((a) => idSet.has(a.id));
+      const newIds = appendClonedActors(next, sources);
+      if (newIds.length === 0) return {};
+      return { ...commitDraft(state, next, true), selection: { kind: 'actor', ids: newIds } };
+    }),
+
+  pasteClipboardPayload: (payload) =>
+    set((state) => {
+      if (payload.items.length === 0) return {};
+      const next = cloneProject(state.draftDocument);
+      if (payload.kind === 'control') {
+        const newIds = appendClonedControls(next, payload.items, state.activeLayerId);
+        return {
+          ...commitDraft(state, next, true),
+          selection: { kind: 'control', ids: newIds },
+          toastMessage: `貼り付けました (${newIds.length}件)`,
+        };
+      }
+      const newIds = appendClonedActors(next, payload.items);
+      return {
+        ...commitDraft(state, next, true),
+        selection: { kind: 'actor', ids: newIds },
+        toastMessage: `貼り付けました (${newIds.length}件)`,
+      };
     }),
 
   selectCanvas: () => set({ selection: { kind: 'canvas' } }),

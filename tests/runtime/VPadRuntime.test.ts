@@ -288,4 +288,31 @@ describe('VPadRuntime', () => {
     rt.step(0.5);
     expect(rt.player.x).toBe(prevX);
   });
+
+  test('レイヤー単位の visibleWhen と editMode 時の editorVisible 切替が正しく動作する', () => {
+    const project = buildTestProject();
+    project.layers = [
+      { id: 'layer_onfoot', name: '徒歩UI', visibleWhen: '!state.inVehicle', editorVisible: true },
+      { id: 'layer_vehicle', name: '車両UI', visibleWhen: 'state.inVehicle', editorVisible: false },
+    ];
+    project.controls = project.controls.map((c) => {
+      if (c.id === 'ctrl_main') return { ...c, visibleWhen: undefined, layerId: 'layer_onfoot' };
+      if (c.id === 'ctrl_drive_gas') return { ...c, visibleWhen: undefined, layerId: 'layer_vehicle' };
+      return c;
+    });
+
+    // 実行モード: inVehicle=false なので layer_onfoot のみ表示（editorVisibleは無視）
+    const runRt = new VPadRuntime(project);
+    expect(runRt.resolveControls().some((c) => c.id === 'ctrl_main')).toBe(true);
+    expect(runRt.resolveControls().some((c) => c.id === 'ctrl_drive_gas')).toBe(false);
+
+    // 編集モード: visibleWhen は無視し、editorVisible のみで判定
+    const editRt = new VPadRuntime(project, { editMode: true });
+    expect(editRt.resolveControls().some((c) => c.id === 'ctrl_main')).toBe(true);
+    expect(editRt.resolveControls().some((c) => c.id === 'ctrl_drive_gas')).toBe(false);
+
+    project.layers[1].editorVisible = true;
+    const editRtAll = new VPadRuntime(project, { editMode: true });
+    expect(editRtAll.resolveControls().some((c) => c.id === 'ctrl_drive_gas')).toBe(true);
+  });
 });

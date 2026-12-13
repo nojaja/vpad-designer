@@ -106,7 +106,8 @@
           "type": "move"
         }
       },
-      "layer": "left"
+      "layer": "left",
+      "layerId": "layer_default"
     },
     {
       "id": "sv_auto",
@@ -137,7 +138,8 @@
           }
         }
       ],
-      "layer": "left"
+      "layer": "left",
+      "layerId": "layer_default"
     },
     {
       "id": "sv_crouch",
@@ -167,7 +169,8 @@
           }
         }
       ],
-      "layer": "left"
+      "layer": "left",
+      "layerId": "layer_default"
     },
     {
       "id": "sv_build",
@@ -199,13 +202,13 @@
           }
         }
       ],
-      "layer": "right"
+      "layer": "right",
+      "layerId": "layer_default"
     },
     {
       "id": "sv_action",
       "type": "ui_button",
       "name": "攻撃/採取",
-      "visibleWhen": "!state.buildMode",
       "transform": {
         "x": -92,
         "y": -94,
@@ -223,13 +226,13 @@
           "type": "gather_or_attack"
         }
       },
-      "layer": "right"
+      "layer": "right",
+      "layerId": "layer_combat"
     },
     {
       "id": "sv_heal",
       "type": "ui_button",
       "name": "回復",
-      "visibleWhen": "!state.buildMode",
       "transform": {
         "x": -180,
         "y": -128,
@@ -246,13 +249,13 @@
           "type": "heal"
         }
       },
-      "layer": "right"
+      "layer": "right",
+      "layerId": "layer_combat"
     },
     {
       "id": "sv_pickup",
       "type": "ui_button",
       "name": "拾う",
-      "visibleWhen": "!state.buildMode",
       "transform": {
         "x": -180,
         "y": -62,
@@ -269,13 +272,13 @@
           "type": "interact_nearest"
         }
       },
-      "layer": "right"
+      "layer": "right",
+      "layerId": "layer_combat"
     },
     {
       "id": "sv_subwep",
       "type": "ui_button",
       "name": "副装備",
-      "visibleWhen": "!state.buildMode",
       "transform": {
         "x": -82,
         "y": -182,
@@ -292,13 +295,13 @@
           "type": "cycle_weapon"
         }
       },
-      "layer": "right"
+      "layer": "right",
+      "layerId": "layer_combat"
     },
     {
       "id": "sv_place",
       "type": "ui_button",
       "name": "設置",
-      "visibleWhen": "state.buildMode",
       "transform": {
         "x": -92,
         "y": -94,
@@ -318,13 +321,13 @@
           "type": "place_building"
         }
       },
-      "layer": "right"
+      "layer": "right",
+      "layerId": "layer_build"
     },
     {
       "id": "sv_sel_wall",
       "type": "ui_button",
       "name": "壁選択",
-      "visibleWhen": "state.buildMode",
       "transform": {
         "x": -184,
         "y": -122,
@@ -344,13 +347,13 @@
           }
         }
       },
-      "layer": "right"
+      "layer": "right",
+      "layerId": "layer_build"
     },
     {
       "id": "sv_sel_turret",
       "type": "ui_button",
       "name": "砲台選択",
-      "visibleWhen": "state.buildMode",
       "transform": {
         "x": -184,
         "y": -56,
@@ -370,7 +373,27 @@
           }
         }
       },
-      "layer": "right"
+      "layer": "right",
+      "layerId": "layer_build"
+    }
+  ],
+  "layers": [
+    {
+      "id": "layer_default",
+      "name": "基本レイヤー",
+      "editorVisible": true
+    },
+    {
+      "id": "layer_combat",
+      "name": "通常・採取UI",
+      "visibleWhen": "!state.buildMode",
+      "editorVisible": true
+    },
+    {
+      "id": "layer_build",
+      "name": "建築UI",
+      "visibleWhen": "state.buildMode",
+      "editorVisible": true
     }
   ]
 }

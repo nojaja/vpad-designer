@@ -1,3 +1,4 @@
+import { computeInventorySlotLayout } from '../schema/layout.ts';
 import type { ActionBinding } from '../schema/types.ts';
 import { type ActionPayload, computeOptionsMenuLayout, type ResolvedControl, type VPadRuntime } from './VPadRuntime.ts';
 
@@ -46,6 +47,7 @@ export interface InputVisualState {
   sliderValues: Map<string, number>;
   sliderRawRatios: Map<string, number>;
   activeSliders: Set<string>;
+  inventoryScrollX: Map<string, number>;
   cancelHovered: boolean;
   anyAimDragging: boolean;
 }
@@ -67,6 +69,7 @@ interface PointerSession {
   startTime: number;
   isDragging: boolean;
   holdFired: boolean;
+  initialScrollX?: number;
 }
 
 const TOUCH_SLOP = 6;
@@ -83,6 +86,18 @@ const TOUCH_SLOP = 6;
  */
 function hitTestControl(ctrl: ResolvedControl, x: number, y: number): boolean {
   if (ctrl.type === 'ui_cancel_zone') return false;
+  if (ctrl.type === 'ui_inventory_slots') {
+    const layout = computeInventorySlotLayout(
+      ctrl.behavior?.visibleSlots,
+      ctrl.behavior?.maxSlots,
+      ctrl.transform.w,
+      ctrl.transform.h,
+    );
+    return (
+      Math.abs(x - ctrl.transform.x) <= layout.barWidth / 2 + TOUCH_SLOP &&
+      Math.abs(y - ctrl.transform.y) <= layout.barHeight / 2 + TOUCH_SLOP
+    );
+  }
   if (ctrl.type === 'ui_move_stick' && ctrl.behavior?.floating && ctrl.behavior.touchArea) {
     const a = ctrl.behavior.touchArea;
     return x >= a.x && x <= a.x + a.w && y >= a.y && y <= a.y + a.h;
@@ -170,6 +185,7 @@ export class InputRouter {
   private readonly sessions = new Map<number, PointerSession>();
   private readonly sliderValues = new Map<string, number>();
   private readonly sliderRawRatios = new Map<string, number>();
+  private readonly inventoryScrollX = new Map<string, number>();
   private readonly pressedKeys = new Set<string>();
 
   /**
@@ -220,6 +236,7 @@ export class InputRouter {
       startTime: nowMs,
       isDragging: false,
       holdFired: false,
+      initialScrollX: target.type === 'ui_inventory_slots' ? (this.inventoryScrollX.get(target.id) ?? 0) : undefined,
     };
     this.sessions.set(pointerId, session);
     this.handleSessionStart(session);
@@ -268,6 +285,8 @@ export class InputRouter {
       this.applyAimStickMove(session);
     } else if (ctrl.type === 'ui_slider') {
       this.applySliderMove(session);
+    } else if (ctrl.type === 'ui_inventory_slots') {
+      this.applyInventoryScroll(session);
     } else if (ctrl.type === 'ui_gesture_zone' && session.isDragging) {
       this.applyGestureMove(session, nowMs);
     }
@@ -295,9 +314,14 @@ export class InputRouter {
       this.handleAimStickRelease(session, nowMs);
     } else if (ctrl.type === 'ui_button') {
       this.dispatchIfBound(ctrl.actions.onRelease);
+      if (!session.isDragging && nowMs - session.startTime <= (ctrl.behavior?.tapMaxMs ?? 260)) {
+        this.dispatchIfBound(ctrl.actions.onTap);
+      }
     } else if (ctrl.type === 'ui_slider') {
       this.sliderValues.set(ctrl.id, 0);
       this.sliderRawRatios.set(ctrl.id, 0);
+    } else if (ctrl.type === 'ui_inventory_slots') {
+      this.handleInventoryTap(session, x, y);
     } else if (ctrl.type === 'ui_gesture_zone') {
       this.handleGestureRelease(session, nowMs);
     }
@@ -341,7 +365,7 @@ export class InputRouter {
       this.applyMoveStick(session);
       return;
     }
-    if (ctrl.type === 'ui_button' && ctrl.behavior?.holdable && ctrl.actions.onHold) {
+    if (ctrl.type === 'ui_button' && ctrl.actions.onHold) {
       this.runtime.dispatchAction(ctrl.actions.onHold);
       return;
     }
@@ -438,6 +462,7 @@ export class InputRouter {
       sliderValues: this.sliderValues,
       sliderRawRatios: this.sliderRawRatios,
       activeSliders: new Set<string>(),
+      inventoryScrollX: this.inventoryScrollX,
       cancelHovered: false,
       anyAimDragging: false,
     };
@@ -479,6 +504,55 @@ export class InputRouter {
       if (aimVis.mag > 0.1) state.anyAimDragging = true;
       state.activeAimSticks.set(ctrl.id, aimVis);
     }
+  }
+
+  /**
+   * 1. 処理名: インベントリスロット横スクロール更新
+   * 2. 処理概要: ポインター横移動量に応じてスロットバーのスクロール位置を更新し最大スクロール範囲内に収める
+   * 3. 実装理由: 表示スロット数を超える最大スロット数がある場合にスワイプで残りのスロットを閲覧可能にするため
+   *
+   * @param session ポインターセッション
+   * @returns なし
+   */
+  private applyInventoryScroll(session: PointerSession): void {
+    const ctrl = session.control;
+    const layout = computeInventorySlotLayout(
+      ctrl.behavior?.visibleSlots,
+      ctrl.behavior?.maxSlots,
+      ctrl.transform.w,
+      ctrl.transform.h,
+    );
+    if (layout.maxScrollX <= 0) return;
+    const dx = session.startX - session.currentX;
+    const nextScroll = Math.max(0, Math.min(layout.maxScrollX, (session.initialScrollX ?? 0) + dx));
+    this.inventoryScrollX.set(ctrl.id, nextScroll);
+  }
+
+  /**
+   * 1. 処理名: インベントリスロットタップ判定
+   * 2. 処理概要: 移動量が12px以内のタップ離上時に該当スロット番号を算出し onTap アクションを発火する
+   * 3. 実装理由: 横スクロール操作とタップ選択操作が競合しないようにするため
+   *
+   * @param session ポインターセッション
+   * @param x 離上時論理X座標
+   * @param y 離上時論理Y座標
+   * @returns なし
+   */
+  private handleInventoryTap(session: PointerSession, x: number, y: number): void {
+    if (Math.hypot(x - session.startX, y - session.startY) > 12) return;
+    const ctrl = session.control;
+    const layout = computeInventorySlotLayout(
+      ctrl.behavior?.visibleSlots,
+      ctrl.behavior?.maxSlots,
+      ctrl.transform.w,
+      ctrl.transform.h,
+    );
+    const scrollX = this.inventoryScrollX.get(ctrl.id) ?? 0;
+    const barLeft = ctrl.transform.x - layout.barWidth / 2;
+    const relX = x - (barLeft + layout.padding) + scrollX;
+    const step = layout.slotSize + layout.slotGap;
+    const slotIndex = Math.max(0, Math.min(layout.maxSlots - 1, Math.floor(relX / step)));
+    this.dispatchIfBound(ctrl.actions.onTap, { slotIndex });
   }
 
   /**
@@ -540,7 +614,7 @@ export class InputRouter {
     const ctrl = session.control;
     if (ctrl.type === 'ui_button' || ctrl.type === 'ui_menu_button') {
       this.dispatchIfBound(ctrl.actions.onPress);
-      if (ctrl.behavior?.holdable) {
+      if (ctrl.actions.onHold) {
         this.dispatchIfBound(ctrl.actions.onHold);
       }
     } else if (ctrl.type === 'ui_slider') {

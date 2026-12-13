@@ -116,3 +116,79 @@ export function inferLayerFromX(absX: number, width: number): ControlLayer {
   if (absX > width * 0.65) return 'right';
   return 'center';
 }
+
+/**
+ * 1. 処理名: インベントリスロット寸法計算結果型
+ * 2. 処理概要: 表示スロット数・最大スロット数に基づくバー幅・スロットサイズ・最大スクロール量を保持する
+ * 3. 実装理由: 描画・入力判定・プロパティ編集・選択枠計算で同一の幾何計算を共有するため
+ */
+export interface InventorySlotLayout {
+  visibleSlots: number;
+  maxSlots: number;
+  slotSize: number;
+  slotGap: number;
+  padding: number;
+  barWidth: number;
+  barHeight: number;
+  contentWidth: number;
+  maxScrollX: number;
+}
+
+const INVENTORY_BAR_PADDING = 4;
+const INVENTORY_SLOT_GAP = 4;
+
+/**
+ * 1. 処理名: インベントリスロットバー幅算出
+ * 2. 処理概要: 表示スロット数とバー高さからバー全体の標準幅（px）を算出する
+ * 3. 実装理由: PropertyPanel でのスロット数変更時に transform.w を自動同期させるため
+ *
+ * @param visibleSlots 表示するスロット数
+ * @param barHeight バー高さ（px）
+ * @returns バー幅（px）
+ */
+export function computeInventoryBarWidth(visibleSlots: number, barHeight = 52): number {
+  const safeVisible = Math.max(1, Math.round(visibleSlots));
+  const safeH = Math.max(32, Math.round(barHeight));
+  const slotSize = Math.max(24, safeH - INVENTORY_BAR_PADDING * 2);
+  return INVENTORY_BAR_PADDING * 2 + safeVisible * slotSize + (safeVisible - 1) * INVENTORY_SLOT_GAP;
+}
+
+/**
+ * 1. 処理名: インベントリスロットレイアウト算出
+ * 2. 処理概要: コントロール設定から表示スロット数・最大スロット数・各スロット寸法・スクロール上限を計算する
+ * 3. 実装理由: ワイヤーフレーム描画とタップ/スワイプ判定の座標系を完全に一致させるため
+ *
+ * @param visibleSlotsProp 表示スロット数設定値
+ * @param maxSlotsProp 最大スロット数設定値
+ * @param widthProp コントロール幅設定値
+ * @param heightProp コントロール高さ設定値
+ * @returns 算出済みレイアウト情報
+ */
+export function computeInventorySlotLayout(
+  visibleSlotsProp?: number,
+  maxSlotsProp?: number,
+  widthProp?: number,
+  heightProp?: number,
+): InventorySlotLayout {
+  const maxSlots = Math.max(1, Math.round(maxSlotsProp ?? 6));
+  const visibleSlots = Math.max(1, Math.min(maxSlots, Math.round(visibleSlotsProp ?? 4)));
+  const barHeight = Math.max(32, Math.round(heightProp ?? 52));
+  const slotSize = Math.max(24, barHeight - INVENTORY_BAR_PADDING * 2);
+  const barWidth = Math.max(
+    slotSize + INVENTORY_BAR_PADDING * 2,
+    Math.round(widthProp ?? computeInventoryBarWidth(visibleSlots, barHeight)),
+  );
+  const contentWidth = INVENTORY_BAR_PADDING * 2 + maxSlots * slotSize + (maxSlots - 1) * INVENTORY_SLOT_GAP;
+  const maxScrollX = Math.max(0, contentWidth - barWidth);
+  return {
+    visibleSlots,
+    maxSlots,
+    slotSize,
+    slotGap: INVENTORY_SLOT_GAP,
+    padding: INVENTORY_BAR_PADDING,
+    barWidth,
+    barHeight,
+    contentWidth,
+    maxScrollX,
+  };
+}

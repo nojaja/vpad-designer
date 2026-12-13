@@ -1,4 +1,5 @@
-import type { ActorNode, ActorType, ControlLayer, ControlNode, ControlType, VPadProject } from './types.ts';
+import { createDefaultLayers, DEFAULT_LAYER_ID } from './presets.ts';
+import type { ActorNode, ActorType, ControlLayer, ControlNode, ControlType, UILayer, VPadProject } from './types.ts';
 
 /**
  * 1. 処理名: バリデーション結果型
@@ -24,6 +25,7 @@ const VALID_CONTROL_TYPES = new Set<ControlType>([
   'ui_gesture_zone',
   'ui_cancel_zone',
   'ui_menu_button',
+  'ui_inventory_slots',
 ]);
 
 const VALID_LAYERS = new Set<ControlLayer>(['left', 'right', 'center']);
@@ -146,6 +148,9 @@ function validateControl(control: unknown, index: number, errors: string[]): voi
   if (control.layer !== undefined && !VALID_LAYERS.has(control.layer as ControlLayer)) {
     errors.push(`controls[${index}].layer is invalid: ${String(control.layer)}`);
   }
+  if (control.layerId !== undefined && (typeof control.layerId !== 'string' || control.layerId.trim().length === 0)) {
+    errors.push(`controls[${index}].layerId must be a non-empty string`);
+  }
   if (
     !isRecord(control.transform) ||
     typeof control.transform.x !== 'number' ||
@@ -156,6 +161,35 @@ function validateControl(control: unknown, index: number, errors: string[]): voi
   if (!isRecord(control.appearance) || typeof control.appearance.label !== 'string') {
     errors.push(`controls[${index}].appearance.label must be a string`);
   }
+}
+
+/**
+ * 1. 処理名: レイヤー定義配列検証
+ * 2. 処理概要: layers が省略または有効な UILayer 配列であるかを検証する
+ * 3. 実装理由: レイヤー単位の visibleWhen やエディタ表示状態の破損データを事前検知するため
+ *
+ * @param layers 検証対象の layers 値
+ * @param errors エラーメッセージ格納先配列
+ * @returns なし
+ */
+function validateLayers(layers: unknown, errors: string[]): void {
+  if (layers === undefined) return;
+  if (!Array.isArray(layers)) {
+    errors.push('layers must be an array');
+    return;
+  }
+  layers.forEach((layer: unknown, idx: number) => {
+    if (!isRecord(layer)) {
+      errors.push(`layers[${idx}] must be an object`);
+      return;
+    }
+    if (typeof layer.id !== 'string' || layer.id.trim().length === 0) {
+      errors.push(`layers[${idx}].id must be a non-empty string`);
+    }
+    if (typeof layer.name !== 'string' || layer.name.trim().length === 0) {
+      errors.push(`layers[${idx}].name must be a non-empty string`);
+    }
+  });
 }
 
 /**
@@ -178,6 +212,7 @@ export function validateProject(input: unknown): ValidationResult {
 
   validateMeta(input.meta, errors);
   validateCanvas(input.canvas, errors);
+  validateLayers(input.layers, errors);
 
   if (!isRecord(input.initialState)) {
     errors.push('initialState must be an object');
@@ -204,15 +239,23 @@ export function validateProject(input: unknown): ValidationResult {
   }
 
   const raw = input as unknown as VPadProject;
+  const normalizedLayers: UILayer[] =
+    raw.layers && raw.layers.length > 0
+      ? raw.layers.map((layer) => ({ ...layer, editorVisible: layer.editorVisible ?? true }))
+      : createDefaultLayers();
+  const fallbackLayerId = normalizedLayers[0]?.id ?? DEFAULT_LAYER_ID;
+
   const normalized: VPadProject = {
     ...raw,
     canvas: {
       ...raw.canvas,
       allowOrientationSwitch: raw.canvas.allowOrientationSwitch ?? true,
     },
+    layers: normalizedLayers,
     controls: raw.controls.map((ctrl) => ({
       ...ctrl,
       layer: ctrl.layer ?? 'left',
+      layerId: ctrl.layerId ?? fallbackLayerId,
     })),
   };
 

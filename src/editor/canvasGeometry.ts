@@ -37,6 +37,7 @@ export function getControlBox(ctrl: ControlNode, canvasWidth = 760, canvasHeight
   const isRect =
     ctrl.type === 'ui_slider' ||
     ctrl.type === 'ui_gesture_zone' ||
+    ctrl.type === 'ui_inventory_slots' ||
     ctrl.appearance.shape === 'rect' ||
     ctrl.appearance.shape === 'pill' ||
     Boolean(w && h);

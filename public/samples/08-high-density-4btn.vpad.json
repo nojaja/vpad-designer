@@ -99,7 +99,8 @@
           "type": "move"
         }
       },
-      "layer": "left"
+      "layer": "left",
+      "layerId": "layer_default"
     },
     {
       "id": "c4_atk",
@@ -123,7 +124,8 @@
           "type": "melee_combo"
         }
       },
-      "layer": "right"
+      "layer": "right",
+      "layerId": "layer_default"
     },
     {
       "id": "c4_dodge",
@@ -145,7 +147,8 @@
           "type": "dash_roll"
         }
       },
-      "layer": "right"
+      "layer": "right",
+      "layerId": "layer_default"
     },
     {
       "id": "c4_sp",
@@ -170,7 +173,8 @@
           }
         }
       },
-      "layer": "right"
+      "layer": "right",
+      "layerId": "layer_default"
     },
     {
       "id": "c4_cast",
@@ -192,13 +196,13 @@
           "type": "fire_auto"
         }
       },
-      "layer": "right"
+      "layer": "right",
+      "layerId": "layer_default"
     },
     {
       "id": "c4_inspect",
       "type": "ui_button",
       "name": "調べる(条件出現)",
-      "visibleWhen": "near('chest', 78)",
       "transform": {
         "x": -80,
         "y": -226,
@@ -217,13 +221,13 @@
           "type": "interact_nearest"
         }
       },
-      "layer": "right"
+      "layer": "right",
+      "layerId": "layer_chest_near"
     },
     {
       "id": "c4_call",
       "type": "ui_button",
       "name": "神呼出(ゲージ条件)",
-      "visibleWhen": "player.ultCharge >= 100",
       "transform": {
         "x": -234,
         "y": -64,
@@ -243,7 +247,27 @@
           "type": "ult_burst"
         }
       },
-      "layer": "right"
+      "layer": "right",
+      "layerId": "layer_ult_ready"
+    }
+  ],
+  "layers": [
+    {
+      "id": "layer_default",
+      "name": "基本レイヤー",
+      "editorVisible": true
+    },
+    {
+      "id": "layer_chest_near",
+      "name": "宝箱接近UI",
+      "visibleWhen": "near('chest', 78)",
+      "editorVisible": true
+    },
+    {
+      "id": "layer_ult_ready",
+      "name": "必殺ゲージ満タンUI",
+      "visibleWhen": "player.ultCharge >= 100",
+      "editorVisible": true
     }
   ]
 }

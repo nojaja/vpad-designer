@@ -1,4 +1,22 @@
-import type { ActorNode, ActorType, ControlLayer, ControlNode, ControlType, VPadProject } from './types.ts';
+import type { ActorNode, ActorType, ControlLayer, ControlNode, ControlType, UILayer, VPadProject } from './types.ts';
+
+/**
+ * 1. 処理名: デフォルトレイヤーID定数
+ * 2. 処理概要: プロジェクト初期化時に作成される基本レイヤーの識別子
+ * 3. 実装理由: レイヤー未指定のコントロールを統一的に紐づけるため
+ */
+export const DEFAULT_LAYER_ID = 'layer_default';
+
+/**
+ * 1. 処理名: デフォルトレイヤー配列生成
+ * 2. 処理概要: 常時表示の基本UIレイヤーを1件含む初期配列を返す
+ * 3. 実装理由: 新規プロジェクトや既存JSON読込時の初期レイヤー構成を統一するため
+ *
+ * @returns UILayer 配列
+ */
+export function createDefaultLayers(): UILayer[] {
+  return [{ id: DEFAULT_LAYER_ID, name: '基本レイヤー', editorVisible: true }];
+}
 
 /**
  * 1. 処理名: 端末サイズプリセット型
@@ -100,6 +118,7 @@ export function createDefaultActor(type: ActorType, x: number, y: number, id: st
  * @param y 初期Y座標（レイヤー起点からの相対値）
  * @param id 一意ID
  * @param layer 所属レイヤー（省略時は left）
+ * @param layerId 所属UIレイヤーID（省略時は DEFAULT_LAYER_ID）
  * @returns 生成された ControlNode
  */
 export function createDefaultControl(
@@ -108,6 +127,7 @@ export function createDefaultControl(
   y: number,
   id: string,
   layer: ControlLayer = 'left',
+  layerId: string = DEFAULT_LAYER_ID,
 ): ControlNode {
   const presets: Record<ControlType, Omit<ControlNode, 'id' | 'layer'>> = {
     ui_move_stick: {
@@ -174,9 +194,17 @@ export function createDefaultControl(
       },
       actions: { onPress: { type: 'open_options_menu' } },
     },
+    ui_inventory_slots: {
+      type: 'ui_inventory_slots',
+      name: 'インベントリスロット',
+      transform: { x, y, w: 196, h: 52, mirrorOnLeftHanded: false },
+      appearance: { shape: 'rect', label: 'SLOTS', color: '#2563eb' },
+      behavior: { visibleSlots: 4, maxSlots: 6 },
+      actions: { onTap: { type: 'select_inventory_slot' } },
+    },
   };
 
-  return { id, layer, ...presets[type] };
+  return { id, layer, layerId, ...presets[type] };
 }
 
 /**
@@ -207,6 +235,7 @@ export function createEmptyProject(): VPadProject {
       buildMode: false,
       leftHanded: false,
     },
+    layers: createDefaultLayers(),
     actors: [
       createDefaultActor('actor_player', 380, 220, 'player_1'),
       createDefaultActor('actor_enemy', 520, 150, 'enemy_1'),

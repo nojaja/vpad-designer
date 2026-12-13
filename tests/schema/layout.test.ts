@@ -1,5 +1,7 @@
 import { describe, expect, test } from 'vitest';
 import {
+  computeInventoryBarWidth,
+  computeInventorySlotLayout,
   getLayerAnchor,
   inferLayerFromX,
   toAbsolutePosition,
@@ -43,5 +45,18 @@ describe('schema/layout レイヤー起点座標計算', () => {
     expect(inferLayerFromX(100, W)).toBe('left');
     expect(inferLayerFromX(380, W)).toBe('center');
     expect(inferLayerFromX(650, W)).toBe('right');
+  });
+
+  test('インベントリスロットの表示数と最大スロット数からバー幅とスクロール上限を算出できる', () => {
+    const w3 = computeInventoryBarWidth(3, 52);
+    expect(w3).toBe(148);
+    const layout = computeInventorySlotLayout(3, 6, w3, 52);
+    expect(layout.visibleSlots).toBe(3);
+    expect(layout.maxSlots).toBe(6);
+    expect(layout.slotSize).toBe(44);
+    expect(layout.maxScrollX).toBeGreaterThan(0);
+
+    const noScroll = computeInventorySlotLayout(5, 5, computeInventoryBarWidth(5, 52), 52);
+    expect(noScroll.maxScrollX).toBe(0);
   });
 });

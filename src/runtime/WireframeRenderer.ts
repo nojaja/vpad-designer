@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { computeInventorySlotLayout } from '../schema/layout.ts';
 import type { ActiveGestureVisual, ActiveStickVisual, InputVisualState } from './InputRouter.ts';
 import {
   addCircleFill,
@@ -10,7 +11,10 @@ import {
   addRoundRectLine,
   addSectorFill,
   addTextMesh,
+  addThickPolyline,
+  addThickRoundRectLine,
   disposeSceneResources,
+  estimateTextBoxWidth,
   TextTextureCache,
 } from './threePrimitives.ts';
 import {
@@ -57,9 +61,23 @@ const COLORS = {
   purple: '#7c3aed',
 } as const;
 
-const FONT_MONO_9 = '700 9px ui-monospace, monospace';
+const FONT_MONO_8 = '700 8px "JetBrains Mono", ui-monospace, monospace';
+const FONT_MONO_9 = '700 9px "JetBrains Mono", ui-monospace, monospace';
 const FONT_MONO_10 = '700 10px ui-monospace, monospace';
 const FONT_SANS_11 = '700 11px sans-serif';
+const FONT_ANNOTATION = '700 8.5px "JetBrains Mono", ui-monospace, monospace';
+
+/**
+ * 1. 処理名: アナログスライダー線幅定数
+ * 2. 処理概要: 図鑑リファレンス GAS SLIDER の lineWidth（外枠 1.6 / 操作中 2.2・区切り線 1.4・ペダル記号 1.3）を保持する
+ * 3. 実装理由: WebGL 既定の 1px 線ではリファレンスと太さが一致しないため
+ */
+const SLIDER_STROKE = {
+  outline: 1.6,
+  outlineActive: 2.2,
+  divider: 1.4,
+  pedal: 1.3,
+} as const;
 
 /**
  * 1. 処理名: 24px方眼グリッド構築
@@ -807,6 +825,52 @@ function buildButtonControl(
 }
 
 /**
+ * 1. 処理名: スライダーペダル記号構築
+ * 2. 処理概要: スライダー左側のアクセルペダル枠と3本の横スリットを構築する
+ * 3. 実装理由: buildSliderOverlayElements の認知的複雑度を10以下に抑えるため
+ *
+ * @param scene 追加先シーン
+ * @param left 左端X
+ * @param y 中心Y
+ * @param active 操作中フラグ
+ * @returns なし
+ */
+function buildSliderPedalGlyph(scene: THREE.Scene, left: number, y: number, active: boolean): void {
+  const px = left + 20;
+  const pedalColor = active ? '#15803d' : '#475569';
+  addThickPolyline(
+    scene,
+    [
+      [px - 5, y - 7],
+      [px + 5, y - 7],
+      [px + 5, y + 7],
+      [px - 5, y + 7],
+    ],
+    8.5,
+    pedalColor,
+    SLIDER_STROKE.pedal,
+    1,
+    true,
+    { kind: 'slider_pedal_box' },
+  );
+  for (const dy of [-3, 1, 4]) {
+    addThickPolyline(
+      scene,
+      [
+        [px - 3, y + dy],
+        [px + 3, y + dy],
+      ],
+      8.55,
+      pedalColor,
+      SLIDER_STROKE.pedal,
+      1,
+      false,
+      { kind: 'slider_pedal_slit' },
+    );
+  }
+}
+
+/**
  * 1. 処理名: スライダー記号・ノブ・テキスト構築
  * 2. 処理概要: ペダル記号・操作中ノブ・スロットル%・FULLラベルを構築する
  * 3. 実装理由: buildSliderControl の認知的複雑度を10以下に抑えるため
@@ -834,33 +898,243 @@ function buildSliderOverlayElements(
   const { x, y, w = 186 } = ctrl.transform;
   const fullRatio = ctrl.behavior?.fullRatio ?? 0.75;
   if (ctrl.behavior?.showPedalGlyph !== false) {
-    const px = left + 20;
-    const pedalColor = active ? '#15803d' : '#475569';
-    addRoundRectLine(scene, px - 5, y - 7, 10, 14, 1, 8.5, pedalColor, 1);
-    for (const dy of [-3, 1, 4]) {
-      addPolyline(
-        scene,
-        [
-          [px - 3, y + dy],
-          [px + 3, y + dy],
-        ],
-        8.55,
-        pedalColor,
-        1,
-        false,
-        false,
-        { kind: 'slider_pedal_slit' },
-      );
-    }
+    buildSliderPedalGlyph(scene, left, y, active);
   }
   if (active) {
     const kx = Math.max(left + 12, Math.min(left + w - 12, left + w * rawRatio));
     addCircleFill(scene, kx, y, 7.5, 8.6, value >= 1 ? COLORS.success : COLORS.primary, 1);
   }
   const suffix = value >= 1 ? ' [FULL]' : '';
-  const pctText = value > 0.01 ? `GAS ${Math.round(value * 100)}%${suffix}` : 'GAS SLIDER →';
-  addTextMesh(scene, pctText, x - 2, y, 8.8, { font: FONT_MONO_10, color: COLORS.ink }, cache);
-  addTextMesh(scene, 'FULL', fullX + (w * (1 - fullRatio)) / 2, y, 8.8, { font: FONT_MONO_9, color: '#15803d' }, cache);
+  const baseLabel = ctrl.appearance.label?.trim() || 'GAS SLIDER';
+  const idleText = baseLabel.endsWith('→') ? baseLabel : `${baseLabel} →`;
+  const pctText = value > 0.01 ? `GAS ${Math.round(value * 100)}%${suffix}` : idleText;
+  addTextMesh(
+    scene,
+    pctText,
+    x - 2,
+    y,
+    8.8,
+    { font: '700 10px "JetBrains Mono", ui-monospace, monospace', color: COLORS.ink },
+    cache,
+  );
+  addTextMesh(scene, 'FULL', fullX + (w * (1 - fullRatio)) / 2, y, 8.8, { font: FONT_MONO_8, color: '#15803d' }, cache);
+}
+
+/**
+ * 1. 処理名: インベントリ描画用プレイヤー情報型
+ * 2. 処理概要: 現在選択中スロット番号・武器一覧・残弾数を保持する
+ * 3. 実装理由: インベントリスロット描画時の JSDoc 型定義を簡潔に保つため
+ */
+interface InventoryPlayerInfo {
+  weaponIdx: number;
+  weapons: string[];
+  ammo: number;
+}
+
+/**
+ * 1. 処理名: 単一インベントリスロット描画パラメータ型
+ * 2. 処理概要: 個別スロットの描画位置・寸法・選択状態・表示ラベルを保持する
+ * 3. 実装理由: buildSingleInventorySlot の引数定義を明確化するため
+ */
+interface InventorySlotDrawParams {
+  slotIndex: number;
+  slotLeft: number;
+  slotTop: number;
+  slotSize: number;
+  innerLeft: number;
+  innerRight: number;
+  selected: boolean;
+  accentColor: string;
+  topLabel: string;
+  subLabel: string;
+  cache: TextTextureCache;
+}
+
+/**
+ * 1. 処理名: インベントリスロット単一枠描画
+ * 2. 処理概要: 可視範囲に収まる単一インベントリスロットの枠・背景・ラベルを構築する
+ * 3. 実装理由: buildInventorySlotsControl の認知的複雑度を10以下に保つため
+ *
+ * @param scene 追加先シーン
+ * @param params スロット描画パラメータ
+ * @returns なし
+ */
+function buildSingleInventorySlot(scene: THREE.Scene, params: InventorySlotDrawParams): void {
+  const {
+    slotIndex,
+    slotLeft,
+    slotTop,
+    slotSize,
+    innerLeft,
+    innerRight,
+    selected,
+    accentColor,
+    topLabel,
+    subLabel,
+    cache,
+  } = params;
+  const clampedLeft = Math.max(innerLeft, slotLeft);
+  const clampedRight = Math.min(innerRight, slotLeft + slotSize);
+  const clampedW = clampedRight - clampedLeft;
+  if (clampedW < 6) return;
+
+  const fillCol = selected ? accentColor : '#f8fafc';
+  const fillAlpha = selected ? 0.18 : 0.92;
+  const borderCol = selected ? accentColor : COLORS.muted;
+  addRoundRectFill(scene, clampedLeft, slotTop, clampedW, slotSize, 6, 8.2, fillCol, fillAlpha, {
+    kind: 'inventory_slot',
+    slotIndex,
+    selected,
+  });
+  addThickRoundRectLine(scene, clampedLeft, slotTop, clampedW, slotSize, 6, 8.3, borderCol, selected ? 1.8 : 1.0, {
+    kind: 'inventory_slot_outline',
+  });
+
+  const centerX = slotLeft + slotSize / 2;
+  if (centerX >= innerLeft + 6 && centerX <= innerRight - 6) {
+    addTextMesh(
+      scene,
+      topLabel,
+      centerX,
+      slotTop + slotSize * 0.34,
+      8.5,
+      { font: FONT_MONO_8, color: COLORS.ink },
+      cache,
+    );
+    addTextMesh(
+      scene,
+      subLabel,
+      centerX,
+      slotTop + slotSize * 0.72,
+      8.5,
+      { font: '700 8px "JetBrains Mono", ui-monospace, monospace', color: selected ? accentColor : COLORS.muted },
+      cache,
+    );
+  }
+}
+
+/**
+ * 1. 処理名: インベントリスロット部品構築
+ * 2. 処理概要: 表示スロット数・最大スロット数に応じたバー枠・各スロット・スクロールインジケータを構築する
+ * 3. 実装理由: 横スクロール対応インベントリスロットUIを3画面共通で描画するため
+ *
+ * @param scene 追加先シーン
+ * @param ctrl 解決済みコントロール
+ * @param scrollX 現在の横スクロール量（px）
+ * @param playerInfo プレイヤー武器・残弾情報
+ * @param cache テキストキャッシュ
+ * @returns なし
+ */
+function buildInventorySlotsControl(
+  scene: THREE.Scene,
+  ctrl: ResolvedControl,
+  scrollX: number,
+  playerInfo: InventoryPlayerInfo,
+  cache: TextTextureCache,
+): void {
+  const layout = computeInventorySlotLayout(
+    ctrl.behavior?.visibleSlots,
+    ctrl.behavior?.maxSlots,
+    ctrl.transform.w,
+    ctrl.transform.h,
+  );
+  const left = ctrl.transform.x - layout.barWidth / 2;
+  const top = ctrl.transform.y - layout.barHeight / 2;
+  const innerLeft = left + layout.padding;
+  const innerRight = left + layout.barWidth - layout.padding;
+  const accentColor = ctrl.appearance.color ?? COLORS.primary;
+  const clampedScroll = Math.max(0, Math.min(layout.maxScrollX, scrollX));
+  const selectedIdx = Math.max(0, Math.min(layout.maxSlots - 1, playerInfo.weaponIdx));
+
+  addRoundRectFill(scene, left, top, layout.barWidth, layout.barHeight, 10, 8, COLORS.bg, 0.9, {
+    kind: 'inventory_bar',
+  });
+  addThickRoundRectLine(scene, left, top, layout.barWidth, layout.barHeight, 10, 8.1, COLORS.inkSub, 1.5, {
+    kind: 'inventory_bar_outline',
+  });
+
+  for (let i = 0; i < layout.maxSlots; i += 1) {
+    const slotLeft = innerLeft + i * (layout.slotSize + layout.slotGap) - clampedScroll;
+    const wepName = playerInfo.weapons[i];
+    const topLabel = wepName ? wepName.slice(0, 4) : `#${i + 1}`;
+    const subLabel = i === selectedIdx ? String(playerInfo.ammo) : `${i + 1}`;
+    buildSingleInventorySlot(scene, {
+      slotIndex: i,
+      slotLeft,
+      slotTop: top + layout.padding,
+      slotSize: layout.slotSize,
+      innerLeft,
+      innerRight,
+      selected: i === selectedIdx,
+      accentColor,
+      topLabel,
+      subLabel,
+      cache,
+    });
+  }
+
+  if (layout.maxScrollX > 0) {
+    const trackW = Math.max(12, innerRight - innerLeft);
+    const thumbW = Math.max(10, trackW * (layout.barWidth / layout.contentWidth));
+    const thumbX = innerLeft + (clampedScroll / layout.maxScrollX) * (trackW - thumbW);
+    addRoundRectFill(scene, thumbX, top + layout.barHeight - 3, thumbW, 2, 1, 8.6, accentColor, 0.85, {
+      kind: 'inventory_scroll_thumb',
+    });
+  }
+}
+
+/**
+ * 1. 処理名: 設計注釈タグ構築
+ * 2. 処理概要: 文字幅+8px・高さ14px・角丸3pxの濃紺タグと白文字注釈を、キャンバス左右端からはみ出さない位置に構築する
+ * 3. 実装理由: 図鑑リファレンス drawAnnotationTag と同じ寸法・配置で注釈を描画するため（固定幅だと長文がはみ出す）
+ *
+ * @param scene 追加先シーン
+ * @param text 注釈文字列
+ * @param anchorX 基準X（タグ中心）
+ * @param anchorY 基準Y（リファレンスの cy。タグは cy-8〜cy+6 に描かれる）
+ * @param viewportWidth キャンバス論理幅
+ * @param cache テキストキャッシュ
+ * @returns なし
+ */
+function buildAnnotationTag(
+  scene: THREE.Scene,
+  text: string,
+  anchorX: number,
+  anchorY: number,
+  viewportWidth: number,
+  cache: TextTextureCache,
+): void {
+  const entry = cache.getOrCreate(text, FONT_ANNOTATION, '#f8fafc');
+  const tagW = entry ? entry.width : estimateTextBoxWidth(text, FONT_ANNOTATION);
+  const tagH = 14;
+  const cx = Math.max(tagW / 2 + 6, Math.min(viewportWidth - tagW / 2 - 6, anchorX));
+  const cy = Math.max(14, anchorY);
+  addRoundRectFill(scene, cx - tagW / 2, cy - 8, tagW, tagH, 3, 29, COLORS.ink, 0.86, {
+    kind: 'annotation_tag',
+    width: tagW,
+    height: tagH,
+    centerX: cx,
+    centerY: cy,
+  });
+  addTextMesh(scene, text, cx, cy - 1, 29.2, { font: FONT_ANNOTATION, color: '#f8fafc' }, cache);
+}
+
+/**
+ * 1. 処理名: カプセル上下インセット算出ヘルパー
+ * 2. 処理概要: 指定X座標における角丸カプセルの上下端インセット量を計算する
+ * 3. 実装理由: 斜め区切り線をカプセル外枠内にクリップするため
+ *
+ * @param px 対象X座標
+ * @param left カプセル左端X
+ * @param w カプセル幅
+ * @param rad カプセル角丸半径
+ * @returns 上下端インセット量（px）
+ */
+function capsuleInsetAtX(px: number, left: number, w: number, rad: number): number {
+  const cxL = left + rad;
+  const cxR = left + w - rad;
+  const dx = px < cxL ? cxL - px : px > cxR ? px - cxR : 0;
+  return rad - Math.sqrt(Math.max(0, rad * rad - dx * dx));
 }
 
 /**
@@ -903,17 +1177,33 @@ function buildSliderControl(
       kind: 'slider_fill_bar',
     });
   }
-  addPolyline(
+  const topInset = capsuleInsetAtX(fullX - 4, left, w, rad);
+  const bottomInset = capsuleInsetAtX(fullX + 4, left, w, rad);
+  addThickPolyline(
     scene,
     [
-      [fullX - 4, top],
-      [fullX + 4, top + h],
+      [fullX - 4, top + topInset],
+      [fullX + 4, top + h - bottomInset],
     ],
     8.3,
     COLORS.muted,
+    SLIDER_STROKE.divider,
     1,
+    false,
+    { kind: 'slider_divider' },
   );
-  addRoundRectLine(scene, left, top, w, h, rad, 8.4, active ? COLORS.success : COLORS.inkSub, 1);
+  addThickRoundRectLine(
+    scene,
+    left,
+    top,
+    w,
+    h,
+    rad,
+    8.4,
+    active ? COLORS.success : COLORS.inkSub,
+    active ? SLIDER_STROKE.outlineActive : SLIDER_STROKE.outline,
+    { kind: 'slider_outline' },
+  );
   buildSliderOverlayElements(scene, ctrl, left, fullX, value, rawRatio, active, cache);
 }
 
@@ -1112,8 +1402,13 @@ export class WireframeRenderer {
     buildAimGuides(scene, runtime, visual);
 
     const resolved = runtime.resolveControls();
+    const playerInfo = {
+      weaponIdx: runtime.player.weaponIdx,
+      weapons: runtime.player.weapons,
+      ammo: runtime.player.ammo,
+    };
     for (const ctrl of resolved) {
-      this.buildSingleControl(scene, ctrl, visual, options.showAnnotations);
+      this.buildSingleControl(scene, ctrl, visual, options.showAnnotations, w, playerInfo);
     }
     if (runtime.state.menuOpen) {
       buildOptionsMenuOverlay(scene, resolved, runtime, this.textCache);
@@ -1200,6 +1495,8 @@ export class WireframeRenderer {
    * @param ctrl 解決済みコントロール
    * @param visual 入力視覚状態
    * @param showAnnotations 設計注釈表示フラグ
+   * @param viewportWidth キャンバス論理幅（注釈タグの左右クランプ用）
+   * @param playerInfo プレイヤー武器・残弾情報
    * @returns なし
    */
   private buildSingleControl(
@@ -1207,23 +1504,15 @@ export class WireframeRenderer {
     ctrl: ResolvedControl,
     visual: InputVisualState,
     showAnnotations: boolean,
+    viewportWidth: number,
+    playerInfo: InventoryPlayerInfo,
   ): void {
-    this.dispatchControlBuilder(scene, ctrl, visual, showAnnotations);
+    this.dispatchControlBuilder(scene, ctrl, visual, showAnnotations, playerInfo);
     if (showAnnotations && ctrl.appearance.annotation) {
-      const offsetY = (ctrl.transform.r ?? (ctrl.transform.h ?? 32) / 2) + 14;
-      addRoundRectFill(scene, ctrl.transform.x - 56, ctrl.transform.y - offsetY - 8, 112, 16, 4, 29, COLORS.ink, 0.86);
-      addTextMesh(
-        scene,
-        ctrl.appearance.annotation,
-        ctrl.transform.x,
-        ctrl.transform.y - offsetY,
-        29.2,
-        {
-          font: '700 8.5px ui-monospace, monospace',
-          color: '#ffffff',
-        },
-        this.textCache,
-      );
+      const { x, y, r, h } = ctrl.transform;
+      // スライダーはリファレンス drawWireframeSlider 準拠で上端から 11px 上、その他は従来どおり 14px 上
+      const extent = ctrl.type === 'ui_slider' ? (h ?? 34) / 2 + 11 : (r ?? (h ?? 32) / 2) + 14;
+      buildAnnotationTag(scene, ctrl.appearance.annotation, x, y - extent, viewportWidth, this.textCache);
     }
   }
 
@@ -1236,6 +1525,7 @@ export class WireframeRenderer {
    * @param ctrl 解決済みコントロール
    * @param visual 入力視覚状態
    * @param showAnnotations 設計注釈表示フラグ
+   * @param playerInfo プレイヤー武器・残弾情報
    * @returns なし
    */
   private dispatchControlBuilder(
@@ -1243,6 +1533,7 @@ export class WireframeRenderer {
     ctrl: ResolvedControl,
     visual: InputVisualState,
     showAnnotations: boolean,
+    playerInfo: InventoryPlayerInfo,
   ): void {
     if (ctrl.type === 'ui_move_stick') {
       buildStickControl(scene, ctrl, visual.activeMoveStick, showAnnotations, this.textCache);
@@ -1260,6 +1551,11 @@ export class WireframeRenderer {
       const val = visual.sliderValues.get(ctrl.id) ?? 0;
       const rawRatio = visual.sliderRawRatios.get(ctrl.id) ?? val * (ctrl.behavior?.fullRatio ?? 0.75);
       buildSliderControl(scene, ctrl, val, rawRatio, visual.activeSliders.has(ctrl.id), this.textCache);
+      return;
+    }
+    if (ctrl.type === 'ui_inventory_slots') {
+      const scrollX = visual.inventoryScrollX.get(ctrl.id) ?? 0;
+      buildInventorySlotsControl(scene, ctrl, scrollX, playerInfo, this.textCache);
       return;
     }
     if (ctrl.type === 'ui_cancel_zone') {

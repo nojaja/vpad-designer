@@ -87,9 +87,10 @@ function buildOverviewSection(project: VPadProject): string {
  * 3. 実装理由: initialState に明示されていない暗黙の状態変数も設計書へ網羅するため
  *
  * @param controls コントロール配列
+ * @param layers レイヤー配列
  * @returns 抽出された変数名セット
  */
-function collectReferencedVariables(controls: ControlNode[]): Set<string> {
+function collectReferencedVariables(controls: ControlNode[], layers: VPadProject['layers'] = []): Set<string> {
   const vars = new Set<string>();
   const scanExpr = (expr: string | undefined) => {
     if (!expr) return;
@@ -98,6 +99,9 @@ function collectReferencedVariables(controls: ControlNode[]): Set<string> {
     }
   };
 
+  for (const layer of layers ?? []) {
+    scanExpr(layer.visibleWhen);
+  }
   for (const ctrl of controls) {
     scanExpr(ctrl.visibleWhen);
     for (const ov of ctrl.stateOverrides ?? []) {
@@ -157,7 +161,7 @@ function collectStateTransitions(controls: ControlNode[]): string[] {
  * @returns セクションMarkdown文字列
  */
 function buildStateModelSection(project: VPadProject): string {
-  const referenced = collectReferencedVariables(project.controls);
+  const referenced = collectReferencedVariables(project.controls, project.layers);
   const transitions = collectStateTransitions(project.controls);
   const lines: string[] = ['## 2. 状態モデル・遷移', '', '### 初期状態（initialState）'];
 

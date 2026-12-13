@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react';
-import { DEVICE_PRESETS } from '../schema/presets.ts';
+import { computeInventoryBarWidth } from '../schema/layout.ts';
+import { createDefaultLayers, DEFAULT_LAYER_ID, DEVICE_PRESETS } from '../schema/presets.ts';
 import type {
   ActionTrigger,
   ActionType,
@@ -8,6 +9,7 @@ import type {
   ControlLayer,
   ControlNode,
   ControlType,
+  UILayer,
 } from '../schema/types.ts';
 import { useEditorStore } from './store/editorStore.ts';
 
@@ -28,51 +30,60 @@ const CONTROL_TYPE_LABELS: Record<ControlType, string> = {
   ui_gesture_zone: '全面ジェスチャー領域',
   ui_cancel_zone: 'キャンセル領域',
   ui_menu_button: 'オプションメニューボタン',
+  ui_inventory_slots: 'インベントリスロット',
 };
 
-const ACTION_TYPES: ActionType[] = [
-  'move',
-  'move_or_steer',
-  'steer_button',
-  'gas_button',
-  'reverse_button',
-  'analog_throttle',
-  'brake',
-  'handbrake',
-  'dash_roll',
-  'jump',
-  'toggle_vehicle',
-  'fire_auto',
-  'fire_manual',
-  'fire_spread',
-  'fire_aoe',
-  'melee_combo',
-  'charge_shot',
-  'ult_burst',
-  'rotate_vision',
-  'reload',
-  'heal',
-  'toggle_stealth',
-  'scan_vision',
-  'turbo_dual',
-  'cycle_weapon',
-  'horn',
-  'swap_character',
-  'interact_or_attack',
-  'interact_nearest',
-  'gather_or_attack',
-  'toggle_auto',
-  'toggle_build_mode',
-  'select_building',
-  'place_building',
-  'toggle_pause',
-  'open_options_menu',
-  'toggle_state',
-  'set_state',
-  'cycle_state',
-];
+const ACTION_TYPE_LABELS: Record<ActionType, string> = {
+  move: '移動',
+  move_or_steer: '移動 / 車両操舵',
+  steer_button: '車両ステアボタン',
+  gas_button: 'アクセルボタン',
+  reverse_button: 'バックボタン',
+  analog_throttle: 'アナログスロットル',
+  brake: 'ブレーキ / 後退',
+  handbrake: 'ハンドブレーキ',
+  dash_roll: '回避 / ダッシュ',
+  jump: 'ジャンプ',
+  toggle_vehicle: '車両乗降切替',
+  fire_auto: 'オート照準射撃',
+  fire_manual: '手動方向射撃',
+  fire_spread: '拡散弾射撃',
+  fire_aoe: '範囲指定攻撃 (AoE)',
+  melee_combo: '近接コンボ',
+  charge_shot: 'チャージショット',
+  ult_burst: '必殺技 (全方位)',
+  rotate_vision: '視界コーン回転',
+  reload: 'リロード',
+  heal: 'HP回復',
+  toggle_stealth: 'ステルス切替',
+  scan_vision: '視界拡大スキャン',
+  turbo_dual: 'ターボ (移動加速 / 停止連射)',
+  cycle_weapon: '武器切替',
+  select_inventory_slot: 'スロット選択',
+  horn: 'クラクション',
+  swap_character: 'キャラ交代',
+  interact_or_attack: '調べる / 攻撃',
+  interact_nearest: '最寄り対象を調べる',
+  gather_or_attack: '採取 / 攻撃',
+  toggle_auto: 'AUTOモード切替',
+  toggle_build_mode: '建築モード切替',
+  select_building: '建築物選択',
+  place_building: '建築物設置',
+  toggle_pause: '一時停止切替',
+  open_options_menu: 'オプションメニュー展開',
+  toggle_state: '状態フラグ反転',
+  set_state: '状態フラグ設定',
+  cycle_state: '状態フラグ循環切替',
+};
 
-const ACTION_TRIGGERS: ActionTrigger[] = ['onPress', 'onHold', 'onRelease', 'onTap'];
+const ACTION_TYPES: ActionType[] = Object.keys(ACTION_TYPE_LABELS) as ActionType[];
+
+const ACTION_TRIGGERS: Array<{ key: ActionTrigger; label: string }> = [
+  { key: 'onPress', label: 'onPress (押下)' },
+  { key: 'onHold', label: 'onHold (長押し継続)' },
+  { key: 'onRelease', label: 'onRelease (離上)' },
+  { key: 'onTap', label: 'onTap (タップ)' },
+];
 
 const INPUT_CLS =
   'w-full rounded border border-slate-700 bg-slate-800 px-2 py-1 text-xs text-slate-100 focus:border-blue-500 focus:outline-none';
@@ -301,23 +312,27 @@ function ActorInspector(props: ActorInspectorProps) {
 interface ControlInspectorProps {
   control: ControlNode;
   actors: ActorNode[];
+  layers: UILayer[];
 }
 
 /**
  * 1. 処理名: コントローラUI部品インスペクタ
- * 2. 処理概要: Transform / Appearance / Behavior / Actions / visibleWhen / stateOverrides を直接編集する
+ * 2. 処理概要: Transform / Appearance / Behavior / Actions / stateOverrides を直接編集する
  * 3. 実装理由: 全12種サンプルの改造や独自コントローラー設計をノーコードで行うため
  *
- * @param props 選択中コントロールとアクター一覧を含むプロパティ
+ * @param props 選択中コントロール・アクター一覧・レイヤー一覧を含むプロパティ
  * @returns JSX要素
  */
 function ControlInspector(props: ControlInspectorProps) {
-  const { control, actors } = props;
+  const { control, actors, layers } = props;
   const updateControl = useEditorStore((s) => s.updateControl);
   const changeControlLayer = useEditorStore((s) => s.changeControlLayer);
+  const changeControlLayerId = useEditorStore((s) => s.changeControlLayerId);
   const t = control.transform;
   const app = control.appearance;
   const beh = control.behavior ?? {};
+  const currentLayerId = control.layerId ?? layers[0]?.id ?? DEFAULT_LAYER_ID;
+  const currentLayer = layers.find((l) => l.id === currentLayerId);
 
   const patchTransform = (patch: Partial<ControlNode['transform']>) =>
     updateControl(control.id, { transform: { ...t, ...patch } });
@@ -335,15 +350,29 @@ function ControlInspector(props: ControlInspectorProps) {
 
       <section className="space-y-2 border-b border-slate-800 pb-3">
         <div className="text-[10px] font-semibold uppercase text-slate-500">Layer &amp; Transform</div>
-        <Field label="所属レイヤー（配置起点）">
+        <Field label="所属レイヤー（表示条件グループ）">
+          <select
+            className={INPUT_CLS}
+            value={currentLayerId}
+            onChange={(e) => changeControlLayerId(control.id, e.target.value)}
+          >
+            {layers.map((l) => (
+              <option key={l.id} value={l.id}>
+                {l.name}
+                {l.visibleWhen ? ` [${l.visibleWhen}]` : ''}
+              </option>
+            ))}
+          </select>
+        </Field>
+        <Field label="配置起点アンカー">
           <select
             className={INPUT_CLS}
             value={control.layer ?? 'left'}
             onChange={(e) => changeControlLayer(control.id, e.target.value as ControlLayer)}
           >
-            <option value="left">左側レイヤー (左下起点)</option>
-            <option value="center">中央レイヤー (中央下起点)</option>
-            <option value="right">右側レイヤー (右下起点)</option>
+            <option value="left">左側起点 (左下)</option>
+            <option value="center">中央起点 (中央下)</option>
+            <option value="right">右側起点 (右下)</option>
           </select>
         </Field>
         <div className="grid grid-cols-2 gap-2">
@@ -491,12 +520,52 @@ function ControlInspector(props: ControlInspectorProps) {
             />
           </Field>
         )}
+        {control.type === 'ui_inventory_slots' && (
+          <div className="grid grid-cols-2 gap-2">
+            <Field label="表示スロット数">
+              <input
+                type="number"
+                min={1}
+                max={12}
+                className={INPUT_CLS}
+                value={beh.visibleSlots ?? 4}
+                onChange={(e) => {
+                  const maxSlots = Math.max(1, Math.round(beh.maxSlots ?? 6));
+                  const nextVisible = Math.max(1, Math.min(maxSlots, Math.round(Number(e.target.value) || 1)));
+                  const nextW = computeInventoryBarWidth(nextVisible, control.transform.h ?? 52);
+                  updateControl(control.id, {
+                    behavior: { ...beh, visibleSlots: nextVisible },
+                    transform: { ...control.transform, w: nextW },
+                  });
+                }}
+              />
+            </Field>
+            <Field label="最大スロット数">
+              <input
+                type="number"
+                min={1}
+                max={12}
+                className={INPUT_CLS}
+                value={beh.maxSlots ?? 6}
+                onChange={(e) => {
+                  const nextMax = Math.max(1, Math.min(12, Math.round(Number(e.target.value) || 1)));
+                  const nextVisible = Math.max(1, Math.min(nextMax, Math.round(beh.visibleSlots ?? 4)));
+                  const nextW = computeInventoryBarWidth(nextVisible, control.transform.h ?? 52);
+                  updateControl(control.id, {
+                    behavior: { ...beh, maxSlots: nextMax, visibleSlots: nextVisible },
+                    transform: { ...control.transform, w: nextW },
+                  });
+                }}
+              />
+            </Field>
+          </div>
+        )}
       </section>
 
       <section className="space-y-2 border-b border-slate-800 pb-3">
         <div className="text-[10px] font-semibold uppercase text-slate-500">Actions</div>
-        {ACTION_TRIGGERS.map((trigger) => (
-          <Field key={trigger} label={trigger}>
+        {ACTION_TRIGGERS.map(({ key: trigger, label }) => (
+          <Field key={trigger} label={label}>
             <select
               className={INPUT_CLS}
               value={control.actions[trigger]?.type ?? ''}
@@ -513,7 +582,7 @@ function ControlInspector(props: ControlInspectorProps) {
               <option value="">(なし)</option>
               {ACTION_TYPES.map((at) => (
                 <option key={at} value={at}>
-                  {at}
+                  {ACTION_TYPE_LABELS[at]}
                 </option>
               ))}
             </select>
@@ -523,14 +592,14 @@ function ControlInspector(props: ControlInspectorProps) {
 
       <section className="space-y-2">
         <div className="text-[10px] font-semibold uppercase text-slate-500">Visibility &amp; Overrides</div>
-        <Field label="Visible When (条件式)">
-          <input
-            className={`${INPUT_CLS} font-mono`}
-            placeholder="例: !state.inVehicle"
-            value={control.visibleWhen ?? ''}
-            onChange={(e) => updateControl(control.id, { visibleWhen: e.target.value || undefined })}
-          />
-        </Field>
+        <div className="rounded border border-slate-800 bg-slate-950/60 px-2 py-1.5 text-[11px] text-slate-400">
+          表示条件 (Visible When) は左側のレイヤー一覧でレイヤー単位に設定します。
+          {currentLayer?.visibleWhen && (
+            <div className="mt-1 font-mono text-[10px] text-sky-300">
+              現在のレイヤー条件: {currentLayer.visibleWhen}
+            </div>
+          )}
+        </div>
         <Field label="State Overrides (JSON)">
           <textarea
             rows={4}
@@ -563,6 +632,8 @@ export function PropertyPanel() {
   const selection = useEditorStore((s) => s.selection);
   const actors = useEditorStore((s) => s.draftDocument.actors);
   const controls = useEditorStore((s) => s.draftDocument.controls);
+  const rawLayers = useEditorStore((s) => s.draftDocument.layers);
+  const layers = rawLayers && rawLayers.length > 0 ? rawLayers : createDefaultLayers();
 
   const selectedActor = selection.kind === 'actor' ? actors.find((a) => a.id === selection.ids[0]) : undefined;
   const selectedControl = selection.kind === 'control' ? controls.find((c) => c.id === selection.ids[0]) : undefined;
@@ -574,7 +645,7 @@ export function PropertyPanel() {
           実行モード中です。「■ 停止」を押すと編集プロパティへ復帰します。
         </div>
       ) : selectedControl ? (
-        <ControlInspector key={selectedControl.id} control={selectedControl} actors={actors} />
+        <ControlInspector key={selectedControl.id} control={selectedControl} actors={actors} layers={layers} />
       ) : selectedActor ? (
         <ActorInspector key={selectedActor.id} actor={selectedActor} />
       ) : (
