@@ -39,7 +39,7 @@ VPad Designerは単一の静的Webアプリケーション（SPA）としてデ�
 | レイヤー | 採用技術 | 役割 |
 | :--- | :--- | :--- |
 | UIフレームワーク | TypeScript + React + Vite + Tailwind CSS | 4ペイン構成のUI、型安全なスキーマ編集、レスポンシブ管理 |
-| 描画・マルチタッチ入力 | HTML5 Canvas 2D + Pointer Events API | 60fpsワイヤーフレーム描画、最大10点マルチタッチ・マウス統合入力 |
+| 描画・マルチタッチ入力 | Three.js (`WebGLRenderer` + `OrthographicCamera`) + Pointer Events API | 60fpsワイヤーフレーム描画、最大10点マルチタッチ・マウス統合入力 |
 | 状態管理・履歴 | Zustand + Immer（または Command Pattern） | 編集ドキュメント状態、Undo/Redo、選択状態、実行スナップショット分離 |
 | ローカルファイルI/O | File System Access API + Blob/Input フォールバック | `.vpad.json` の保存・上書き保存・読み込み |
 | P2P同期通信 | `trystero`（WebRTC DataChannel） | サーバーレスでのルーム開設、ピア接続管理、JSONスナップショット配信 |

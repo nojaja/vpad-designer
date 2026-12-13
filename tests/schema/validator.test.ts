@@ -49,7 +49,18 @@ describe('validateProject', () => {
     if (result.ok) {
       expect(result.project.meta.id).toBe('sample-test');
       expect(result.project.controls).toHaveLength(1);
+      expect(result.project.controls[0]?.layer).toBe('left');
+      expect(result.project.canvas.allowOrientationSwitch).toBe(true);
     }
+  });
+
+  test('不正な layer 値を拒否する', () => {
+    const invalid = {
+      ...validBaseProject,
+      controls: [{ ...validBaseProject.controls[0], layer: 'top' }],
+    };
+    const result = validateProject(invalid);
+    expect(result.ok).toBe(false);
   });
 
   test.each([

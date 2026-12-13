@@ -1,6 +1,14 @@
 import type { ReactNode } from 'react';
 import { DEVICE_PRESETS } from '../schema/presets.ts';
-import type { ActionTrigger, ActionType, ActorNode, ActorType, ControlNode, ControlType } from '../schema/types.ts';
+import type {
+  ActionTrigger,
+  ActionType,
+  ActorNode,
+  ActorType,
+  ControlLayer,
+  ControlNode,
+  ControlType,
+} from '../schema/types.ts';
 import { useEditorStore } from './store/editorStore.ts';
 
 const ACTOR_TYPE_LABELS: Record<ActorType, string> = {
@@ -125,6 +133,15 @@ function CanvasInspector() {
         >
           向き切替: {canvas.orientation === 'portrait' ? '縦持ち (Portrait)' : '横持ち (Landscape)'}
         </button>
+
+        <label className="mb-2 flex items-center gap-2 text-xs text-slate-300">
+          <input
+            type="checkbox"
+            checked={canvas.allowOrientationSwitch !== false}
+            onChange={(e) => updateCanvas({ allowOrientationSwitch: e.target.checked })}
+          />
+          <span>クライアント側での縦横切り替えを許可</span>
+        </label>
 
         <Field label="端末プリセット">
           <select
@@ -297,6 +314,7 @@ interface ControlInspectorProps {
 function ControlInspector(props: ControlInspectorProps) {
   const { control, actors } = props;
   const updateControl = useEditorStore((s) => s.updateControl);
+  const changeControlLayer = useEditorStore((s) => s.changeControlLayer);
   const t = control.transform;
   const app = control.appearance;
   const beh = control.behavior ?? {};
@@ -316,9 +334,20 @@ function ControlInspector(props: ControlInspectorProps) {
       <h3 className="text-xs font-semibold text-slate-200">Control: {control.name}</h3>
 
       <section className="space-y-2 border-b border-slate-800 pb-3">
-        <div className="text-[10px] font-semibold uppercase text-slate-500">Transform</div>
+        <div className="text-[10px] font-semibold uppercase text-slate-500">Layer &amp; Transform</div>
+        <Field label="所属レイヤー（配置起点）">
+          <select
+            className={INPUT_CLS}
+            value={control.layer ?? 'left'}
+            onChange={(e) => changeControlLayer(control.id, e.target.value as ControlLayer)}
+          >
+            <option value="left">左側レイヤー (左下起点)</option>
+            <option value="center">中央レイヤー (中央下起点)</option>
+            <option value="right">右側レイヤー (右下起点)</option>
+          </select>
+        </Field>
         <div className="grid grid-cols-2 gap-2">
-          <Field label="X">
+          <Field label="X (起点相対)">
             <input
               type="number"
               className={INPUT_CLS}
@@ -326,7 +355,7 @@ function ControlInspector(props: ControlInspectorProps) {
               onChange={(e) => patchTransform({ x: Number(e.target.value) })}
             />
           </Field>
-          <Field label="Y">
+          <Field label="Y (起点相対)">
             <input
               type="number"
               className={INPUT_CLS}

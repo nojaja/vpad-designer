@@ -3,9 +3,17 @@ import { saveProjectToFile } from '../io/fileAccess.ts';
 import { InputRouter } from '../runtime/InputRouter.ts';
 import { startRuntimeLoop } from '../runtime/runLoop.ts';
 import { VPadRuntime } from '../runtime/VPadRuntime.ts';
-import { WireframeRenderer } from '../runtime/WireframeRenderer.ts';
+import { type EditOverlayData, WireframeRenderer } from '../runtime/WireframeRenderer.ts';
+import { toAbsolutePosition, toLayerRelativePosition } from '../schema/layout.ts';
+import { DEVICE_PRESETS } from '../schema/presets.ts';
 import type { ActorType, ControlNode, ControlType, VPadProject } from '../schema/types.ts';
-import { computeSmartSnap, getControlBox, hitTestEditorElements, snapValue } from './canvasGeometry.ts';
+import {
+  computeFittedCanvasSize,
+  computeSmartSnap,
+  getControlBox,
+  hitTestEditorElements,
+  snapValue,
+} from './canvasGeometry.ts';
 import { cloneProject, type EditorSelection, type EditorStoreState, useEditorStore } from './store/editorStore.ts';
 
 /**
@@ -56,12 +64,20 @@ interface EditDragSession {
  * @param canvas HTMLCanvasElement
  * @param clientX ブラウザX座標
  * @param clientY ブラウザY座標
+ * @param logicalW 論理キャンバス幅
+ * @param logicalH 論理キャンバス高さ
  * @returns 論理座標 (x, y)
  */
-function toLogicalCoords(canvas: HTMLCanvasElement, clientX: number, clientY: number): { x: number; y: number } {
+function toLogicalCoords(
+  canvas: HTMLCanvasElement,
+  clientX: number,
+  clientY: number,
+  logicalW: number,
+  logicalH: number,
+): { x: number; y: number } {
   const rect = canvas.getBoundingClientRect();
-  const scaleX = canvas.width / Math.max(1, rect.width);
-  const scaleY = canvas.height / Math.max(1, rect.height);
+  const scaleX = logicalW / Math.max(1, rect.width);
+  const scaleY = logicalH / Math.max(1, rect.height);
   return { x: (clientX - rect.left) * scaleX, y: (clientY - rect.top) * scaleY };
 }
 
@@ -104,14 +120,15 @@ function createDragSession(
   }
   const ctrl = doc.controls.find((c) => c.id === id);
   if (!ctrl) return null;
+  const abs = toAbsolutePosition(ctrl.transform.x, ctrl.transform.y, ctrl.layer, doc.canvas.width, doc.canvas.height);
   return {
     mode,
     kind,
     id,
     startClientX: pt.x,
     startClientY: pt.y,
-    origX: ctrl.transform.x,
-    origY: ctrl.transform.y,
+    origX: abs.x,
+    origY: abs.y,
     origR: ctrl.transform.r ?? 34,
     origW: ctrl.transform.w ?? 120,
     origH: ctrl.transform.h ?? 34,
@@ -121,66 +138,26 @@ function createDragSession(
 }
 
 /**
- * 1. 処理名: 編集モード選択枠・ガイド線描画
- * 2. 処理概要: 選択中コントロールの青枠・リサイズハンドルおよびスマートガイド線を描画する
- * 3. 実装理由: 実行モードでは呼ばれない編集専用オーバーレイを分離して複雑度を抑えるため
+ * 1. 処理名: 編集オーバーレイデータ生成
+ * 2. 処理概要: 選択中コントロールのバウンディングボックスとスマートガイド座標をまとめる
+ * 3. 実装理由: Three.js の WireframeRenderer へ渡す編集ガイドを構築するため
  *
- * @param ctx Canvas 2D コンテキスト
  * @param doc プロジェクト定義
  * @param selection 選択状態
  * @param guides スマートガイド座標
- * @returns なし
+ * @returns EditOverlayData
  */
-function drawEditOverlay(
-  ctx: CanvasRenderingContext2D,
-  doc: VPadProject,
-  selection: EditorSelection,
-  guides: GuideCoords,
-): void {
+function buildEditOverlayData(doc: VPadProject, selection: EditorSelection, guides: GuideCoords): EditOverlayData {
+  const boxes: EditOverlayData['boxes'] = [];
   if (selection.kind === 'control') {
     for (const id of selection.ids) {
       const ctrl = doc.controls.find((c) => c.id === id);
       if (!ctrl) continue;
-      const box = getControlBox(ctrl);
-      ctx.save();
-      ctx.strokeStyle = '#2563eb';
-      ctx.lineWidth = 1.5;
-      ctx.strokeRect(box.x - 2, box.y - 2, box.w + 4, box.h + 4);
-      ctx.fillStyle = '#2563eb';
-      ctx.fillRect(box.x + box.w - 3, box.y + box.h - 3, 8, 8);
-      ctx.restore();
+      const box = getControlBox(ctrl, doc.canvas.width, doc.canvas.height);
+      boxes.push({ x: box.x, y: box.y, w: box.w, h: box.h });
     }
   }
-  drawGuideLines(ctx, doc.canvas.width, doc.canvas.height, guides);
-}
-
-/**
- * 1. 処理名: スマートガイド線描画ヘルパー
- * 2. 処理概要: 水平・垂直のスマートガイド破線を描画する
- * 3. 実装理由: drawEditOverlay の認知的複雑度を低く保つため
- *
- * @param ctx Canvas 2D コンテキスト
- * @param width キャンバス幅
- * @param height キャンバス高さ
- * @param guides ガイド座標
- * @returns なし
- */
-function drawGuideLines(ctx: CanvasRenderingContext2D, width: number, height: number, guides: GuideCoords): void {
-  if (guides.x === null && guides.y === null) return;
-  ctx.save();
-  ctx.strokeStyle = '#ec4899';
-  ctx.setLineDash([3, 3]);
-  ctx.beginPath();
-  if (guides.x !== null) {
-    ctx.moveTo(guides.x, 0);
-    ctx.lineTo(guides.x, height);
-  }
-  if (guides.y !== null) {
-    ctx.moveTo(0, guides.y);
-    ctx.lineTo(width, guides.y);
-  }
-  ctx.stroke();
-  ctx.restore();
+  return { boxes, guideX: guides.x, guideY: guides.y };
 }
 
 /**
@@ -281,13 +258,21 @@ function handleEditorKeyDown(e: KeyboardEvent, store: EditorStoreState): void {
  * @param pt 論理座標
  * @param selection 選択状態
  * @param controls コントロール配列
+ * @param canvasW 論理キャンバス幅
+ * @param canvasH 論理キャンバス高さ
  * @returns ヒットしたコントロールID（なければ null）
  */
-function hitTestResizeHandle(pt: LogicalPoint, selection: EditorSelection, controls: ControlNode[]): string | null {
+function hitTestResizeHandle(
+  pt: LogicalPoint,
+  selection: EditorSelection,
+  controls: ControlNode[],
+  canvasW: number,
+  canvasH: number,
+): string | null {
   if (selection.kind !== 'control' || selection.ids.length !== 1) return null;
   const ctrl = controls.find((c) => c.id === selection.ids[0]);
   if (!ctrl) return null;
-  const box = getControlBox(ctrl);
+  const box = getControlBox(ctrl, canvasW, canvasH);
   return Math.hypot(pt.x - (box.x + box.w), pt.y - (box.y + box.h)) <= 10 ? ctrl.id : null;
 }
 
@@ -335,6 +320,113 @@ function applyControlResize(
 }
 
 /**
+ * 1. 処理名: Chrome風デバイスツールバープロパティ型
+ * 2. 処理概要: 端末プリセット・サイズ・向き・ズーム・実行状態を受け取る
+ * 3. 実装理由: CanvasViewport の複雑度を抑えツールバーUIを分離するため
+ */
+interface DeviceToolbarProps {
+  width: number;
+  height: number;
+  orientation: 'portrait' | 'landscape';
+  zoom: number;
+  isRunning: boolean;
+  onSelectPreset: (w: number, h: number, orientation: 'portrait' | 'landscape') => void;
+  onChangeSize: (w: number, h: number) => void;
+  onToggleOrientation: () => void;
+  onChangeZoom: (zoom: number) => void;
+}
+
+/**
+ * 1. 処理名: Chrome DevTools 風デバイスツールバー
+ * 2. 処理概要: キャンバス最上部に端末プリセット選択・幅高さ入力・縦横切替・ズームを表示する
+ * 3. 実装理由: 設計確認用の端末サイズをブラウザのデバイスツールバーと同等の操作感で切り替えるため
+ *
+ * @param props DeviceToolbarProps
+ * @returns JSX要素
+ */
+function DeviceToolbar(props: DeviceToolbarProps) {
+  const {
+    width,
+    height,
+    orientation,
+    zoom,
+    isRunning,
+    onSelectPreset,
+    onChangeSize,
+    onToggleOrientation,
+    onChangeZoom,
+  } = props;
+  const matchedPreset = DEVICE_PRESETS.find((p) => p.width === width && p.height === height)?.id ?? 'custom';
+
+  return (
+    <div className="flex w-full shrink-0 items-center justify-center gap-2 border-b border-slate-800 bg-slate-900 px-3 py-1.5 text-xs text-slate-200">
+      <span className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">Preview Device:</span>
+      <select
+        disabled={isRunning}
+        value={matchedPreset}
+        onChange={(e) => {
+          const preset = DEVICE_PRESETS.find((p) => p.id === e.target.value);
+          if (preset) onSelectPreset(preset.width, preset.height, preset.orientation);
+        }}
+        className="rounded border border-slate-700 bg-slate-800 px-2 py-0.5 text-xs text-slate-100 disabled:opacity-50"
+      >
+        {matchedPreset === 'custom' && <option value="custom">Responsive (Custom)</option>}
+        {DEVICE_PRESETS.map((p) => (
+          <option key={p.id} value={p.id}>
+            {p.label}
+          </option>
+        ))}
+      </select>
+
+      <div className="flex items-center gap-1">
+        <input
+          type="number"
+          disabled={isRunning}
+          value={width}
+          min={240}
+          max={1920}
+          onChange={(e) => onChangeSize(Math.max(240, Number(e.target.value) || width), height)}
+          className="w-14 rounded border border-slate-700 bg-slate-800 px-1.5 py-0.5 text-center font-mono text-xs text-slate-100 disabled:opacity-50"
+          title="確認用 幅 (px)"
+        />
+        <span className="text-slate-500">×</span>
+        <input
+          type="number"
+          disabled={isRunning}
+          value={height}
+          min={240}
+          max={1920}
+          onChange={(e) => onChangeSize(width, Math.max(240, Number(e.target.value) || height))}
+          className="w-14 rounded border border-slate-700 bg-slate-800 px-1.5 py-0.5 text-center font-mono text-xs text-slate-100 disabled:opacity-50"
+          title="確認用 高さ (px)"
+        />
+      </div>
+
+      <button
+        type="button"
+        disabled={isRunning}
+        onClick={onToggleOrientation}
+        className="rounded border border-slate-700 bg-slate-800 px-2 py-0.5 text-xs text-sky-300 hover:bg-slate-700 disabled:opacity-50"
+        title="縦横切り替え (Rotate)"
+      >
+        ↻ {orientation === 'portrait' ? '縦' : '横'}
+      </button>
+
+      <select
+        value={zoom}
+        onChange={(e) => onChangeZoom(Number(e.target.value))}
+        className="rounded border border-slate-700 bg-slate-800 px-1.5 py-0.5 text-xs text-slate-300"
+        title="表示倍率"
+      >
+        <option value={0.75}>75%</option>
+        <option value={1}>100%</option>
+        <option value={1.25}>125%</option>
+      </select>
+    </div>
+  );
+}
+
+/**
  * 1. 処理名: 中央 Device Frame キャンバスコンポーネント
  * 2. 処理概要: 編集モード（D&D配置・移動・リサイズ・ショートカット）と実行モード（60fpsシミュレーター）を切り替えて描画する
  * 3. 実装理由: PC編集プレビューとPC実行検証を同一の WireframeRenderer でシームレスに提供するため
@@ -343,14 +435,40 @@ function applyControlResize(
  */
 export function CanvasViewport() {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const containerRef = useRef<HTMLDivElement | null>(null);
   const dragRef = useRef<EditDragSession | null>(null);
   const routerRef = useRef<InputRouter | null>(null);
   const rendererRef = useRef(new WireframeRenderer());
   const [guides, setGuides] = useState<{ x: number | null; y: number | null }>({ x: null, y: null });
   const [lastLog, setLastLog] = useState<string>('Ready');
+  const [zoom, setZoom] = useState<number>(1);
+  const [containerBounds, setContainerBounds] = useState<{ maxW: number; maxH: number }>({
+    maxW: 1200,
+    maxH: 600,
+  });
 
   const store = useEditorStore();
   const { draftDocument, lastRunSnapshot, isRunning, displayOptions, selection, snapToGrid } = store;
+
+  useEffect(() => {
+    const el = containerRef.current;
+    if (!el) return;
+    const updateBounds = () => {
+      const maxW = Math.max(180, el.clientWidth - 72);
+      const maxH = Math.max(180, Math.min(el.clientHeight - 88, window.innerHeight * 0.72));
+      setContainerBounds({ maxW, maxH });
+    };
+    updateBounds();
+    if (typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver(updateBounds);
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, []);
+
+  useEffect(() => {
+    const renderer = rendererRef.current;
+    return () => renderer.dispose();
+  }, []);
 
   useEffect(() => {
     if (!isRunning || !lastRunSnapshot) {
@@ -378,12 +496,15 @@ export function CanvasViewport() {
 
   useEffect(() => {
     if (isRunning) return;
-    const ctx = canvasRef.current?.getContext('2d');
-    if (!ctx) return;
+    const canvas = canvasRef.current;
+    if (!canvas) return;
 
     const previewRuntime = new VPadRuntime(draftDocument);
-    rendererRef.current.render(ctx, previewRuntime, new InputRouter(previewRuntime).getVisualState(), displayOptions);
-    drawEditOverlay(ctx, draftDocument, selection, guides);
+    const editOverlay = buildEditOverlayData(draftDocument, selection, guides);
+    rendererRef.current.renderToCanvas(canvas, previewRuntime, new InputRouter(previewRuntime).getVisualState(), {
+      ...displayOptions,
+      editOverlay,
+    });
   }, [isRunning, draftDocument, displayOptions, selection, guides]);
 
   useEffect(() => {
@@ -399,7 +520,13 @@ export function CanvasViewport() {
     const raw = e.dataTransfer.getData('application/vpad-item');
     if (!raw) return;
     const payload = JSON.parse(raw) as { kind: 'actor' | 'control'; type: string };
-    const pt = toLogicalCoords(canvasRef.current, e.clientX, e.clientY);
+    const pt = toLogicalCoords(
+      canvasRef.current,
+      e.clientX,
+      e.clientY,
+      draftDocument.canvas.width,
+      draftDocument.canvas.height,
+    );
     const x = snapValue(pt.x, snapToGrid);
     const y = snapValue(pt.y, snapToGrid);
     if (payload.kind === 'actor') store.addActor(payload.type as ActorType, x, y);
@@ -409,7 +536,9 @@ export function CanvasViewport() {
   const resolvePointerContext = (e: PointerEvent<HTMLCanvasElement>) => {
     const canvas = canvasRef.current;
     if (!canvas) return null;
-    return { canvas, pt: toLogicalCoords(canvas, e.clientX, e.clientY) };
+    const w = isRunning && lastRunSnapshot ? lastRunSnapshot.canvas.width : draftDocument.canvas.width;
+    const h = isRunning && lastRunSnapshot ? lastRunSnapshot.canvas.height : draftDocument.canvas.height;
+    return { canvas, pt: toLogicalCoords(canvas, e.clientX, e.clientY, w, h) };
   };
 
   const handlePointerDown = (e: PointerEvent<HTMLCanvasElement>) => {
@@ -421,14 +550,15 @@ export function CanvasViewport() {
       return;
     }
 
-    const resizeId = hitTestResizeHandle(ctxPt.pt, selection, draftDocument.controls);
+    const { width: cw, height: ch } = draftDocument.canvas;
+    const resizeId = hitTestResizeHandle(ctxPt.pt, selection, draftDocument.controls, cw, ch);
     if (resizeId) {
       ctxPt.canvas.setPointerCapture(e.pointerId);
       dragRef.current = createDragSession('resize', 'control', resizeId, ctxPt.pt, draftDocument);
       return;
     }
 
-    const hit = hitTestEditorElements(ctxPt.pt.x, ctxPt.pt.y, draftDocument.controls, draftDocument.actors);
+    const hit = hitTestEditorElements(ctxPt.pt.x, ctxPt.pt.y, draftDocument.controls, draftDocument.actors, cw, ch);
     if (!hit) {
       store.selectCanvas();
       return;
@@ -464,14 +594,18 @@ export function CanvasViewport() {
     const ctrl = draftDocument.controls.find((c) => c.id === drag.id);
     if (!ctrl) return;
     if (drag.mode === 'move') {
+      const { width: cw, height: ch } = draftDocument.canvas;
       const smart = computeSmartSnap(
         drag.id,
         snapValue(drag.origX + dx, snapToGrid),
         snapValue(drag.origY + dy, snapToGrid),
         draftDocument.controls,
+        cw,
+        ch,
       );
       setGuides({ x: smart.guideX, y: smart.guideY });
-      store.updateControl(drag.id, { transform: { ...ctrl.transform, x: smart.x, y: smart.y } }, false);
+      const rel = toLayerRelativePosition(smart.x, smart.y, ctrl.layer, cw, ch);
+      store.updateControl(drag.id, { transform: { ...ctrl.transform, x: rel.x, y: rel.y } }, false);
     } else {
       applyControlResize(ctrl, drag, dx, dy, store.updateControl);
     }
@@ -491,33 +625,67 @@ export function CanvasViewport() {
     setGuides({ x: null, y: null });
   };
 
-  return (
-    <main className="relative flex flex-1 flex-col items-center justify-center overflow-auto bg-slate-950 p-6">
-      <div className="mb-2 flex items-center gap-3 text-xs text-slate-400">
-        <span>{draftDocument.meta.name}</span>
-        <span>•</span>
-        <span>
-          {draftDocument.canvas.width}×{draftDocument.canvas.height} ({draftDocument.canvas.orientation})
-        </span>
-        {isRunning && (
-          <span className="rounded bg-emerald-500/20 px-2 py-0.5 text-emerald-300">WASD + Pointer Live: {lastLog}</span>
-        )}
-      </div>
+  const activeCanvasW = isRunning && lastRunSnapshot ? lastRunSnapshot.canvas.width : draftDocument.canvas.width;
+  const activeCanvasH = isRunning && lastRunSnapshot ? lastRunSnapshot.canvas.height : draftDocument.canvas.height;
+  const fittedSize = computeFittedCanvasSize(activeCanvasW, activeCanvasH, containerBounds.maxW, containerBounds.maxH);
 
-      <div className="rounded-3xl border-4 border-slate-700 bg-slate-900 p-3 shadow-2xl">
-        <canvas
-          ref={canvasRef}
-          width={draftDocument.canvas.width}
-          height={draftDocument.canvas.height}
-          onDragOver={(e) => !isRunning && e.preventDefault()}
-          onDrop={handleDrop}
-          onPointerDown={handlePointerDown}
-          onPointerMove={handlePointerMove}
-          onPointerUp={handlePointerUp}
-          onPointerCancel={handlePointerUp}
-          className="block max-h-[75vh] max-w-full cursor-crosshair touch-none rounded-xl bg-white"
-          style={{ aspectRatio: `${draftDocument.canvas.width} / ${draftDocument.canvas.height}` }}
-        />
+  return (
+    <main className="relative flex flex-1 flex-col overflow-hidden bg-slate-950">
+      <DeviceToolbar
+        width={draftDocument.canvas.width}
+        height={draftDocument.canvas.height}
+        orientation={draftDocument.canvas.orientation}
+        zoom={zoom}
+        isRunning={isRunning}
+        onSelectPreset={(width, height, orientation) => store.updateCanvas({ width, height, orientation })}
+        onChangeSize={(width, height) =>
+          store.updateCanvas({ width, height, orientation: width >= height ? 'landscape' : 'portrait' })
+        }
+        onToggleOrientation={() =>
+          store.updateCanvas({
+            orientation: draftDocument.canvas.orientation === 'portrait' ? 'landscape' : 'portrait',
+            width: draftDocument.canvas.height,
+            height: draftDocument.canvas.width,
+          })
+        }
+        onChangeZoom={setZoom}
+      />
+
+      <div ref={containerRef} className="flex flex-1 flex-col items-center justify-center overflow-auto p-6">
+        <div className="mb-2 flex items-center gap-3 text-xs text-slate-400">
+          <span>{draftDocument.meta.name}</span>
+          <span>•</span>
+          <span>
+            設計確認用フレーム: {draftDocument.canvas.width}×{draftDocument.canvas.height}
+          </span>
+          {isRunning && (
+            <span className="rounded bg-emerald-500/20 px-2 py-0.5 text-emerald-300">
+              WASD + Pointer Live: {lastLog}
+            </span>
+          )}
+        </div>
+
+        <div
+          className="rounded-3xl border-4 border-slate-700 bg-slate-900 p-3 shadow-2xl transition-transform"
+          style={{ transform: `scale(${zoom})`, transformOrigin: 'center center' }}
+        >
+          <canvas
+            ref={canvasRef}
+            width={activeCanvasW}
+            height={activeCanvasH}
+            onDragOver={(e) => !isRunning && e.preventDefault()}
+            onDrop={handleDrop}
+            onPointerDown={handlePointerDown}
+            onPointerMove={handlePointerMove}
+            onPointerUp={handlePointerUp}
+            onPointerCancel={handlePointerUp}
+            className="block cursor-crosshair touch-none rounded-xl bg-white"
+            style={{
+              width: `${fittedSize.width}px`,
+              height: `${fittedSize.height}px`,
+            }}
+          />
+        </div>
       </div>
     </main>
   );

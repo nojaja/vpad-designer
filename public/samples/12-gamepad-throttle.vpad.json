@@ -4,14 +4,33 @@
     "id": "gamepad-throttle",
     "name": "12. ゲームパッド配色＋アナログスロットル型",
     "description": "4色クラスタ＋ピル型ボタン、乗車時の紫ブレーキ＋アナログアクセルスライダー（右端1/4フル）、右上 [•••] メニュー（サブスティック・浮遊/固定・左利き反転・端末配列切替）を備える。",
-    "tags": ["landscape", "gamepad", "analog-slider", "left-handed", "layout-variant"]
+    "tags": [
+      "landscape",
+      "gamepad",
+      "analog-slider",
+      "left-handed",
+      "layout-variant"
+    ]
   },
   "canvas": {
     "orientation": "landscape",
     "width": 760,
     "height": 440,
-    "safeArea": { "top": 10, "right": 14, "bottom": 10, "left": 14 },
-    "hudClearanceZones": [{ "x": 0, "y": 0, "w": 760, "h": 52 }]
+    "safeArea": {
+      "top": 10,
+      "right": 14,
+      "bottom": 10,
+      "left": 14
+    },
+    "hudClearanceZones": [
+      {
+        "x": 0,
+        "y": 0,
+        "w": 760,
+        "h": 52
+      }
+    ],
+    "allowOrientationSwitch": true
   },
   "initialState": {
     "inVehicle": false,
@@ -22,157 +41,553 @@
     "paused": false
   },
   "actors": [
-    { "id": "player_1", "type": "actor_player", "name": "プレイヤー", "x": 260, "y": 220, "props": { "speed": 185, "maxHp": 100, "maxAmmo": 24 } },
-    { "id": "car_1", "type": "actor_vehicle", "name": "駐車車両", "x": 330, "y": 215, "angle": 0, "props": { "maxSpeed": 340, "steerRate": 3.0 } },
-    { "id": "enemy_1", "type": "actor_enemy", "name": "敵A", "x": 520, "y": 170, "props": { "maxHp": 60, "patrolSpeed": 45, "respawn": true } }
+    {
+      "id": "player_1",
+      "type": "actor_player",
+      "name": "プレイヤー",
+      "x": 260,
+      "y": 220,
+      "props": {
+        "speed": 185,
+        "maxHp": 100,
+        "maxAmmo": 24,
+        "weapons": ["PISTOL", "SMG", "ROCKET", "FLAME"]
+      }
+    },
+    {
+      "id": "car_1",
+      "type": "actor_vehicle",
+      "name": "駐車車両",
+      "x": 330,
+      "y": 215,
+      "angle": 0,
+      "props": {
+        "maxSpeed": 340,
+        "steerRate": 3
+      }
+    },
+    {
+      "id": "enemy_1",
+      "type": "actor_enemy",
+      "name": "敵A",
+      "x": 520,
+      "y": 170,
+      "props": {
+        "maxHp": 60,
+        "patrolSpeed": 45,
+        "respawn": true
+      }
+    }
   ],
   "controls": [
     {
       "id": "gp_move",
       "type": "ui_move_stick",
       "name": "左移動/操舵スティック",
-      "transform": { "x": 112, "y": 340, "r": 56, "knobR": 23, "mirrorOnLeftHanded": true },
-      "appearance": { "shape": "circle", "label": "MOVE", "color": "#2563eb" },
-      "behavior": { "floating": true, "touchArea": { "x": 0, "y": 60, "w": 334, "h": 380 } },
-      "actions": { "onMove": { "type": "move_or_steer" } },
+      "transform": {
+        "x": 112,
+        "y": -100,
+        "r": 56,
+        "knobR": 23,
+        "mirrorOnLeftHanded": true
+      },
+      "appearance": {
+        "shape": "circle",
+        "label": "MOVE",
+        "color": "#2563eb"
+      },
+      "behavior": {
+        "floating": true,
+        "touchArea": {
+          "x": 0,
+          "y": -380,
+          "w": 334,
+          "h": 380
+        }
+      },
+      "actions": {
+        "onMove": {
+          "type": "move_or_steer"
+        }
+      },
       "stateOverrides": [
-        { "when": "state.inVehicle", "patch": { "appearance.label": "STEER" } },
-        { "when": "!state.floatingStick", "patch": { "behavior.floating": false, "appearance.label": "MOVE [FIX]" } },
-        { "when": "state.inVehicle && !state.floatingStick", "patch": { "appearance.label": "STEER [FIX]" } }
-      ]
+        {
+          "when": "state.inVehicle",
+          "patch": {
+            "appearance.label": "STEER"
+          }
+        },
+        {
+          "when": "!state.floatingStick",
+          "patch": {
+            "behavior.floating": false,
+            "appearance.label": "MOVE [FIX]"
+          }
+        },
+        {
+          "when": "state.inVehicle && !state.floatingStick",
+          "patch": {
+            "appearance.label": "STEER [FIX]"
+          }
+        }
+      ],
+      "layer": "left"
     },
     {
       "id": "gp_sub_aim",
       "type": "ui_aim_stick",
       "name": "黄色サブスティック",
       "visibleWhen": "state.showAimStick",
-      "transform": { "x": 546, "y": 318, "r": 38, "knobR": 16, "mirrorOnLeftHanded": true },
-      "appearance": { "shape": "circle", "label": "AIM", "color": "#ca8a04", "annotation": "SUB AIM STICK" },
-      "behavior": { "outerFireThreshold": 0.62, "deadzone": 0.14 },
-      "actions": { "onMove": { "type": "rotate_vision" }, "onOuterHold": { "type": "fire_manual" } }
+      "transform": {
+        "x": -214,
+        "y": -122,
+        "r": 38,
+        "knobR": 16,
+        "mirrorOnLeftHanded": true
+      },
+      "appearance": {
+        "shape": "circle",
+        "label": "AIM",
+        "color": "#ca8a04",
+        "annotation": "SUB AIM STICK"
+      },
+      "behavior": {
+        "outerFireThreshold": 0.62,
+        "deadzone": 0.14
+      },
+      "actions": {
+        "onMove": {
+          "type": "rotate_vision"
+        },
+        "onOuterHold": {
+          "type": "fire_manual"
+        }
+      },
+      "layer": "right"
     },
     {
       "id": "gp_prev",
       "type": "ui_button",
       "name": "前切替ピル",
-      "transform": { "x": 112, "y": 254, "w": 74, "h": 30, "mirrorOnLeftHanded": true },
-      "appearance": { "shape": "pill", "label": "«", "subLabel": "PREV", "annotation": "L PILL" },
-      "actions": { "onPress": { "type": "cycle_weapon" } }
+      "transform": {
+        "x": 112,
+        "y": -186,
+        "w": 74,
+        "h": 30,
+        "mirrorOnLeftHanded": true
+      },
+      "appearance": {
+        "shape": "pill",
+        "label": "«",
+        "subLabel": "PREV",
+        "annotation": "L PILL"
+      },
+      "actions": {
+        "onPress": {
+          "type": "cycle_weapon"
+        }
+      },
+      "layer": "left"
     },
     {
       "id": "gp_pause",
       "type": "ui_button",
       "name": "ポーズピル",
-      "transform": { "x": 654, "y": 216, "w": 74, "h": 30, "mirrorOnLeftHanded": true },
-      "appearance": { "shape": "pill", "label": "⏸", "subLabel": "PAUSE", "annotation": "START PILL" },
-      "actions": { "onPress": { "type": "toggle_pause" } },
+      "transform": {
+        "x": -106,
+        "y": -224,
+        "w": 74,
+        "h": 30,
+        "mirrorOnLeftHanded": true
+      },
+      "appearance": {
+        "shape": "pill",
+        "label": "⏸",
+        "subLabel": "PAUSE",
+        "annotation": "START PILL"
+      },
+      "actions": {
+        "onPress": {
+          "type": "toggle_pause"
+        }
+      },
       "stateOverrides": [
-        { "when": "state.inVehicle && state.layoutVariant == 'tablet'", "patch": { "transform.y": 244 } },
-        { "when": "state.layoutVariant == 'phone'", "patch": { "transform.x": 112, "transform.y": 212, "appearance.annotation": "PHONE: LEFT PAUSE" } },
-        { "when": "state.paused", "patch": { "appearance.active": true } }
-      ]
+        {
+          "when": "state.inVehicle && state.layoutVariant == 'tablet'",
+          "patch": {
+            "transform.y": -196
+          }
+        },
+        {
+          "when": "state.layoutVariant == 'phone'",
+          "patch": {
+            "layer": "left",
+            "transform.x": 112,
+            "transform.y": -228,
+            "appearance.annotation": "PHONE: LEFT PAUSE"
+          }
+        },
+        {
+          "when": "state.paused",
+          "patch": {
+            "appearance.active": true
+          }
+        }
+      ],
+      "layer": "right"
     },
     {
       "id": "gp_next",
       "type": "ui_button",
       "name": "次切替ピル",
       "visibleWhen": "!state.inVehicle",
-      "transform": { "x": 654, "y": 256, "w": 74, "h": 30, "mirrorOnLeftHanded": true },
-      "appearance": { "shape": "pill", "label": "»", "subLabel": "NEXT" },
-      "actions": { "onPress": { "type": "cycle_weapon" } },
+      "transform": {
+        "x": -106,
+        "y": -184,
+        "w": 74,
+        "h": 30,
+        "mirrorOnLeftHanded": true
+      },
+      "appearance": {
+        "shape": "pill",
+        "label": "»",
+        "subLabel": "NEXT"
+      },
+      "actions": {
+        "onPress": {
+          "type": "cycle_weapon"
+        }
+      },
       "stateOverrides": [
-        { "when": "state.layoutVariant == 'phone'", "patch": { "transform.x": 644, "transform.y": 210 } }
-      ]
+        {
+          "when": "state.layoutVariant == 'phone'",
+          "patch": {
+            "transform.x": -116,
+            "transform.y": -230
+          }
+        }
+      ],
+      "layer": "right"
     },
     {
       "id": "gp_fire",
       "type": "ui_button",
       "name": "緑発砲ボタン",
-      "transform": { "x": 654, "y": 314, "r": 36, "mirrorOnLeftHanded": true },
-      "appearance": { "shape": "circle", "label": "◎", "subLabel": "FIRE", "color": "#16a34a", "primary": true, "annotation": "A: GREEN FIRE" },
-      "actions": { "onPress": { "type": "fire_manual" } },
+      "transform": {
+        "x": -106,
+        "y": -126,
+        "r": 36,
+        "mirrorOnLeftHanded": true
+      },
+      "appearance": {
+        "shape": "circle",
+        "label": "◎",
+        "subLabel": "FIRE",
+        "color": "#16a34a",
+        "primary": true,
+        "annotation": "A: GREEN FIRE"
+      },
+      "actions": {
+        "onPress": {
+          "type": "fire_manual"
+        }
+      },
       "stateOverrides": [
-        { "when": "state.layoutVariant == 'phone'", "patch": { "transform.x": 676, "transform.y": 322 } }
-      ]
+        {
+          "when": "state.layoutVariant == 'phone'",
+          "patch": {
+            "transform.x": -84,
+            "transform.y": -118
+          }
+        }
+      ],
+      "layer": "right"
     },
     {
       "id": "gp_jump",
       "type": "ui_button",
       "name": "赤ジャンプ/HBボタン",
-      "transform": { "x": 594, "y": 352, "r": 25, "mirrorOnLeftHanded": true },
-      "appearance": { "shape": "circle", "label": "↑", "subLabel": "JUMP", "color": "#dc2626", "annotation": "B: JUMP" },
-      "actions": { "onPress": { "type": "jump" }, "onHold": { "type": "handbrake" } },
+      "transform": {
+        "x": -166,
+        "y": -88,
+        "r": 25,
+        "mirrorOnLeftHanded": true
+      },
+      "appearance": {
+        "shape": "circle",
+        "label": "↑",
+        "subLabel": "JUMP",
+        "color": "#dc2626",
+        "annotation": "B: JUMP"
+      },
+      "actions": {
+        "onPress": {
+          "type": "jump"
+        },
+        "onHold": {
+          "type": "handbrake"
+        }
+      },
       "stateOverrides": [
-        { "when": "state.inVehicle", "patch": { "appearance.label": "P", "appearance.subLabel": "HB", "behavior.holdable": true, "appearance.annotation": "B: HANDBRAKE" } },
-        { "when": "state.layoutVariant == 'phone'", "patch": { "transform.x": 612, "transform.y": 358, "transform.r": 24 } }
-      ]
+        {
+          "when": "state.inVehicle",
+          "patch": {
+            "appearance.label": "P",
+            "appearance.subLabel": "HB",
+            "behavior.holdable": true,
+            "appearance.annotation": "B: HANDBRAKE"
+          }
+        },
+        {
+          "when": "state.layoutVariant == 'phone'",
+          "patch": {
+            "transform.x": -148,
+            "transform.y": -82,
+            "transform.r": 24
+          }
+        }
+      ],
+      "layer": "right"
     },
     {
       "id": "gp_enter",
       "type": "ui_button",
       "name": "乗降ボタン",
-      "transform": { "x": 716, "y": 294, "r": 22, "mirrorOnLeftHanded": true },
-      "appearance": { "shape": "circle", "label": "🚗", "subLabel": "CAR", "color": "#64748b" },
-      "actions": { "onPress": { "type": "toggle_vehicle" } },
+      "transform": {
+        "x": -44,
+        "y": -146,
+        "r": 22,
+        "mirrorOnLeftHanded": true
+      },
+      "appearance": {
+        "shape": "circle",
+        "label": "🚗",
+        "subLabel": "CAR",
+        "color": "#64748b"
+      },
+      "actions": {
+        "onPress": {
+          "type": "toggle_vehicle"
+        }
+      },
       "stateOverrides": [
-        { "when": "near('vehicle', 105) && !state.inVehicle", "patch": { "appearance.contextMode": true } },
-        { "when": "state.inVehicle", "patch": { "appearance.label": "🚶", "appearance.subLabel": "EXIT" } },
-        { "when": "state.layoutVariant == 'phone'", "patch": { "transform.x": 658, "transform.y": 260 } }
-      ]
+        {
+          "when": "near('vehicle', 105) && !state.inVehicle",
+          "patch": {
+            "appearance.contextMode": true
+          }
+        },
+        {
+          "when": "state.inVehicle",
+          "patch": {
+            "appearance.label": "🚶",
+            "appearance.subLabel": "EXIT"
+          }
+        },
+        {
+          "when": "state.layoutVariant == 'phone'",
+          "patch": {
+            "transform.x": -102,
+            "transform.y": -180
+          }
+        }
+      ],
+      "layer": "right"
     },
     {
       "id": "gp_horn",
       "type": "ui_button",
       "name": "クラクション",
-      "transform": { "x": 716, "y": 348, "r": 22, "mirrorOnLeftHanded": true },
-      "appearance": { "shape": "circle", "label": "🔊", "subLabel": "HORN", "color": "#64748b" },
-      "actions": { "onPress": { "type": "horn" } },
+      "transform": {
+        "x": -44,
+        "y": -92,
+        "r": 22,
+        "mirrorOnLeftHanded": true
+      },
+      "appearance": {
+        "shape": "circle",
+        "label": "🔊",
+        "subLabel": "HORN",
+        "color": "#64748b"
+      },
+      "actions": {
+        "onPress": {
+          "type": "horn"
+        }
+      },
       "stateOverrides": [
-        { "when": "state.layoutVariant == 'phone'", "patch": { "transform.x": 614, "transform.y": 302 } }
-      ]
+        {
+          "when": "state.layoutVariant == 'phone'",
+          "patch": {
+            "transform.x": -146,
+            "transform.y": -138
+          }
+        }
+      ],
+      "layer": "right"
     },
     {
       "id": "gp_brake",
       "type": "ui_button",
       "name": "紫ブレーキ",
       "visibleWhen": "state.inVehicle",
-      "transform": { "x": 512, "y": 406, "r": 20, "mirrorOnLeftHanded": true },
-      "appearance": { "shape": "circle", "label": "≡", "subLabel": "BRK", "color": "#7c3aed", "annotation": "PURPLE BRAKE" },
-      "behavior": { "holdable": true },
-      "actions": { "onHold": { "type": "brake" } },
+      "transform": {
+        "x": -248,
+        "y": -34,
+        "r": 20,
+        "mirrorOnLeftHanded": true
+      },
+      "appearance": {
+        "shape": "circle",
+        "label": "≡",
+        "subLabel": "BRK",
+        "color": "#7c3aed",
+        "annotation": "PURPLE BRAKE"
+      },
+      "behavior": {
+        "holdable": true
+      },
+      "actions": {
+        "onHold": {
+          "type": "brake"
+        }
+      },
       "stateOverrides": [
-        { "when": "state.layoutVariant == 'phone'", "patch": { "transform.x": 522 } }
-      ]
+        {
+          "when": "state.layoutVariant == 'phone'",
+          "patch": {
+            "transform.x": -238
+          }
+        }
+      ],
+      "layer": "right"
     },
     {
       "id": "gp_gas",
       "type": "ui_slider",
       "name": "アナログアクセルスライダー",
       "visibleWhen": "state.inVehicle",
-      "transform": { "x": 634, "y": 406, "w": 186, "h": 34, "mirrorOnLeftHanded": true },
-      "appearance": { "shape": "pill", "label": "GAS SLIDER", "annotation": "ANALOG GAS (RIGHT 1/4 = FULL)" },
-      "behavior": { "axis": "x", "fullRatio": 0.75, "showPedalGlyph": true },
-      "actions": { "onValueChange": { "type": "analog_throttle" } },
+      "transform": {
+        "x": -126,
+        "y": -34,
+        "w": 186,
+        "h": 34,
+        "mirrorOnLeftHanded": true
+      },
+      "appearance": {
+        "shape": "pill",
+        "label": "GAS SLIDER",
+        "annotation": "ANALOG GAS (RIGHT 1/4 = FULL)"
+      },
+      "behavior": {
+        "axis": "x",
+        "fullRatio": 0.75,
+        "showPedalGlyph": true
+      },
+      "actions": {
+        "onValueChange": {
+          "type": "analog_throttle"
+        }
+      },
       "stateOverrides": [
-        { "when": "state.layoutVariant == 'phone'", "patch": { "transform.x": 642, "transform.w": 182 } }
-      ]
+        {
+          "when": "state.layoutVariant == 'phone'",
+          "patch": {
+            "transform.x": -118,
+            "transform.w": 182
+          }
+        }
+      ],
+      "layer": "right"
     },
     {
       "id": "gp_menu",
       "type": "ui_menu_button",
       "name": "オプションメニュー",
-      "transform": { "x": 726, "y": 30, "r": 17, "mirrorOnLeftHanded": false },
-      "appearance": { "shape": "circle", "label": "•••", "color": "#0f172a", "annotation": "••• MENU" },
+      "transform": {
+        "x": -34,
+        "y": -410,
+        "r": 17,
+        "mirrorOnLeftHanded": false
+      },
+      "appearance": {
+        "shape": "circle",
+        "label": "•••",
+        "color": "#0f172a",
+        "annotation": "••• MENU"
+      },
       "behavior": {
         "menuItems": [
-          { "id": "sub_stick", "label": "サブスティック表示", "action": { "type": "toggle_state", "params": { "key": "showAimStick" } } },
-          { "id": "float_stick", "label": "浮遊/固定原点", "action": { "type": "toggle_state", "params": { "key": "floatingStick" } } },
-          { "id": "left_hand", "label": "左利き反転", "action": { "type": "toggle_state", "params": { "key": "leftHanded" } } },
-          { "id": "device_var", "label": "端末配列切替", "action": { "type": "cycle_state", "params": { "key": "layoutVariant", "values": ["tablet", "phone"] } } },
-          { "id": "drive_preview", "label": "乗車モード切替", "action": { "type": "toggle_vehicle" } }
+          {
+            "id": "resume_game",
+            "label": "▶ Resume Game",
+            "action": {
+              "type": "set_state",
+              "params": {
+                "key": "paused",
+                "value": false
+              }
+            }
+          },
+          {
+            "id": "sub_stick",
+            "label": "サブスティック表示",
+            "action": {
+              "type": "toggle_state",
+              "params": {
+                "key": "showAimStick"
+              }
+            }
+          },
+          {
+            "id": "float_stick",
+            "label": "浮遊/固定原点",
+            "action": {
+              "type": "toggle_state",
+              "params": {
+                "key": "floatingStick"
+              }
+            }
+          },
+          {
+            "id": "left_hand",
+            "label": "左利き反転",
+            "action": {
+              "type": "toggle_state",
+              "params": {
+                "key": "leftHanded"
+              }
+            }
+          },
+          {
+            "id": "device_var",
+            "label": "端末配列切替",
+            "action": {
+              "type": "cycle_state",
+              "params": {
+                "key": "layoutVariant",
+                "values": [
+                  "tablet",
+                  "phone"
+                ]
+              }
+            }
+          },
+          {
+            "id": "drive_preview",
+            "label": "乗車モード切替",
+            "action": {
+              "type": "toggle_vehicle"
+            }
+          }
         ]
       },
-      "actions": { "onPress": { "type": "open_options_menu" } }
+      "actions": {
+        "onPress": {
+          "type": "open_options_menu"
+        }
+      },
+      "layer": "right"
     }
   ]
 }

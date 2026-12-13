@@ -1,8 +1,10 @@
 import { create } from 'zustand';
+import { inferLayerFromX, toAbsolutePosition, toLayerRelativePosition } from '../../schema/layout.ts';
 import { createDefaultActor, createDefaultControl, createEmptyProject } from '../../schema/presets.ts';
 import type {
   ActorNode,
   ActorType,
+  ControlLayer,
   ControlNode,
   ControlType,
   VPadCanvasConfig,
@@ -54,7 +56,8 @@ export interface EditorStoreState {
   addActor: (type: ActorType, x: number, y: number) => void;
   updateActor: (id: string, patch: Partial<ActorNode>, recordHistory?: boolean) => void;
   deleteActors: (ids: string[]) => void;
-  addControl: (type: ControlType, x: number, y: number) => void;
+  addControl: (type: ControlType, absX: number, absY: number, layer?: ControlLayer) => void;
+  changeControlLayer: (id: string, newLayer: ControlLayer) => void;
   updateControl: (id: string, patch: Partial<ControlNode>, recordHistory?: boolean) => void;
   commitHistorySnapshot: (beforeDoc: VPadProject) => void;
   deleteControls: (ids: string[]) => void;
@@ -204,12 +207,32 @@ export const useEditorStore = create<EditorStoreState>((set, get) => ({
       return { ...commitDraft(state, next, true), selection: { kind: 'canvas' } };
     }),
 
-  addControl: (type, x, y) =>
+  addControl: (type, absX, absY, targetLayer) =>
     set((state) => {
       const next = cloneProject(state.draftDocument);
+      const { width, height } = next.canvas;
+      const layer = targetLayer ?? inferLayerFromX(absX, width);
+      const rel = toLayerRelativePosition(absX, absY, layer, width, height);
       const id = `${type}_${Date.now().toString(36)}`;
-      next.controls.push(createDefaultControl(type, Math.round(x), Math.round(y), id));
+      next.controls.push(createDefaultControl(type, Math.round(rel.x), Math.round(rel.y), id, layer));
       return { ...commitDraft(state, next, true), selection: { kind: 'control', ids: [id] } };
+    }),
+
+  changeControlLayer: (id, newLayer) =>
+    set((state) => {
+      const next = cloneProject(state.draftDocument);
+      const { width, height } = next.canvas;
+      next.controls = next.controls.map((c) => {
+        if (c.id !== id) return c;
+        const abs = toAbsolutePosition(c.transform.x, c.transform.y, c.layer, width, height);
+        const rel = toLayerRelativePosition(abs.x, abs.y, newLayer, width, height);
+        return {
+          ...c,
+          layer: newLayer,
+          transform: { ...c.transform, x: Math.round(rel.x), y: Math.round(rel.y) },
+        };
+      });
+      return commitDraft(state, next, true);
     }),
 
   updateControl: (id, patch, recordHistory = true) =>

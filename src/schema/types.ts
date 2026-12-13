@@ -42,6 +42,7 @@ export interface RectBounds {
  */
 export interface VPadCanvasConfig {
   orientation: 'portrait' | 'landscape';
+  allowOrientationSwitch?: boolean;
   width: number;
   height: number;
   safeArea: SafeAreaInsets;
@@ -100,6 +101,13 @@ export interface ActorNode {
   locked?: boolean;
   props: ActorProps;
 }
+
+/**
+ * 1. 処理名: コントローラUI所属レイヤー型
+ * 2. 処理概要: コントローラUIの配置起点（左下・中央下・右下）を決定する3レイヤーを定義する
+ * 3. 実装理由: クライアント端末ごとの画面サイズ差に対して起点基準で柔軟に配置するため
+ */
+export type ControlLayer = 'left' | 'right' | 'center';
 
 /**
  * 1. 処理名: コントローラUI部品種別型
@@ -276,6 +284,7 @@ export interface ControlNode {
   id: string;
   type: ControlType;
   name: string;
+  layer?: ControlLayer;
   targetActorId?: string;
   zIndex?: number;
   visible?: boolean;

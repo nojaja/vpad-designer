@@ -1,68 +1,27 @@
-import { describe, expect, test, vi } from 'vitest';
+import { describe, expect, test } from 'vitest';
 import { InputRouter } from '../../src/runtime/InputRouter.ts';
 import { VPadRuntime } from '../../src/runtime/VPadRuntime.ts';
 import { WireframeRenderer } from '../../src/runtime/WireframeRenderer.ts';
 import { createDefaultActor, createDefaultControl, createEmptyProject } from '../../src/schema/presets.ts';
 
-/**
- * 1. 処理名: モック CanvasRenderingContext2D 生成ヘルパー
- * 2. 処理概要: Node 環境で WireframeRenderer をテストするためのスパイ付きモックを返す
- * 3. 実装理由: DOM 依存なしで描画パス呼び出しを単体検証するため
- *
- * @returns モック CanvasRenderingContext2D
- */
-function createMockCanvasContext(): CanvasRenderingContext2D {
-  return {
-    save: vi.fn(),
-    restore: vi.fn(),
-    clearRect: vi.fn(),
-    fillRect: vi.fn(),
-    strokeRect: vi.fn(),
-    beginPath: vi.fn(),
-    closePath: vi.fn(),
-    moveTo: vi.fn(),
-    lineTo: vi.fn(),
-    arc: vi.fn(),
-    ellipse: vi.fn(),
-    rect: vi.fn(),
-    roundRect: vi.fn(),
-    fill: vi.fn(),
-    stroke: vi.fn(),
-    clip: vi.fn(),
-    fillText: vi.fn(),
-    strokeText: vi.fn(),
-    setLineDash: vi.fn(),
-    measureText: vi.fn(() => ({ width: 48 })),
-    translate: vi.fn(),
-    rotate: vi.fn(),
-    fillStyle: '#000000',
-    strokeStyle: '#000000',
-    lineWidth: 1,
-    font: '12px sans-serif',
-    textAlign: 'center',
-    textBaseline: 'middle',
-    globalAlpha: 1,
-  } as unknown as CanvasRenderingContext2D;
-}
-
-describe('WireframeRenderer', () => {
-  test('標準プロジェクトと全オーバーレイ有効状態で例外なく描画できる', () => {
+describe('WireframeRenderer (Three.js)', () => {
+  test('標準プロジェクトと全オーバーレイ有効状態で Three.js シーンを構築できる', () => {
     const project = createEmptyProject();
     const runtime = new VPadRuntime(project);
     const router = new InputRouter(runtime);
     const renderer = new WireframeRenderer();
-    const ctx = createMockCanvasContext();
 
-    renderer.render(ctx, runtime, router.getVisualState(), {
+    const { scene, camera } = renderer.buildScene(runtime, router.getVisualState(), {
       showGrid: true,
       showThumbZone: true,
       showAnnotations: true,
       showHud: true,
     });
 
-    expect(ctx.fillRect).toHaveBeenCalled();
-    expect(ctx.arc).toHaveBeenCalled();
-    expect(ctx.fillText).toHaveBeenCalled();
+    expect(scene.children.length).toBeGreaterThan(10);
+    expect(camera.right).toBe(760);
+    expect(camera.bottom).toBe(440);
+    renderer.dispose();
   });
 
   test('オーバーレイ全OFFでもコントロールとアクターを描画する', () => {
@@ -70,20 +29,55 @@ describe('WireframeRenderer', () => {
     const runtime = new VPadRuntime(project);
     const router = new InputRouter(runtime);
     const renderer = new WireframeRenderer();
-    const ctx = createMockCanvasContext();
 
-    renderer.render(ctx, runtime, router.getVisualState(), {
+    const { scene } = renderer.buildScene(runtime, router.getVisualState(), {
       showGrid: false,
       showThumbZone: false,
       showAnnotations: false,
       showHud: false,
     });
 
-    expect(ctx.clearRect).toHaveBeenCalled();
-    expect(ctx.arc).toHaveBeenCalled();
+    expect(scene.children.some((c) => c.userData.kind === 'player')).toBe(true);
+    expect(scene.children.some((c) => c.userData.kind === 'control')).toBe(true);
+    expect(scene.children.some((c) => c.userData.kind === 'grid')).toBe(false);
+    renderer.dispose();
   });
 
-  test('全種類のアクターとUI部品（スライダー・キャンセル・視界コーン・注釈）を描画できる', () => {
+  test('エイムスティックドラッグ時に射線ガイドおよびAoE着弾円がシーンへ追加される', () => {
+    const project = createEmptyProject();
+    const aimCtrl = createDefaultControl('ui_aim_stick', -110, -110, 'aim1', 'right');
+    aimCtrl.behavior = { ...aimCtrl.behavior, aoePreview: true };
+    project.controls.push(aimCtrl);
+
+    const runtime = new VPadRuntime(project);
+    const renderer = new WireframeRenderer();
+    const visual = new InputRouter(runtime).getVisualState();
+    visual.activeAimSticks.set('aim1', {
+      controlId: 'aim1',
+      originX: 650,
+      originY: 330,
+      dx: 0.8,
+      dy: 0,
+      mag: 0.8,
+      aoePreview: true,
+      visionConeOnly: false,
+      cancelled: false,
+      color: '#dc2626',
+    });
+
+    const { scene } = renderer.buildScene(runtime, visual, {
+      showGrid: false,
+      showThumbZone: false,
+      showAnnotations: false,
+      showHud: false,
+    });
+
+    expect(scene.children.some((c) => c.userData.kind === 'aim_guide')).toBe(true);
+    expect(scene.children.some((c) => c.userData.kind === 'aim_aoe')).toBe(true);
+    renderer.dispose();
+  });
+
+  test('全種類のアクターとUI部品（スライダー・キャンセル・視界コーン・エフェクト）を構築できる', () => {
     const project = createEmptyProject();
     project.actors.push(
       createDefaultActor('actor_chest', 100, 100, 'c1'),
@@ -91,69 +85,72 @@ describe('WireframeRenderer', () => {
       createDefaultActor('actor_resource', 220, 120, 'r1'),
     );
     project.controls.push(
-      createDefaultControl('ui_aim_stick', 600, 280, 'aim1'),
-      createDefaultControl('ui_slider', 550, 390, 'sl1'),
-      createDefaultControl('ui_cancel_zone', 700, 90, 'cz1'),
+      createDefaultControl('ui_aim_stick', -160, -160, 'aim1', 'right'),
+      createDefaultControl('ui_slider', -210, -50, 'sl1', 'right'),
+      createDefaultControl('ui_cancel_zone', -60, -350, 'cz1', 'right'),
+      createDefaultControl('ui_gesture_zone', 0, -220, 'gz1', 'center'),
     );
     const runtime = new VPadRuntime(project);
     runtime.player.autoAttackMode = 'in_vision_cone';
+    runtime.performJump();
+    runtime.performHorn();
     const router = new InputRouter(runtime);
     const renderer = new WireframeRenderer();
-    const ctx = createMockCanvasContext();
 
-    renderer.render(ctx, runtime, router.getVisualState(), {
+    const { scene } = renderer.buildScene(runtime, router.getVisualState(), {
       showGrid: true,
       showThumbZone: true,
       showAnnotations: true,
       showHud: true,
     });
-    expect(ctx.strokeRect).toHaveBeenCalled();
+
+    expect(scene.children.some((c) => c.userData.kind === 'vision_cone')).toBe(true);
+    expect(scene.children.some((c) => c.userData.kind === 'effect')).toBe(true);
+    expect(scene.children.some((c) => c.userData.kind === 'floating_text')).toBe(true);
+    renderer.dispose();
   });
 
-  test('縦持ちサムゾーンが右下起点(0.86W, 0.94H)で描画される', () => {
+  test('縦持ちサムゾーンが右下起点(0.86W, 0.94H)で構築される', () => {
     const project = createEmptyProject();
     project.canvas = { ...project.canvas, orientation: 'portrait', width: 390, height: 680 };
     const runtime = new VPadRuntime(project);
     const router = new InputRouter(runtime);
     const renderer = new WireframeRenderer();
-    const ctx = createMockCanvasContext();
 
-    renderer.render(ctx, runtime, router.getVisualState(), {
+    const { scene } = renderer.buildScene(runtime, router.getVisualState(), {
       showGrid: false,
       showThumbZone: true,
       showAnnotations: false,
       showHud: false,
     });
 
-    expect(ctx.arc).toHaveBeenCalledWith(390 * 0.86, 680 * 0.94, 210, 0, Math.PI * 2);
-    expect(ctx.arc).toHaveBeenCalledWith(390 * 0.86, 680 * 0.94, 320, 0, Math.PI * 2);
+    const thumbObj = scene.children.find((c) => c.userData.kind === 'thumb_zone');
+    expect(thumbObj).toBeDefined();
+    expect(thumbObj?.userData.originX).toBeCloseTo(390 * 0.86, 1);
+    expect(thumbObj?.userData.originY).toBeCloseTo(680 * 0.94, 1);
+    renderer.dispose();
   });
 
-  test('全面ジェスチャー領域・FLOATING TOUCH AREA・スライダー文字が描画される', () => {
+  test('アナログスライダーがペダル横スリット3本・カプセルクリップ済みFULLゾーンと進捗バーを構築する', () => {
     const project = createEmptyProject();
-    const moveCtrl = project.controls.find((c) => c.type === 'ui_move_stick');
-    if (moveCtrl) {
-      moveCtrl.behavior = { floating: true, touchArea: { x: 0, y: 56, w: 340, h: 384 } };
-    }
-    project.controls.push(
-      createDefaultControl('ui_gesture_zone', 195, 330, 'gz1'),
-      createDefaultControl('ui_slider', 634, 406, 'sl1'),
-    );
+    project.controls.push(createDefaultControl('ui_slider', -126, -34, 'gp_gas', 'right'));
     const runtime = new VPadRuntime(project);
     const router = new InputRouter(runtime);
     const renderer = new WireframeRenderer();
-    const ctx = createMockCanvasContext();
 
-    renderer.render(ctx, runtime, router.getVisualState(), {
+    // スライダー操作中（rawRatio=0.5）の視覚状態を渡す
+    router.pointerDown(1, 760 - 126, 440 - 34, 100);
+    const { scene } = renderer.buildScene(runtime, router.getVisualState(), {
       showGrid: false,
       showThumbZone: false,
-      showAnnotations: true,
+      showAnnotations: false,
       showHud: false,
     });
 
-    const texts = (ctx.fillText as ReturnType<typeof vi.fn>).mock.calls.map((call) => call[0]);
-    expect(texts).toContain('FULL-SCREEN GESTURE ZONE');
-    expect(texts).toContain('FLOATING TOUCH AREA');
-    expect(texts).toContain('GAS SLIDER →');
+    const pedalSlits = scene.children.filter((c) => c.userData.kind === 'slider_pedal_slit');
+    expect(pedalSlits).toHaveLength(3);
+    expect(scene.children.some((c) => c.userData.kind === 'slider_full_zone')).toBe(true);
+    expect(scene.children.some((c) => c.userData.kind === 'slider_fill_bar')).toBe(true);
+    renderer.dispose();
   });
 });

@@ -13,16 +13,24 @@ describe('editorStore', () => {
 
     store.addControl('ui_button', 500, 300);
     expect(useEditorStore.getState().draftDocument.controls).toHaveLength(initialCount + 1);
+    const added = useEditorStore.getState().draftDocument.controls[initialCount];
+    expect(added.layer).toBe('right');
+    expect(added.transform.x).toBe(-260);
 
-    const addedId = useEditorStore.getState().draftDocument.controls[initialCount].id;
-    store.updateControl(addedId, { transform: { x: 520, y: 310, r: 36 } });
-    expect(useEditorStore.getState().draftDocument.controls[initialCount].transform.x).toBe(520);
+    const addedId = added.id;
+    store.updateControl(addedId, { transform: { x: -240, y: -130, r: 36 } });
+    expect(useEditorStore.getState().draftDocument.controls[initialCount].transform.x).toBe(-240);
 
     store.undo();
-    expect(useEditorStore.getState().draftDocument.controls[initialCount].transform.x).toBe(500);
+    expect(useEditorStore.getState().draftDocument.controls[initialCount].transform.x).toBe(-260);
 
     store.redo();
-    expect(useEditorStore.getState().draftDocument.controls[initialCount].transform.x).toBe(520);
+    expect(useEditorStore.getState().draftDocument.controls[initialCount].transform.x).toBe(-240);
+
+    store.changeControlLayer(addedId, 'left');
+    const moved = useEditorStore.getState().draftDocument.controls[initialCount];
+    expect(moved.layer).toBe('left');
+    expect(moved.transform.x).toBe(520);
   });
 
   test('実行と停止で lastRunSnapshot が分離され、draftDocument が保持される', () => {

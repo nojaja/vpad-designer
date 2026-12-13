@@ -4,16 +4,35 @@
     "id": "fullscreen-gesture",
     "name": "02. 全面ジェスチャー＋下部スキルバー型",
     "description": "仮想スティック枠を持たず、画面全体で Drag移動 / Tap 3段コンボ / Flick 回避ロール / Hold チャージを使い分け、下端にスキルバーを配置する。",
-    "tags": ["portrait", "gesture", "stickless"]
+    "tags": [
+      "portrait",
+      "gesture",
+      "stickless"
+    ]
   },
   "canvas": {
     "orientation": "portrait",
     "width": 390,
     "height": 680,
-    "safeArea": { "top": 14, "right": 12, "bottom": 18, "left": 12 },
-    "hudClearanceZones": [{ "x": 0, "y": 0, "w": 390, "h": 54 }]
+    "safeArea": {
+      "top": 14,
+      "right": 12,
+      "bottom": 18,
+      "left": 12
+    },
+    "hudClearanceZones": [
+      {
+        "x": 0,
+        "y": 0,
+        "w": 390,
+        "h": 54
+      }
+    ],
+    "allowOrientationSwitch": true
   },
-  "initialState": { "leftHanded": false },
+  "initialState": {
+    "leftHanded": false
+  },
   "actors": [
     {
       "id": "player_1",
@@ -21,9 +40,25 @@
       "name": "プレイヤー",
       "x": 195,
       "y": 290,
-      "props": { "speed": 190, "maxHp": 100, "maxAmmo": 30, "autoAttackMode": "none" }
+      "props": {
+        "speed": 190,
+        "maxHp": 100,
+        "maxAmmo": 30,
+        "autoAttackMode": "none"
+      }
     },
-    { "id": "enemy_1", "type": "actor_enemy", "name": "敵A", "x": 195, "y": 150, "props": { "maxHp": 80, "patrolSpeed": 40, "respawn": true } }
+    {
+      "id": "enemy_1",
+      "type": "actor_enemy",
+      "name": "敵A",
+      "x": 195,
+      "y": 150,
+      "props": {
+        "maxHp": 80,
+        "patrolSpeed": 40,
+        "respawn": true
+      }
+    }
   ],
   "controls": [
     {
@@ -31,51 +66,134 @@
       "type": "ui_gesture_zone",
       "name": "全面ジェスチャー領域",
       "targetActorId": "player_1",
-      "transform": { "x": 195, "y": 330, "w": 390, "h": 540 },
-      "appearance": { "shape": "rect", "label": "GESTURE PAD", "annotation": "TAP / FLICK / HOLD / DRAG" },
-      "behavior": { "tapMaxMs": 260, "flickMinDist": 34, "flickMaxMs": 230, "holdChargeMs": 380 },
+      "transform": {
+        "x": 0,
+        "y": -350,
+        "w": 390,
+        "h": 540
+      },
+      "appearance": {
+        "shape": "rect",
+        "label": "GESTURE PAD",
+        "annotation": "TAP / FLICK / HOLD / DRAG"
+      },
+      "behavior": {
+        "tapMaxMs": 260,
+        "flickMinDist": 34,
+        "flickMaxMs": 230,
+        "holdChargeMs": 380
+      },
       "actions": {
-        "onMove": { "type": "move" },
-        "onTap": { "type": "melee_combo" },
-        "onFlick": { "type": "dash_roll" },
-        "onLongHoldRelease": { "type": "charge_shot" }
-      }
+        "onMove": {
+          "type": "move"
+        },
+        "onTap": {
+          "type": "melee_combo"
+        },
+        "onFlick": {
+          "type": "dash_roll"
+        },
+        "onLongHoldRelease": {
+          "type": "charge_shot"
+        }
+      },
+      "layer": "center"
     },
     {
       "id": "gs_s1",
       "type": "ui_button",
       "name": "スキル1",
       "zIndex": 10,
-      "transform": { "x": 62, "y": 632, "w": 74, "h": 42 },
-      "appearance": { "shape": "rect", "label": "S1", "subLabel": "SLASH" },
-      "actions": { "onPress": { "type": "melee_combo" } }
+      "transform": {
+        "x": 62,
+        "y": -48,
+        "w": 74,
+        "h": 42
+      },
+      "appearance": {
+        "shape": "rect",
+        "label": "S1",
+        "subLabel": "SLASH"
+      },
+      "actions": {
+        "onPress": {
+          "type": "melee_combo"
+        }
+      },
+      "layer": "left"
     },
     {
       "id": "gs_s2",
       "type": "ui_button",
       "name": "スキル2",
       "zIndex": 10,
-      "transform": { "x": 150, "y": 632, "w": 74, "h": 42 },
-      "appearance": { "shape": "rect", "label": "S2", "subLabel": "WAVE" },
-      "actions": { "onPress": { "type": "fire_spread", "params": { "count": 3 } } }
+      "transform": {
+        "x": -45,
+        "y": -48,
+        "w": 74,
+        "h": 42
+      },
+      "appearance": {
+        "shape": "rect",
+        "label": "S2",
+        "subLabel": "WAVE"
+      },
+      "actions": {
+        "onPress": {
+          "type": "fire_spread",
+          "params": {
+            "count": 3
+          }
+        }
+      },
+      "layer": "center"
     },
     {
       "id": "gs_s3",
       "type": "ui_button",
       "name": "スキル3",
       "zIndex": 10,
-      "transform": { "x": 238, "y": 632, "w": 74, "h": 42 },
-      "appearance": { "shape": "rect", "label": "S3", "subLabel": "BURST", "primary": true },
-      "actions": { "onPress": { "type": "ult_burst" } }
+      "transform": {
+        "x": 43,
+        "y": -48,
+        "w": 74,
+        "h": 42
+      },
+      "appearance": {
+        "shape": "rect",
+        "label": "S3",
+        "subLabel": "BURST",
+        "primary": true
+      },
+      "actions": {
+        "onPress": {
+          "type": "ult_burst"
+        }
+      },
+      "layer": "center"
     },
     {
       "id": "gs_swap",
       "type": "ui_button",
       "name": "キャラ交代",
       "zIndex": 10,
-      "transform": { "x": 326, "y": 632, "w": 74, "h": 42 },
-      "appearance": { "shape": "rect", "label": "交代", "subLabel": "SWAP" },
-      "actions": { "onPress": { "type": "swap_character" } }
+      "transform": {
+        "x": -64,
+        "y": -48,
+        "w": 74,
+        "h": 42
+      },
+      "appearance": {
+        "shape": "rect",
+        "label": "交代",
+        "subLabel": "SWAP"
+      },
+      "actions": {
+        "onPress": {
+          "type": "swap_character"
+        }
+      },
+      "layer": "right"
     }
   ]
 }

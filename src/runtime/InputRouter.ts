@@ -16,6 +16,7 @@ export interface ActiveStickVisual {
   aoePreview: boolean;
   visionConeOnly: boolean;
   cancelled: boolean;
+  color?: string;
 }
 
 /**
@@ -320,12 +321,15 @@ export class InputRouter {
     for (const session of this.sessions.values()) {
       this.tickSingleSession(session, nowMs);
     }
+    if (this.pressedKeys.size > 0) {
+      this.applyKeyboardInput();
+    }
   }
 
   /**
    * 1. 処理名: 単一セッション継続更新
-   * 2. 処理概要: 単一のアクティブポインターに対する長押し・スライダー・外周連射を更新する
-   * 3. 実装理由: tick メソッドの認知的複雑度を10以下に保つため
+   * 2. 処理概要: 単一のアクティブポインターに対する移動スティック・長押し・スライダー・外周連射を更新する
+   * 3. 実装理由: tick メソッドの認知的複雑度を10以下に保ちつつ、保持中の操舵・加速入力を毎フレーム維持するため
    *
    * @param session ポインターセッション
    * @param nowMs 現在時刻（ms）
@@ -333,25 +337,49 @@ export class InputRouter {
    */
   private tickSingleSession(session: PointerSession, nowMs: number): void {
     const ctrl = session.control;
+    if (ctrl.type === 'ui_move_stick') {
+      this.applyMoveStick(session);
+      return;
+    }
     if (ctrl.type === 'ui_button' && ctrl.behavior?.holdable && ctrl.actions.onHold) {
       this.runtime.dispatchAction(ctrl.actions.onHold);
-    } else if (ctrl.type === 'ui_slider' && ctrl.actions.onValueChange) {
+      return;
+    }
+    if (ctrl.type === 'ui_slider' && ctrl.actions.onValueChange) {
       const val = this.sliderValues.get(ctrl.id) ?? 0;
       this.runtime.dispatchAction(ctrl.actions.onValueChange, { value: val });
-    } else if (ctrl.type === 'ui_aim_stick' && ctrl.behavior?.outerFireThreshold) {
+      return;
+    }
+    if (ctrl.type === 'ui_aim_stick' && ctrl.behavior?.outerFireThreshold) {
       this.tickAimOuterFire(session);
-    } else if (ctrl.type === 'ui_gesture_zone' && !session.isDragging && !session.holdFired) {
-      if (nowMs - session.startTime >= (ctrl.behavior?.holdChargeMs ?? 380)) {
-        session.holdFired = true;
-        this.runtime.logEvent('CHARGE_READY');
-      }
+      return;
+    }
+    if (ctrl.type === 'ui_gesture_zone') {
+      this.tickGestureCharge(session, nowMs);
+    }
+  }
+
+  /**
+   * 1. 処理名: ジェスチャー長押しチャージ更新
+   * 2. 処理概要: 全面ジェスチャー領域の非ドラッグ長押しがチャージ閾値に達したら通知する
+   * 3. 実装理由: tickSingleSession の認知的複雑度を10以下に抑えるため
+   *
+   * @param session ポインターセッション
+   * @param nowMs 現在時刻（ms）
+   * @returns なし
+   */
+  private tickGestureCharge(session: PointerSession, nowMs: number): void {
+    if (session.isDragging || session.holdFired) return;
+    if (nowMs - session.startTime >= (session.control.behavior?.holdChargeMs ?? 380)) {
+      session.holdFired = true;
+      this.runtime.logEvent('CHARGE_READY');
     }
   }
 
   /**
    * 1. 処理名: キーボード入力状態設定
-   * 2. 処理概要: WASD / 矢印キーの押下状態を更新し移動ベクトルを反映する
-   * 3. 実装理由: PCエディタ実行モードで左移動＋右マウス操作の同時検証を可能にするため
+   * 2. 処理概要: WASD / 矢印キーの押下状態を更新し移動ベクトルおよび車両操舵を反映する
+   * 3. 実装理由: PCエディタ実行モードで左移動／操舵＋右マウス操作の同時検証を可能にするため
    *
    * @param code KeyboardEvent.code
    * @param pressed 押下中なら true
@@ -362,6 +390,21 @@ export class InputRouter {
       this.pressedKeys.add(code);
     } else {
       this.pressedKeys.delete(code);
+    }
+    this.applyKeyboardInput();
+  }
+
+  /**
+   * 1. 処理名: キーボード入力適用
+   * 2. 処理概要: 押下中の WASD / 矢印キーから正規化ベクトルを算出し移動または車両操舵へ反映する
+   * 3. 実装理由: tick ごとの入力リセット後もキーボード操舵を継続適用し、setKeyState との重複を防ぐため
+   *
+   * @returns なし
+   */
+  private applyKeyboardInput(): void {
+    if (this.pressedKeys.size === 0) {
+      this.runtime.setMoveVector(0, 0);
+      return;
     }
     let dx = 0;
     let dy = 0;
@@ -374,7 +417,11 @@ export class InputRouter {
       dx /= len;
       dy /= len;
     }
-    this.runtime.setMoveVector(dx, dy);
+    if (this.runtime.player.inVehicle) {
+      this.runtime.steerInput = dx;
+    } else {
+      this.runtime.setMoveVector(dx, dy);
+    }
   }
 
   /**
@@ -477,6 +524,7 @@ export class InputRouter {
       aoePreview: Boolean(ctrl.behavior?.aoePreview),
       visionConeOnly: Boolean(ctrl.behavior?.visionConeOnly),
       cancelled,
+      color: ctrl.appearance.color,
     };
   }
 
@@ -677,7 +725,7 @@ export class InputRouter {
     const menuCtrl = resolved.find((c) => c.type === 'ui_menu_button' && c.behavior?.menuItems?.length);
     if (!menuCtrl?.behavior?.menuItems) return false;
 
-    const layout = computeOptionsMenuLayout(this.runtime.project.canvas.width, menuCtrl.behavior.menuItems);
+    const layout = computeOptionsMenuLayout(this.runtime.viewportWidth, menuCtrl.behavior.menuItems);
     const hit = layout.buttons.find((b) => Math.abs(x - b.x) <= b.w / 2 && Math.abs(y - b.y) <= b.h / 2);
     if (hit) {
       this.runtime.dispatchAction(hit.action);

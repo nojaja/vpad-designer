@@ -4,120 +4,373 @@
     "id": "survival-build-layer",
     "name": "10. サバイバル採集＋建築レイヤー型",
     "description": "木・岩の資源採集、左 [AUTO] 自動戦闘/採取トグル、右上 [建築] ONで右側UI全体が [設置][壁][砲台] レイヤーへ完全切替される。",
-    "tags": ["landscape", "survival", "layer-switch", "build-mode"]
+    "tags": [
+      "landscape",
+      "survival",
+      "layer-switch",
+      "build-mode"
+    ]
   },
   "canvas": {
     "orientation": "landscape",
     "width": 760,
     "height": 440,
-    "safeArea": { "top": 10, "right": 14, "bottom": 10, "left": 14 },
-    "hudClearanceZones": [{ "x": 0, "y": 0, "w": 760, "h": 52 }]
+    "safeArea": {
+      "top": 10,
+      "right": 14,
+      "bottom": 10,
+      "left": 14
+    },
+    "hudClearanceZones": [
+      {
+        "x": 0,
+        "y": 0,
+        "w": 760,
+        "h": 52
+      }
+    ],
+    "allowOrientationSwitch": true
   },
-  "initialState": { "leftHanded": false, "buildMode": false, "autoMode": false, "stealth": false },
+  "initialState": {
+    "leftHanded": false,
+    "buildMode": false,
+    "autoMode": false,
+    "stealth": false
+  },
   "actors": [
-    { "id": "player_1", "type": "actor_player", "name": "プレイヤー", "x": 260, "y": 220, "props": { "speed": 180, "maxHp": 100, "maxAmmo": 20 } },
-    { "id": "res_tree", "type": "actor_resource", "name": "木材", "x": 450, "y": 140, "props": { "resourceKind": "tree", "maxHp": 50, "respawn": true } },
-    { "id": "res_rock", "type": "actor_resource", "name": "鉱石", "x": 510, "y": 250, "props": { "resourceKind": "rock", "maxHp": 70, "respawn": true } }
+    {
+      "id": "player_1",
+      "type": "actor_player",
+      "name": "プレイヤー",
+      "x": 260,
+      "y": 220,
+      "props": {
+        "speed": 180,
+        "maxHp": 100,
+        "maxAmmo": 20
+      }
+    },
+    {
+      "id": "res_tree",
+      "type": "actor_resource",
+      "name": "木材",
+      "x": 450,
+      "y": 140,
+      "props": {
+        "resourceKind": "tree",
+        "maxHp": 50,
+        "respawn": true
+      }
+    },
+    {
+      "id": "res_rock",
+      "type": "actor_resource",
+      "name": "鉱石",
+      "x": 510,
+      "y": 250,
+      "props": {
+        "resourceKind": "rock",
+        "maxHp": 70,
+        "respawn": true
+      }
+    }
   ],
   "controls": [
     {
       "id": "sv_move",
       "type": "ui_move_stick",
       "name": "左移動スティック",
-      "transform": { "x": 146, "y": 336, "r": 52, "knobR": 22, "mirrorOnLeftHanded": true },
-      "appearance": { "shape": "circle", "label": "MOVE", "color": "#2563eb" },
-      "behavior": { "floating": true, "touchArea": { "x": 86, "y": 56, "w": 274, "h": 384 } },
-      "actions": { "onMove": { "type": "move" } }
+      "transform": {
+        "x": 146,
+        "y": -104,
+        "r": 52,
+        "knobR": 22,
+        "mirrorOnLeftHanded": true
+      },
+      "appearance": {
+        "shape": "circle",
+        "label": "MOVE",
+        "color": "#2563eb"
+      },
+      "behavior": {
+        "floating": true,
+        "touchArea": {
+          "x": 86,
+          "y": -384,
+          "w": 274,
+          "h": 384
+        }
+      },
+      "actions": {
+        "onMove": {
+          "type": "move"
+        }
+      },
+      "layer": "left"
     },
     {
       "id": "sv_auto",
       "type": "ui_button",
       "name": "AUTOトグル",
-      "transform": { "x": 56, "y": 246, "r": 26, "mirrorOnLeftHanded": true },
-      "appearance": { "shape": "circle", "label": "AUTO", "subLabel": "{autoText}", "annotation": "AUTO FARM/FIGHT" },
-      "actions": { "onPress": { "type": "toggle_auto" } },
-      "stateOverrides": [{ "when": "state.autoMode", "patch": { "appearance.active": true } }]
+      "transform": {
+        "x": 56,
+        "y": -194,
+        "r": 26,
+        "mirrorOnLeftHanded": true
+      },
+      "appearance": {
+        "shape": "circle",
+        "label": "AUTO",
+        "subLabel": "{autoText}",
+        "annotation": "AUTO FARM/FIGHT"
+      },
+      "actions": {
+        "onPress": {
+          "type": "toggle_auto"
+        }
+      },
+      "stateOverrides": [
+        {
+          "when": "state.autoMode",
+          "patch": {
+            "appearance.active": true
+          }
+        }
+      ],
+      "layer": "left"
     },
     {
       "id": "sv_crouch",
       "type": "ui_button",
       "name": "隠密",
-      "transform": { "x": 56, "y": 398, "r": 22, "mirrorOnLeftHanded": true },
-      "appearance": { "shape": "circle", "label": "隠密", "subLabel": "{stealthText}" },
-      "actions": { "onPress": { "type": "toggle_stealth" } },
-      "stateOverrides": [{ "when": "state.stealth", "patch": { "appearance.active": true } }]
+      "transform": {
+        "x": 56,
+        "y": -42,
+        "r": 22,
+        "mirrorOnLeftHanded": true
+      },
+      "appearance": {
+        "shape": "circle",
+        "label": "隠密",
+        "subLabel": "{stealthText}"
+      },
+      "actions": {
+        "onPress": {
+          "type": "toggle_stealth"
+        }
+      },
+      "stateOverrides": [
+        {
+          "when": "state.stealth",
+          "patch": {
+            "appearance.active": true
+          }
+        }
+      ],
+      "layer": "left"
     },
     {
       "id": "sv_build",
       "type": "ui_button",
       "name": "建築モード切替",
-      "transform": { "x": 700, "y": 36, "w": 84, "h": 30, "mirrorOnLeftHanded": true },
-      "appearance": { "shape": "pill", "label": "建築", "annotation": "LAYER SWITCH" },
-      "actions": { "onPress": { "type": "toggle_build_mode" } },
-      "stateOverrides": [{ "when": "state.buildMode", "patch": { "appearance.label": "建築:ON", "appearance.active": true } }]
+      "transform": {
+        "x": -60,
+        "y": -404,
+        "w": 84,
+        "h": 30,
+        "mirrorOnLeftHanded": true
+      },
+      "appearance": {
+        "shape": "pill",
+        "label": "建築",
+        "annotation": "LAYER SWITCH"
+      },
+      "actions": {
+        "onPress": {
+          "type": "toggle_build_mode"
+        }
+      },
+      "stateOverrides": [
+        {
+          "when": "state.buildMode",
+          "patch": {
+            "appearance.label": "建築:ON",
+            "appearance.active": true
+          }
+        }
+      ],
+      "layer": "right"
     },
     {
       "id": "sv_action",
       "type": "ui_button",
       "name": "攻撃/採取",
       "visibleWhen": "!state.buildMode",
-      "transform": { "x": 668, "y": 346, "r": 42, "mirrorOnLeftHanded": true },
-      "appearance": { "shape": "circle", "label": "攻撃/採取", "subLabel": "ACT", "primary": true },
-      "actions": { "onPress": { "type": "gather_or_attack" } }
+      "transform": {
+        "x": -92,
+        "y": -94,
+        "r": 42,
+        "mirrorOnLeftHanded": true
+      },
+      "appearance": {
+        "shape": "circle",
+        "label": "攻撃/採取",
+        "subLabel": "ACT",
+        "primary": true
+      },
+      "actions": {
+        "onPress": {
+          "type": "gather_or_attack"
+        }
+      },
+      "layer": "right"
     },
     {
       "id": "sv_heal",
       "type": "ui_button",
       "name": "回復",
       "visibleWhen": "!state.buildMode",
-      "transform": { "x": 580, "y": 312, "r": 25, "mirrorOnLeftHanded": true },
-      "appearance": { "shape": "circle", "label": "回復", "subLabel": "FOOD" },
-      "actions": { "onPress": { "type": "heal" } }
+      "transform": {
+        "x": -180,
+        "y": -128,
+        "r": 25,
+        "mirrorOnLeftHanded": true
+      },
+      "appearance": {
+        "shape": "circle",
+        "label": "回復",
+        "subLabel": "FOOD"
+      },
+      "actions": {
+        "onPress": {
+          "type": "heal"
+        }
+      },
+      "layer": "right"
     },
     {
       "id": "sv_pickup",
       "type": "ui_button",
       "name": "拾う",
       "visibleWhen": "!state.buildMode",
-      "transform": { "x": 580, "y": 378, "r": 25, "mirrorOnLeftHanded": true },
-      "appearance": { "shape": "circle", "label": "拾う", "subLabel": "HAND" },
-      "actions": { "onPress": { "type": "interact_nearest" } }
+      "transform": {
+        "x": -180,
+        "y": -62,
+        "r": 25,
+        "mirrorOnLeftHanded": true
+      },
+      "appearance": {
+        "shape": "circle",
+        "label": "拾う",
+        "subLabel": "HAND"
+      },
+      "actions": {
+        "onPress": {
+          "type": "interact_nearest"
+        }
+      },
+      "layer": "right"
     },
     {
       "id": "sv_subwep",
       "type": "ui_button",
       "name": "副装備",
       "visibleWhen": "!state.buildMode",
-      "transform": { "x": 678, "y": 258, "r": 24, "mirrorOnLeftHanded": true },
-      "appearance": { "shape": "circle", "label": "副装備", "subLabel": "SUB" },
-      "actions": { "onPress": { "type": "cycle_weapon" } }
+      "transform": {
+        "x": -82,
+        "y": -182,
+        "r": 24,
+        "mirrorOnLeftHanded": true
+      },
+      "appearance": {
+        "shape": "circle",
+        "label": "副装備",
+        "subLabel": "SUB"
+      },
+      "actions": {
+        "onPress": {
+          "type": "cycle_weapon"
+        }
+      },
+      "layer": "right"
     },
     {
       "id": "sv_place",
       "type": "ui_button",
       "name": "設置",
       "visibleWhen": "state.buildMode",
-      "transform": { "x": 668, "y": 346, "r": 42, "mirrorOnLeftHanded": true },
-      "appearance": { "shape": "circle", "label": "設置", "subLabel": "{buildSelected}", "primary": true, "contextMode": true, "annotation": "BUILD LAYER" },
-      "actions": { "onPress": { "type": "place_building" } }
+      "transform": {
+        "x": -92,
+        "y": -94,
+        "r": 42,
+        "mirrorOnLeftHanded": true
+      },
+      "appearance": {
+        "shape": "circle",
+        "label": "設置",
+        "subLabel": "{buildSelected}",
+        "primary": true,
+        "contextMode": true,
+        "annotation": "BUILD LAYER"
+      },
+      "actions": {
+        "onPress": {
+          "type": "place_building"
+        }
+      },
+      "layer": "right"
     },
     {
       "id": "sv_sel_wall",
       "type": "ui_button",
       "name": "壁選択",
       "visibleWhen": "state.buildMode",
-      "transform": { "x": 576, "y": 318, "r": 26, "mirrorOnLeftHanded": true },
-      "appearance": { "shape": "circle", "label": "壁", "subLabel": "WALL" },
-      "actions": { "onPress": { "type": "select_building", "params": { "kind": "wall" } } }
+      "transform": {
+        "x": -184,
+        "y": -122,
+        "r": 26,
+        "mirrorOnLeftHanded": true
+      },
+      "appearance": {
+        "shape": "circle",
+        "label": "壁",
+        "subLabel": "WALL"
+      },
+      "actions": {
+        "onPress": {
+          "type": "select_building",
+          "params": {
+            "kind": "wall"
+          }
+        }
+      },
+      "layer": "right"
     },
     {
       "id": "sv_sel_turret",
       "type": "ui_button",
       "name": "砲台選択",
       "visibleWhen": "state.buildMode",
-      "transform": { "x": 576, "y": 384, "r": 26, "mirrorOnLeftHanded": true },
-      "appearance": { "shape": "circle", "label": "砲台", "subLabel": "TURRET" },
-      "actions": { "onPress": { "type": "select_building", "params": { "kind": "turret" } } }
+      "transform": {
+        "x": -184,
+        "y": -56,
+        "r": 26,
+        "mirrorOnLeftHanded": true
+      },
+      "appearance": {
+        "shape": "circle",
+        "label": "砲台",
+        "subLabel": "TURRET"
+      },
+      "actions": {
+        "onPress": {
+          "type": "select_building",
+          "params": {
+            "kind": "turret"
+          }
+        }
+      },
+      "layer": "right"
     }
   ]
 }

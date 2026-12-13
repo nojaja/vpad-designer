@@ -4,79 +4,251 @@
     "id": "twinstick-tactical",
     "name": "05. ツインスティック＋戦術ボタン型",
     "description": "右スティックで360度精密照準し、外周62%以上で自動連射。リロード・回避・投擲・しゃがみステルス・武器切替を周囲に配置。",
-    "tags": ["landscape", "twinstick", "tactical", "outer-fire"]
+    "tags": [
+      "landscape",
+      "twinstick",
+      "tactical",
+      "outer-fire"
+    ]
   },
   "canvas": {
     "orientation": "landscape",
     "width": 760,
     "height": 440,
-    "safeArea": { "top": 10, "right": 14, "bottom": 10, "left": 14 },
-    "hudClearanceZones": [{ "x": 0, "y": 0, "w": 760, "h": 52 }]
+    "safeArea": {
+      "top": 10,
+      "right": 14,
+      "bottom": 10,
+      "left": 14
+    },
+    "hudClearanceZones": [
+      {
+        "x": 0,
+        "y": 0,
+        "w": 760,
+        "h": 52
+      }
+    ],
+    "allowOrientationSwitch": true
   },
-  "initialState": { "leftHanded": false, "stealth": false },
+  "initialState": {
+    "leftHanded": false,
+    "stealth": false
+  },
   "actors": [
-    { "id": "player_1", "type": "actor_player", "name": "プレイヤー", "x": 260, "y": 220, "props": { "speed": 180, "maxHp": 100, "maxAmmo": 12, "weapons": ["Rifle", "Shotgun"] } },
-    { "id": "enemy_1", "type": "actor_enemy", "name": "敵A", "x": 500, "y": 180, "props": { "maxHp": 60, "patrolSpeed": 45, "respawn": true } }
+    {
+      "id": "player_1",
+      "type": "actor_player",
+      "name": "プレイヤー",
+      "x": 260,
+      "y": 220,
+      "props": {
+        "speed": 180,
+        "maxHp": 100,
+        "maxAmmo": 12,
+        "weapons": [
+          "Rifle",
+          "Shotgun"
+        ]
+      }
+    },
+    {
+      "id": "enemy_1",
+      "type": "actor_enemy",
+      "name": "敵A",
+      "x": 500,
+      "y": 180,
+      "props": {
+        "maxHp": 60,
+        "patrolSpeed": 45,
+        "respawn": true
+      }
+    }
   ],
   "controls": [
     {
       "id": "ts_move",
       "type": "ui_move_stick",
       "name": "左移動スティック",
-      "transform": { "x": 112, "y": 336, "r": 56, "knobR": 23, "mirrorOnLeftHanded": true },
-      "appearance": { "shape": "circle", "label": "MOVE", "color": "#2563eb" },
-      "behavior": { "floating": true, "touchArea": { "x": 0, "y": 56, "w": 342, "h": 384 } },
-      "actions": { "onMove": { "type": "move" } }
+      "transform": {
+        "x": 112,
+        "y": -104,
+        "r": 56,
+        "knobR": 23,
+        "mirrorOnLeftHanded": true
+      },
+      "appearance": {
+        "shape": "circle",
+        "label": "MOVE",
+        "color": "#2563eb"
+      },
+      "behavior": {
+        "floating": true,
+        "touchArea": {
+          "x": 0,
+          "y": -384,
+          "w": 342,
+          "h": 384
+        }
+      },
+      "actions": {
+        "onMove": {
+          "type": "move"
+        }
+      },
+      "layer": "left"
     },
     {
       "id": "ts_aim",
       "type": "ui_aim_stick",
       "name": "照準射撃スティック",
-      "transform": { "x": 652, "y": 332, "r": 52, "knobR": 20, "mirrorOnLeftHanded": true },
-      "appearance": { "shape": "circle", "label": "照準射撃", "subLabel": "OUTER=FIRE", "color": "#0f172a", "annotation": "360 MANUAL AIM" },
-      "behavior": { "outerFireThreshold": 0.62, "deadzone": 0.14 },
-      "actions": { "onMove": { "type": "rotate_vision" }, "onOuterHold": { "type": "fire_manual" } }
+      "transform": {
+        "x": -108,
+        "y": -108,
+        "r": 52,
+        "knobR": 20,
+        "mirrorOnLeftHanded": true
+      },
+      "appearance": {
+        "shape": "circle",
+        "label": "照準射撃",
+        "subLabel": "OUTER=FIRE",
+        "color": "#0f172a",
+        "annotation": "360 MANUAL AIM"
+      },
+      "behavior": {
+        "outerFireThreshold": 0.62,
+        "deadzone": 0.14
+      },
+      "actions": {
+        "onMove": {
+          "type": "rotate_vision"
+        },
+        "onOuterHold": {
+          "type": "fire_manual"
+        }
+      },
+      "layer": "right"
     },
     {
       "id": "ts_crouch",
       "type": "ui_button",
       "name": "しゃがみ",
-      "transform": { "x": 56, "y": 248, "r": 26, "mirrorOnLeftHanded": true },
-      "appearance": { "shape": "circle", "label": "しゃがみ", "subLabel": "{stealthText}", "annotation": "STEALTH TOGGLE" },
-      "actions": { "onPress": { "type": "toggle_stealth" } },
-      "stateOverrides": [{ "when": "state.stealth", "patch": { "appearance.active": true } }]
+      "transform": {
+        "x": 56,
+        "y": -192,
+        "r": 26,
+        "mirrorOnLeftHanded": true
+      },
+      "appearance": {
+        "shape": "circle",
+        "label": "しゃがみ",
+        "subLabel": "{stealthText}",
+        "annotation": "STEALTH TOGGLE"
+      },
+      "actions": {
+        "onPress": {
+          "type": "toggle_stealth"
+        }
+      },
+      "stateOverrides": [
+        {
+          "when": "state.stealth",
+          "patch": {
+            "appearance.active": true
+          }
+        }
+      ],
+      "layer": "left"
     },
     {
       "id": "ts_reload",
       "type": "ui_button",
       "name": "リロード",
-      "transform": { "x": 566, "y": 318, "r": 25, "mirrorOnLeftHanded": true },
-      "appearance": { "shape": "circle", "label": "リロ", "subLabel": "{ammo}/{maxAmmo}" },
-      "actions": { "onPress": { "type": "reload" } }
+      "transform": {
+        "x": -194,
+        "y": -122,
+        "r": 25,
+        "mirrorOnLeftHanded": true
+      },
+      "appearance": {
+        "shape": "circle",
+        "label": "リロ",
+        "subLabel": "{ammo}/{maxAmmo}"
+      },
+      "actions": {
+        "onPress": {
+          "type": "reload"
+        }
+      },
+      "layer": "right"
     },
     {
       "id": "ts_dodge",
       "type": "ui_button",
       "name": "回避",
-      "transform": { "x": 574, "y": 382, "r": 25, "mirrorOnLeftHanded": true },
-      "appearance": { "shape": "circle", "label": "回避", "subLabel": "ROLL" },
-      "actions": { "onPress": { "type": "dash_roll" } }
+      "transform": {
+        "x": -186,
+        "y": -58,
+        "r": 25,
+        "mirrorOnLeftHanded": true
+      },
+      "appearance": {
+        "shape": "circle",
+        "label": "回避",
+        "subLabel": "ROLL"
+      },
+      "actions": {
+        "onPress": {
+          "type": "dash_roll"
+        }
+      },
+      "layer": "right"
     },
     {
       "id": "ts_nade",
       "type": "ui_button",
       "name": "投擲",
-      "transform": { "x": 684, "y": 244, "r": 25, "mirrorOnLeftHanded": true },
-      "appearance": { "shape": "circle", "label": "投擲", "subLabel": "GRENADE" },
-      "actions": { "onPress": { "type": "fire_aoe" } }
+      "transform": {
+        "x": -76,
+        "y": -196,
+        "r": 25,
+        "mirrorOnLeftHanded": true
+      },
+      "appearance": {
+        "shape": "circle",
+        "label": "投擲",
+        "subLabel": "GRENADE"
+      },
+      "actions": {
+        "onPress": {
+          "type": "fire_aoe"
+        }
+      },
+      "layer": "right"
     },
     {
       "id": "ts_wep",
       "type": "ui_button",
       "name": "武器切替",
-      "transform": { "x": 668, "y": 36, "w": 96, "h": 30, "mirrorOnLeftHanded": true },
-      "appearance": { "shape": "pill", "label": "武器切替", "subLabel": "W{weaponNum}" },
-      "actions": { "onPress": { "type": "cycle_weapon" } }
+      "transform": {
+        "x": -92,
+        "y": -404,
+        "w": 96,
+        "h": 30,
+        "mirrorOnLeftHanded": true
+      },
+      "appearance": {
+        "shape": "pill",
+        "label": "武器切替",
+        "subLabel": "W{weaponNum}"
+      },
+      "actions": {
+        "onPress": {
+          "type": "cycle_weapon"
+        }
+      },
+      "layer": "right"
     }
   ]
 }

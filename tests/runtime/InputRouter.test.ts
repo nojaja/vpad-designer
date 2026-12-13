@@ -31,16 +31,18 @@ function buildInputProject(): VPadProject {
         id: 'move_stick',
         type: 'ui_move_stick',
         name: 'Move',
-        transform: { x: 112, y: 336, r: 56, knobR: 22 },
+        layer: 'left',
+        transform: { x: 112, y: -104, r: 56, knobR: 22 },
         appearance: { shape: 'circle', label: 'MOVE' },
-        behavior: { floating: true, touchArea: { x: 0, y: 56, w: 340, h: 384 } },
+        behavior: { floating: true, touchArea: { x: 0, y: -384, w: 340, h: 384 } },
         actions: { onMove: { type: 'move' } },
       },
       {
         id: 'aim_stick',
         type: 'ui_aim_stick',
         name: 'Aim',
-        transform: { x: 640, y: 320, r: 46, knobR: 18 },
+        layer: 'right',
+        transform: { x: -120, y: -120, r: 46, knobR: 18 },
         appearance: { shape: 'circle', label: 'AIM' },
         behavior: { tapAutoAim: true, releaseFire: true, cancelMode: 'zone' },
         actions: { onTap: { type: 'fire_auto' }, onAimRelease: { type: 'fire_manual' } },
@@ -49,7 +51,8 @@ function buildInputProject(): VPadProject {
         id: 'cancel_zone',
         type: 'ui_cancel_zone',
         name: 'Cancel',
-        transform: { x: 700, y: 80, r: 34 },
+        layer: 'right',
+        transform: { x: -60, y: -360, r: 34 },
         appearance: { shape: 'circle', label: '×' },
         actions: {},
       },
@@ -57,7 +60,8 @@ function buildInputProject(): VPadProject {
         id: 'gas_slider',
         type: 'ui_slider',
         name: 'Gas',
-        transform: { x: 600, y: 400, w: 180, h: 34 },
+        layer: 'right',
+        transform: { x: -160, y: -40, w: 180, h: 34 },
         appearance: { shape: 'pill', label: 'GAS' },
         behavior: { axis: 'x', fullRatio: 0.75 },
         actions: { onValueChange: { type: 'analog_throttle' } },
@@ -130,7 +134,8 @@ describe('InputRouter', () => {
         id: 'gest',
         type: 'ui_gesture_zone',
         name: 'Gesture',
-        transform: { x: 380, y: 220, w: 760, h: 440 },
+        layer: 'center',
+        transform: { x: 0, y: -220, w: 760, h: 440 },
         appearance: { shape: 'rect', label: 'GEST' },
         behavior: { tapMaxMs: 260, flickMinDist: 34, flickMaxMs: 230, holdChargeMs: 380 },
         actions: {
@@ -168,7 +173,8 @@ describe('InputRouter', () => {
       id: 'gp_menu',
       type: 'ui_menu_button',
       name: 'Menu',
-      transform: { x: 726, y: 30, r: 17 },
+      layer: 'right',
+      transform: { x: -34, y: -410, r: 17 },
       appearance: { shape: 'circle', label: '•••' },
       behavior: {
         menuItems: [
@@ -201,5 +207,41 @@ describe('InputRouter', () => {
     router.pointerUp(3, 614, 88, 270);
     expect(rt.state.showAimStick).toBe(true);
     expect(rt.state.menuOpen).toBe(false);
+  });
+
+  test('乗車中にアナログスライダー加速と並行して移動スティック保持およびキーボードで方向転換できる', () => {
+    const project = buildInputProject();
+    project.initialState = { inVehicle: true };
+    const moveCtrl = project.controls.find((c) => c.id === 'move_stick');
+    if (moveCtrl) {
+      moveCtrl.actions.onMove = { type: 'move_or_steer' };
+    }
+    const rt = new VPadRuntime(project);
+    const router = new InputRouter(rt);
+    const initialAngle = rt.player.angle;
+
+    // 指1: スライダー右端付近を押下してフルスロットル維持
+    router.pointerDown(1, 690, 400, 100);
+    // 指2: 移動スティックを右方向へドラッグしてそのまま保持
+    router.pointerDown(2, 110, 340, 110);
+    router.pointerMove(2, 155, 340, 120);
+
+    for (let i = 0; i < 10; i++) {
+      router.tick(140 + i * 16);
+      rt.step(0.016);
+    }
+    expect(rt.steerInput).toBeGreaterThan(0.5);
+    expect(rt.player.angle).toBeGreaterThan(initialAngle + 0.1);
+
+    // スティックを離し、代わりにキーボード KeyA で左旋回できることも確認
+    router.pointerUp(2, 155, 340, 320);
+    const angleBeforeKey = rt.player.angle;
+    router.setKeyState('KeyA', true);
+    for (let i = 0; i < 10; i++) {
+      router.tick(340 + i * 16);
+      rt.step(0.016);
+    }
+    expect(rt.steerInput).toBeLessThan(-0.5);
+    expect(rt.player.angle).toBeLessThan(angleBeforeKey - 0.1);
   });
 });

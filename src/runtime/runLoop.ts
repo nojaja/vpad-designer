@@ -41,9 +41,9 @@ export function startRuntimeLoop(
     prevTs = now;
     router.tick(now);
     runtime.step(dt);
-    const ctx = getCanvas()?.getContext('2d');
-    if (ctx) {
-      renderer.render(ctx, runtime, router.getVisualState(), getOptions());
+    const canvas = getCanvas();
+    if (canvas) {
+      renderer.renderToCanvas(canvas, runtime, router.getVisualState(), getOptions());
     }
     const topLog = runtime.inputLogs[0] ?? 'Running';
     if (onLogChange && topLog !== prevTopLog) {
@@ -57,6 +57,9 @@ export function startRuntimeLoop(
   return {
     runtime,
     router,
-    stop: () => cancelAnimationFrame(rafId),
+    stop: () => {
+      cancelAnimationFrame(rafId);
+      renderer.dispose();
+    },
   };
 }
