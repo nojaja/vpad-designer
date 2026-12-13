@@ -3,7 +3,14 @@ import { createDefaultLayers, DEFAULT_LAYER_ID } from '../schema/presets.ts';
 import type { ActorType, ControlLayer, ControlNode, ControlType, UILayer } from '../schema/types.ts';
 import { useEditorStore } from './store/editorStore.ts';
 
-const ANCHOR_OPTIONS: ControlLayer[] = ['left', 'center', 'right'];
+const ANCHOR_OPTIONS: Array<{ value: ControlLayer; shortLabel: string; label: string }> = [
+  { value: 'top-left', shortLabel: '↖', label: '左上 (top-left)' },
+  { value: 'top-center', shortLabel: '↑', label: '中央上 (top-center)' },
+  { value: 'top-right', shortLabel: '↗', label: '右上 (top-right)' },
+  { value: 'left', shortLabel: '↙', label: '左下 (left)' },
+  { value: 'center', shortLabel: '↓', label: '中央下 (center)' },
+  { value: 'right', shortLabel: '↘', label: '右下 (right)' },
+];
 
 const ACTOR_PALETTE: Array<{ type: ActorType; label: string }> = [
   { type: 'actor_player', label: 'プレイヤー' },
@@ -84,17 +91,17 @@ function ControlRow(props: ControlRowProps) {
         <div className="flex items-center gap-0.5">
           {ANCHOR_OPTIONS.map((anchor) => (
             <button
-              key={anchor}
+              key={anchor.value}
               type="button"
-              disabled={isRunning || (ctrl.layer ?? 'left') === anchor}
+              disabled={isRunning || (ctrl.layer ?? 'left') === anchor.value}
               onClick={(e) => {
                 e.stopPropagation();
-                changeControlLayer(ctrl.id, anchor);
+                changeControlLayer(ctrl.id, anchor.value);
               }}
-              className={`rounded px-1 text-[9px] ${(ctrl.layer ?? 'left') === anchor ? 'bg-sky-600/40 text-sky-200' : 'text-slate-500 hover:text-white'}`}
-              title={`配置起点: ${anchor}`}
+              className={`rounded px-1 text-[9px] ${(ctrl.layer ?? 'left') === anchor.value ? 'bg-sky-600/40 text-sky-200' : 'text-slate-500 hover:text-white'}`}
+              title={`配置起点: ${anchor.label}`}
             >
-              {anchor[0].toUpperCase()}
+              {anchor.shortLabel}
             </button>
           ))}
           <button

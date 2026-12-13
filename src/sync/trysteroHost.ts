@@ -5,10 +5,11 @@ import {
   type ClientHelloPayload,
   type ConnectedPeerInfo,
   createSyncActions,
+  createTrysteroJoinConfig,
   MAX_SNAPSHOT_BYTES,
   type SyncDisplayOptions,
   type SyncSnapshotPayload,
-  VPAD_SYNC_APP_ID,
+  type TrysteroJoinConfig,
 } from './protocol.ts';
 
 /**
@@ -27,7 +28,7 @@ export type SnapshotProvider = () => {
  * 2. 処理概要: trystero の joinRoom と同等のシグネチャを定義する
  * 3. 実装理由: テスト時にモックルームを注入可能にするため
  */
-export type JoinRoomFn = (config: { appId: string }, roomId: string) => Room;
+export type JoinRoomFn = (config: TrysteroJoinConfig, roomId: string) => Room;
 
 /**
  * 1. 処理名: P2P ホスト同期セッションクラス
@@ -56,7 +57,7 @@ export class TrysteroHostSession {
     private readonly onPeersChange: (peers: ConnectedPeerInfo[]) => void,
     joinFn: JoinRoomFn = (cfg, id) => joinRoom(cfg, id),
   ) {
-    this.room = joinFn({ appId: VPAD_SYNC_APP_ID }, roomId);
+    this.room = joinFn(createTrysteroJoinConfig(), roomId);
 
     const { snapAction, dispAction, helloAction, ackAction } = createSyncActions(this.room);
 

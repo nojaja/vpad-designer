@@ -3,6 +3,7 @@ import {
   computeInventoryBarWidth,
   computeInventorySlotLayout,
   getLayerAnchor,
+  inferLayerFromPoint,
   inferLayerFromX,
   toAbsolutePosition,
   toLayerRelativePosition,
@@ -11,11 +12,17 @@ import {
 describe('schema/layout レイヤー起点座標計算', () => {
   const W = 760;
   const H = 440;
+  const TOP_LEFT_LAYER = 'top-left' as const;
+  const TOP_CENTER_LAYER = 'top-center' as const;
+  const TOP_RIGHT_LAYER = 'top-right' as const;
 
   test.each([
     ['left', 0, H],
     ['center', W / 2, H],
     ['right', W, H],
+    [TOP_LEFT_LAYER, 0, 0],
+    [TOP_CENTER_LAYER, W / 2, 0],
+    [TOP_RIGHT_LAYER, W, 0],
   ] as const)('レイヤー %s の起点は (%i, %i) である', (layer, expectedX, expectedY) => {
     expect(getLayerAnchor(layer, W, H)).toEqual({ x: expectedX, y: expectedY });
   });
@@ -32,6 +39,18 @@ describe('schema/layout レイヤー起点座標計算', () => {
     // center: 中央下 (380, 440) から (0, -30) -> (380, 410)
     expect(toAbsolutePosition(0, -30, 'center', W, H)).toEqual({ x: 380, y: 410 });
     expect(toLayerRelativePosition(380, 410, 'center', W, H)).toEqual({ x: 0, y: -30 });
+
+    // top-left: 左上 (0, 0) から (+40, +50) -> (40, 50)
+    expect(toAbsolutePosition(40, 50, TOP_LEFT_LAYER, W, H)).toEqual({ x: 40, y: 50 });
+    expect(toLayerRelativePosition(40, 50, TOP_LEFT_LAYER, W, H)).toEqual({ x: 40, y: 50 });
+
+    // top-center: 中央上 (380, 0) から (0, +48) -> (380, 48)
+    expect(toAbsolutePosition(0, 48, TOP_CENTER_LAYER, W, H)).toEqual({ x: 380, y: 48 });
+    expect(toLayerRelativePosition(380, 48, TOP_CENTER_LAYER, W, H)).toEqual({ x: 0, y: 48 });
+
+    // top-right: 右上 (760, 0) から (-60, +40) -> (700, 40)
+    expect(toAbsolutePosition(-60, 40, TOP_RIGHT_LAYER, W, H)).toEqual({ x: 700, y: 40 });
+    expect(toLayerRelativePosition(700, 40, TOP_RIGHT_LAYER, W, H)).toEqual({ x: -60, y: 40 });
   });
 
   test('端末サイズ変化時に起点基準で各部品が追従配置される', () => {
@@ -45,6 +64,15 @@ describe('schema/layout レイヤー起点座標計算', () => {
     expect(inferLayerFromX(100, W)).toBe('left');
     expect(inferLayerFromX(380, W)).toBe('center');
     expect(inferLayerFromX(650, W)).toBe('right');
+  });
+
+  test('ドロップXY座標から上下6起点の適切なレイヤーを推定できる', () => {
+    expect(inferLayerFromPoint(100, 350, W, H)).toBe('left');
+    expect(inferLayerFromPoint(380, 350, W, H)).toBe('center');
+    expect(inferLayerFromPoint(650, 350, W, H)).toBe('right');
+    expect(inferLayerFromPoint(100, 80, W, H)).toBe(TOP_LEFT_LAYER);
+    expect(inferLayerFromPoint(380, 80, W, H)).toBe(TOP_CENTER_LAYER);
+    expect(inferLayerFromPoint(650, 80, W, H)).toBe(TOP_RIGHT_LAYER);
   });
 
   test('インベントリスロットの表示数と最大スロット数からバー幅とスクロール上限を算出できる', () => {

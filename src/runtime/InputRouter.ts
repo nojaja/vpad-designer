@@ -309,7 +309,7 @@ export class InputRouter {
 
     const ctrl = session.control;
     if (ctrl.type === 'ui_move_stick') {
-      this.dispatchIfBound(ctrl.actions.onMove, { dx: 0, dy: 0, mag: 0 });
+      this.dispatchIfBound(ctrl.actions.onMove, { dx: 0, dy: 0, mag: 0, moveMode: ctrl.behavior?.moveMode });
     } else if (ctrl.type === 'ui_aim_stick') {
       this.handleAimStickRelease(session, nowMs);
     } else if (ctrl.type === 'ui_button') {
@@ -631,13 +631,14 @@ export class InputRouter {
    * @returns なし
    */
   private applyMoveStick(session: PointerSession): void {
-    this.dispatchIfBound(session.control.actions.onMove, this.computeSessionVector(session, 56));
+    const vec = this.computeSessionVector(session, 56);
+    this.dispatchIfBound(session.control.actions.onMove, { ...vec, moveMode: session.control.behavior?.moveMode });
   }
 
   /**
    * 1. 処理名: エイムスティック移動更新処理
-   * 2. 処理概要: エイムスティックのベクトルを算出して onMove アクションを発火する
-   * 3. 実装理由: 視界コーン回転等のリアルタイム照準追従を行うため
+   * 2. 処理概要: エイムスティックのベクトルを算出して onMove アクション発火または照準向き更新を行う
+   * 3. 実装理由: 視界コーン回転および移動のみ方式でのリアルタイム照準追従を行うため
    *
    * @param session ポインターセッション
    * @returns なし
@@ -646,6 +647,8 @@ export class InputRouter {
     const vec = this.computeSessionVector(session, 44);
     if (session.control.actions.onMove) {
       this.runtime.dispatchAction(session.control.actions.onMove, vec);
+    } else if (this.runtime.hasMoveOnlyStick()) {
+      this.runtime.setAimVector(vec.dx, vec.dy);
     }
   }
 

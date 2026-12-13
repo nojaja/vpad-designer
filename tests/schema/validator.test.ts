@@ -106,4 +106,16 @@ describe('validateProject', () => {
       expect(result.errors.length).toBeGreaterThan(0);
     }
   });
+
+  test.each(['top-left', 'top-center', 'top-right'] as const)(
+    '上側配置起点アンカー (%s) を有効なレイヤーとして受理する',
+    (layer) => {
+      const candidate = {
+        ...validBaseProject,
+        controls: [{ ...validBaseProject.controls[0], layer }],
+      };
+      const result = validateProject(candidate);
+      expect(result.ok).toBe(true);
+    },
+  );
 });

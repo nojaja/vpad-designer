@@ -3,9 +3,9 @@ import {
   type ClientAckPayload,
   type ClientHelloPayload,
   createSyncActions,
+  createTrysteroJoinConfig,
   type SyncDisplayOptions,
   type SyncSnapshotPayload,
-  VPAD_SYNC_APP_ID,
   validateSnapshotPayload,
 } from './protocol.ts';
 import type { JoinRoomFn } from './trysteroHost.ts';
@@ -55,7 +55,7 @@ export class TrysteroClientSession {
   ) {
     this.clientId = `cli_${Math.random().toString(36).slice(2, 8)}`;
     this.callbacks.onStatusChange('connecting');
-    this.room = joinFn({ appId: VPAD_SYNC_APP_ID }, roomId);
+    this.room = joinFn(createTrysteroJoinConfig(), roomId);
 
     const { snapAction, dispAction, helloAction, ackAction } = createSyncActions(this.room);
 

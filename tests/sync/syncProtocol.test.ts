@@ -3,6 +3,7 @@ import { createEmptyProject } from '../../src/schema/presets.ts';
 import {
   buildClientShareUrl,
   generateRoomId,
+  VPAD_NOSTR_RELAY_URLS,
   VPAD_SYNC_APP_ID,
   validateSnapshotPayload,
 } from '../../src/sync/protocol.ts';
@@ -161,5 +162,39 @@ describe('sync protocol & TrysteroHost/Client', () => {
 
     host.destroy();
     client.destroy();
+  });
+
+  test('Host と Client は安定した指定 Nostr リレー群と warnOnRelayFailure=false で joinRoom を呼ぶ', () => {
+    const pair = createMockRoomPair();
+    const project = createEmptyProject();
+    new TrysteroHostSession(
+      'room5678',
+      () => ({
+        rev: 0,
+        project,
+        displayOptions: { showGrid: true, showThumbZone: true, showAnnotations: true, showHud: true },
+      }),
+      vi.fn(),
+      pair.hostJoin,
+    );
+    new TrysteroClientSession(
+      'room5678',
+      { onSnapshot: vi.fn(), onDisplayOptions: vi.fn(), onStatusChange: vi.fn() },
+      pair.clientJoin,
+    );
+
+    expect(VPAD_NOSTR_RELAY_URLS).not.toContain('wss://nostr.azzamo.net');
+    expect(VPAD_NOSTR_RELAY_URLS).not.toContain('wss://relay.angor.io');
+    expect(VPAD_NOSTR_RELAY_URLS.length).toBeGreaterThanOrEqual(3);
+
+    const expectedCfg = {
+      appId: VPAD_SYNC_APP_ID,
+      relayConfig: {
+        urls: VPAD_NOSTR_RELAY_URLS,
+        warnOnRelayFailure: false,
+      },
+    };
+    expect(pair.hostJoin).toHaveBeenCalledWith(expectedCfg, 'room5678');
+    expect(pair.clientJoin).toHaveBeenCalledWith(expectedCfg, 'room5678');
   });
 });
