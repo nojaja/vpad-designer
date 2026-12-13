@@ -1,3 +1,4 @@
+import { toAbsolutePosition } from '../schema/layout.ts';
 import type { ActorNode, ControlNode } from '../schema/types.ts';
 
 /**
@@ -26,10 +27,13 @@ export type CanvasHitResult = { kind: 'control'; id: string } | { kind: 'actor';
  * 3. 実装理由: 選択枠描画・リサイズハンドル位置計算・スマートガイド吸着を統一するため
  *
  * @param ctrl 対象コントロール
+ * @param canvasWidth キャンバス幅
+ * @param canvasHeight キャンバス高さ
  * @returns バウンディングボックス
  */
-export function getControlBox(ctrl: ControlNode): SelectionBox {
-  const { x, y, r = 34, w, h } = ctrl.transform;
+export function getControlBox(ctrl: ControlNode, canvasWidth = 760, canvasHeight = 440): SelectionBox {
+  const { r = 34, w, h } = ctrl.transform;
+  const abs = toAbsolutePosition(ctrl.transform.x, ctrl.transform.y, ctrl.layer, canvasWidth, canvasHeight);
   const isRect =
     ctrl.type === 'ui_slider' ||
     ctrl.type === 'ui_gesture_zone' ||
@@ -38,7 +42,7 @@ export function getControlBox(ctrl: ControlNode): SelectionBox {
     Boolean(w && h);
   const bw = isRect ? (w ?? r * 2) : r * 2;
   const bh = isRect ? (h ?? 32) : r * 2;
-  return { x: x - bw / 2, y: y - bh / 2, w: bw, h: bh, isCircle: !isRect };
+  return { x: abs.x - bw / 2, y: abs.y - bh / 2, w: bw, h: bh, isCircle: !isRect };
 }
 
 /**
@@ -49,13 +53,21 @@ export function getControlBox(ctrl: ControlNode): SelectionBox {
  * @param x 論理X座標
  * @param y 論理Y座標
  * @param controls コントロール配列
+ * @param canvasWidth キャンバス幅
+ * @param canvasHeight キャンバス高さ
  * @returns ヒット結果（なければ null）
  */
-function findHitControl(x: number, y: number, controls: ControlNode[]): CanvasHitResult {
+function findHitControl(
+  x: number,
+  y: number,
+  controls: ControlNode[],
+  canvasWidth: number,
+  canvasHeight: number,
+): CanvasHitResult {
   for (let i = controls.length - 1; i >= 0; i -= 1) {
     const ctrl = controls[i];
     if (ctrl.visible === false || ctrl.locked) continue;
-    const box = getControlBox(ctrl);
+    const box = getControlBox(ctrl, canvasWidth, canvasHeight);
     if (x >= box.x && x <= box.x + box.w && y >= box.y && y <= box.y + box.h) {
       return { kind: 'control', id: ctrl.id };
     }
@@ -93,6 +105,8 @@ function findHitActor(x: number, y: number, actors: ActorNode[]): CanvasHitResul
  * @param y 論理Y座標
  * @param controls コントロール配列
  * @param actors アクター配列
+ * @param canvasWidth キャンバス幅
+ * @param canvasHeight キャンバス高さ
  * @returns ヒット結果
  */
 export function hitTestEditorElements(
@@ -100,8 +114,10 @@ export function hitTestEditorElements(
   y: number,
   controls: ControlNode[],
   actors: ActorNode[],
+  canvasWidth = 760,
+  canvasHeight = 440,
 ): CanvasHitResult {
-  return findHitControl(x, y, controls) ?? findHitActor(x, y, actors);
+  return findHitControl(x, y, controls, canvasWidth, canvasHeight) ?? findHitActor(x, y, actors);
 }
 
 /**
@@ -123,16 +139,20 @@ export function snapValue(value: number, enabled: boolean): number {
  * 3. 実装理由: ボタン群の中心揃え・水平/垂直整列を視覚補助するため
  *
  * @param targetId ドラッグ中コントロールID
- * @param rawX ドラッグ先X
- * @param rawY ドラッグ先Y
+ * @param rawX ドラッグ先絶対X
+ * @param rawY ドラッグ先絶対Y
  * @param controls 全コントロール配列
- * @returns 吸着後座標とガイド線座標
+ * @param canvasWidth キャンバス幅
+ * @param canvasHeight キャンバス高さ
+ * @returns 吸着後絶対座標とガイド線座標
  */
 export function computeSmartSnap(
   targetId: string,
   rawX: number,
   rawY: number,
   controls: ControlNode[],
+  canvasWidth = 760,
+  canvasHeight = 440,
 ): { x: number; y: number; guideX: number | null; guideY: number | null } {
   let x = rawX;
   let y = rawY;
@@ -141,15 +161,42 @@ export function computeSmartSnap(
 
   for (const other of controls) {
     if (other.id === targetId) continue;
-    if (Math.abs(other.transform.x - rawX) <= 6) {
-      x = other.transform.x;
-      guideX = other.transform.x;
+    const abs = toAbsolutePosition(other.transform.x, other.transform.y, other.layer, canvasWidth, canvasHeight);
+    if (Math.abs(abs.x - rawX) <= 6) {
+      x = abs.x;
+      guideX = abs.x;
     }
-    if (Math.abs(other.transform.y - rawY) <= 6) {
-      y = other.transform.y;
-      guideY = other.transform.y;
+    if (Math.abs(abs.y - rawY) <= 6) {
+      y = abs.y;
+      guideY = abs.y;
     }
   }
 
   return { x, y, guideX, guideY };
+}
+
+/**
+ * 1. 処理名: アスペクト比維持キャンバス表示サイズ算出
+ * 2. 処理概要: 論理解像度の縦横比を維持したまま指定された最大表示枠内に収まる幅・高さを計算する
+ * 3. 実装理由: Preview Device変更時やウィンドウ縮小時に円形スティック等が楕円に歪むのを防ぐため
+ *
+ * @param canvasW 論理キャンバス幅
+ * @param canvasH 論理キャンバス高さ
+ * @param maxW 表示可能最大幅
+ * @param maxH 表示可能最大高さ
+ * @returns 縦横比を維持した表示サイズ
+ */
+export function computeFittedCanvasSize(
+  canvasW: number,
+  canvasH: number,
+  maxW: number,
+  maxH: number,
+): { width: number; height: number } {
+  const safeW = Math.max(1, canvasW);
+  const safeH = Math.max(1, canvasH);
+  const scale = Math.min(1, Math.max(1, maxW) / safeW, Math.max(1, maxH) / safeH);
+  return {
+    width: Math.round(safeW * scale * 100) / 100,
+    height: Math.round(safeH * scale * 100) / 100,
+  };
 }

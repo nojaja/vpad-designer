@@ -1,8 +1,10 @@
 import { create } from 'zustand';
+import { inferLayerFromX, toAbsolutePosition, toLayerRelativePosition } from '../../schema/layout.ts';
 import { createDefaultActor, createDefaultControl, createEmptyProject } from '../../schema/presets.ts';
 import type {
   ActorNode,
   ActorType,
+  ControlLayer,
   ControlNode,
   ControlType,
   VPadCanvasConfig,
@@ -54,8 +56,10 @@ export interface EditorStoreState {
   addActor: (type: ActorType, x: number, y: number) => void;
   updateActor: (id: string, patch: Partial<ActorNode>, recordHistory?: boolean) => void;
   deleteActors: (ids: string[]) => void;
-  addControl: (type: ControlType, x: number, y: number) => void;
+  addControl: (type: ControlType, absX: number, absY: number, layer?: ControlLayer) => void;
+  changeControlLayer: (id: string, newLayer: ControlLayer) => void;
   updateControl: (id: string, patch: Partial<ControlNode>, recordHistory?: boolean) => void;
+  commitHistorySnapshot: (beforeDoc: VPadProject) => void;
   deleteControls: (ids: string[]) => void;
   reorderControl: (id: string, direction: 'up' | 'down') => void;
   duplicateSelection: () => void;
@@ -80,8 +84,24 @@ const MAX_HISTORY = 50;
  * @param project 複製元プロジェクト
  * @returns 複製済み VPadProject
  */
-function cloneProject(project: VPadProject): VPadProject {
+export function cloneProject(project: VPadProject): VPadProject {
   return JSON.parse(JSON.stringify(project)) as VPadProject;
+}
+
+/**
+ * 1. 処理名: 選択状態整合性チェックヘルパー
+ * 2. 処理概要: Undo/Redo 後のドキュメントに存在しない選択IDを除外し、空なら canvas 選択へ戻す
+ * 3. 実装理由: 履歴復元後に存在しない要素を参照し続ける不整合を防ぐため
+ *
+ * @param selection 現在の選択状態
+ * @param doc 復元後のプロジェクト
+ * @returns 整合済みの選択状態
+ */
+function sanitizeSelection(selection: EditorSelection, doc: VPadProject): EditorSelection {
+  if (selection.kind === 'canvas') return selection;
+  const validSet = new Set((selection.kind === 'actor' ? doc.actors : doc.controls).map((item) => item.id));
+  const ids = selection.ids.filter((id) => validSet.has(id));
+  return ids.length > 0 ? { kind: selection.kind, ids } : { kind: 'canvas' };
 }
 
 /**
@@ -187,12 +207,32 @@ export const useEditorStore = create<EditorStoreState>((set, get) => ({
       return { ...commitDraft(state, next, true), selection: { kind: 'canvas' } };
     }),
 
-  addControl: (type, x, y) =>
+  addControl: (type, absX, absY, targetLayer) =>
     set((state) => {
       const next = cloneProject(state.draftDocument);
+      const { width, height } = next.canvas;
+      const layer = targetLayer ?? inferLayerFromX(absX, width);
+      const rel = toLayerRelativePosition(absX, absY, layer, width, height);
       const id = `${type}_${Date.now().toString(36)}`;
-      next.controls.push(createDefaultControl(type, Math.round(x), Math.round(y), id));
+      next.controls.push(createDefaultControl(type, Math.round(rel.x), Math.round(rel.y), id, layer));
       return { ...commitDraft(state, next, true), selection: { kind: 'control', ids: [id] } };
+    }),
+
+  changeControlLayer: (id, newLayer) =>
+    set((state) => {
+      const next = cloneProject(state.draftDocument);
+      const { width, height } = next.canvas;
+      next.controls = next.controls.map((c) => {
+        if (c.id !== id) return c;
+        const abs = toAbsolutePosition(c.transform.x, c.transform.y, c.layer, width, height);
+        const rel = toLayerRelativePosition(abs.x, abs.y, newLayer, width, height);
+        return {
+          ...c,
+          layer: newLayer,
+          transform: { ...c.transform, x: Math.round(rel.x), y: Math.round(rel.y) },
+        };
+      });
+      return commitDraft(state, next, true);
     }),
 
   updateControl: (id, patch, recordHistory = true) =>
@@ -201,6 +241,12 @@ export const useEditorStore = create<EditorStoreState>((set, get) => ({
       next.controls = next.controls.map((c) => (c.id === id ? { ...c, ...patch } : c));
       return commitDraft(state, next, recordHistory);
     }),
+
+  commitHistorySnapshot: (beforeDoc) =>
+    set((state) => ({
+      past: [...state.past, cloneProject(beforeDoc)].slice(-MAX_HISTORY),
+      future: [],
+    })),
 
   deleteControls: (ids) =>
     set((state) => {
@@ -254,7 +300,12 @@ export const useEditorStore = create<EditorStoreState>((set, get) => ({
       const previous = state.past[state.past.length - 1];
       const nextPast = state.past.slice(0, -1);
       const nextFuture = [cloneProject(state.draftDocument), ...state.future].slice(0, MAX_HISTORY);
-      return { draftDocument: previous, past: nextPast, future: nextFuture };
+      return {
+        draftDocument: previous,
+        past: nextPast,
+        future: nextFuture,
+        selection: sanitizeSelection(state.selection, previous),
+      };
     }),
 
   redo: () =>
@@ -263,7 +314,12 @@ export const useEditorStore = create<EditorStoreState>((set, get) => ({
       const next = state.future[0];
       const nextFuture = state.future.slice(1);
       const nextPast = [...state.past, cloneProject(state.draftDocument)].slice(-MAX_HISTORY);
-      return { draftDocument: next, past: nextPast, future: nextFuture };
+      return {
+        draftDocument: next,
+        past: nextPast,
+        future: nextFuture,
+        selection: sanitizeSelection(state.selection, next),
+      };
     }),
 
   toggleDisplayOption: (key) =>

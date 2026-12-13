@@ -4,20 +4,73 @@
     "id": "vehicle-context-switch",
     "name": "11. 乗降コンテキスト一括切替型",
     "description": "上側へ隔離配置された [乗車/降車] ボタンにより、徒歩UI（スティック＋攻撃/回避）と乗車UI（左右操舵＋加速/後退/ドリフト/発砲）を一括切替。",
-    "tags": ["landscape", "vehicle", "context-switch"]
+    "tags": [
+      "landscape",
+      "vehicle",
+      "context-switch"
+    ]
   },
   "canvas": {
     "orientation": "landscape",
     "width": 760,
     "height": 440,
-    "safeArea": { "top": 10, "right": 14, "bottom": 10, "left": 14 },
-    "hudClearanceZones": [{ "x": 0, "y": 0, "w": 760, "h": 52 }]
+    "safeArea": {
+      "top": 10,
+      "right": 14,
+      "bottom": 10,
+      "left": 14
+    },
+    "hudClearanceZones": [
+      {
+        "x": 0,
+        "y": 0,
+        "w": 760,
+        "h": 52
+      }
+    ],
+    "allowOrientationSwitch": true
   },
-  "initialState": { "leftHanded": false, "inVehicle": false },
+  "initialState": {
+    "leftHanded": false,
+    "inVehicle": false
+  },
   "actors": [
-    { "id": "player_1", "type": "actor_player", "name": "プレイヤー", "x": 260, "y": 220, "props": { "speed": 185, "maxHp": 100, "maxAmmo": 24 } },
-    { "id": "car_1", "type": "actor_vehicle", "name": "駐車車両", "x": 320, "y": 210, "angle": 0, "props": { "maxSpeed": 320, "steerRate": 2.9 } },
-    { "id": "enemy_1", "type": "actor_enemy", "name": "敵A", "x": 520, "y": 170, "props": { "maxHp": 60, "patrolSpeed": 45, "respawn": true } }
+    {
+      "id": "player_1",
+      "type": "actor_player",
+      "name": "プレイヤー",
+      "x": 260,
+      "y": 220,
+      "props": {
+        "speed": 185,
+        "maxHp": 100,
+        "maxAmmo": 24
+      }
+    },
+    {
+      "id": "car_1",
+      "type": "actor_vehicle",
+      "name": "駐車車両",
+      "x": 320,
+      "y": 210,
+      "angle": 0,
+      "props": {
+        "maxSpeed": 320,
+        "steerRate": 2.9
+      }
+    },
+    {
+      "id": "enemy_1",
+      "type": "actor_enemy",
+      "name": "敵A",
+      "x": 520,
+      "y": 170,
+      "props": {
+        "maxHp": 60,
+        "patrolSpeed": 45,
+        "respawn": true
+      }
+    }
   ],
   "controls": [
     {
@@ -25,109 +78,321 @@
       "type": "ui_move_stick",
       "name": "徒歩移動スティック",
       "visibleWhen": "!state.inVehicle",
-      "transform": { "x": 112, "y": 336, "r": 56, "knobR": 23, "mirrorOnLeftHanded": true },
-      "appearance": { "shape": "circle", "label": "WALK", "color": "#2563eb" },
-      "behavior": { "floating": true, "touchArea": { "x": 0, "y": 56, "w": 350, "h": 384 } },
-      "actions": { "onMove": { "type": "move" } }
+      "transform": {
+        "x": 112,
+        "y": -104,
+        "r": 56,
+        "knobR": 23,
+        "mirrorOnLeftHanded": true
+      },
+      "appearance": {
+        "shape": "circle",
+        "label": "WALK",
+        "color": "#2563eb"
+      },
+      "behavior": {
+        "floating": true,
+        "touchArea": {
+          "x": 0,
+          "y": -384,
+          "w": 350,
+          "h": 384
+        }
+      },
+      "actions": {
+        "onMove": {
+          "type": "move"
+        }
+      },
+      "layer": "left"
     },
     {
       "id": "vh_atk",
       "type": "ui_button",
       "name": "徒歩攻撃",
       "visibleWhen": "!state.inVehicle",
-      "transform": { "x": 668, "y": 348, "r": 40, "mirrorOnLeftHanded": true },
-      "appearance": { "shape": "circle", "label": "攻撃", "subLabel": "FIRE", "primary": true },
-      "actions": { "onPress": { "type": "fire_auto" } }
+      "transform": {
+        "x": -92,
+        "y": -92,
+        "r": 40,
+        "mirrorOnLeftHanded": true
+      },
+      "appearance": {
+        "shape": "circle",
+        "label": "攻撃",
+        "subLabel": "FIRE",
+        "primary": true
+      },
+      "actions": {
+        "onPress": {
+          "type": "fire_auto"
+        }
+      },
+      "layer": "right"
     },
     {
       "id": "vh_dodge",
       "type": "ui_button",
       "name": "回避",
       "visibleWhen": "!state.inVehicle",
-      "transform": { "x": 580, "y": 316, "r": 25, "mirrorOnLeftHanded": true },
-      "appearance": { "shape": "circle", "label": "回避", "subLabel": "ROLL" },
-      "actions": { "onPress": { "type": "dash_roll" } }
+      "transform": {
+        "x": -180,
+        "y": -124,
+        "r": 25,
+        "mirrorOnLeftHanded": true
+      },
+      "appearance": {
+        "shape": "circle",
+        "label": "回避",
+        "subLabel": "ROLL"
+      },
+      "actions": {
+        "onPress": {
+          "type": "dash_roll"
+        }
+      },
+      "layer": "right"
     },
     {
       "id": "vh_run",
       "type": "ui_button",
       "name": "ダッシュ",
       "visibleWhen": "!state.inVehicle",
-      "transform": { "x": 580, "y": 380, "r": 25, "mirrorOnLeftHanded": true },
-      "appearance": { "shape": "circle", "label": "ダッシュ", "subLabel": "RUN" },
-      "behavior": { "holdable": true },
-      "actions": { "onHold": { "type": "turbo_dual", "params": { "value": 1 } }, "onRelease": { "type": "turbo_dual", "params": { "value": 0 } } }
+      "transform": {
+        "x": -180,
+        "y": -60,
+        "r": 25,
+        "mirrorOnLeftHanded": true
+      },
+      "appearance": {
+        "shape": "circle",
+        "label": "ダッシュ",
+        "subLabel": "RUN"
+      },
+      "behavior": {
+        "holdable": true
+      },
+      "actions": {
+        "onHold": {
+          "type": "turbo_dual",
+          "params": {
+            "value": 1
+          }
+        },
+        "onRelease": {
+          "type": "turbo_dual",
+          "params": {
+            "value": 0
+          }
+        }
+      },
+      "layer": "right"
     },
     {
       "id": "vh_left",
       "type": "ui_button",
       "name": "左操舵",
       "visibleWhen": "state.inVehicle",
-      "transform": { "x": 84, "y": 356, "w": 76, "h": 62, "mirrorOnLeftHanded": true },
-      "appearance": { "shape": "rect", "label": "◀ 左", "subLabel": "STEER", "annotation": "CAR STEERING" },
-      "behavior": { "holdable": true },
-      "actions": { "onHold": { "type": "steer_button", "params": { "dir": -1 } } }
+      "transform": {
+        "x": 84,
+        "y": -84,
+        "w": 76,
+        "h": 62,
+        "mirrorOnLeftHanded": true
+      },
+      "appearance": {
+        "shape": "rect",
+        "label": "◀ 左",
+        "subLabel": "STEER",
+        "annotation": "CAR STEERING"
+      },
+      "behavior": {
+        "holdable": true
+      },
+      "actions": {
+        "onHold": {
+          "type": "steer_button",
+          "params": {
+            "dir": -1
+          }
+        }
+      },
+      "layer": "left"
     },
     {
       "id": "vh_right",
       "type": "ui_button",
       "name": "右操舵",
       "visibleWhen": "state.inVehicle",
-      "transform": { "x": 174, "y": 356, "w": 76, "h": 62, "mirrorOnLeftHanded": true },
-      "appearance": { "shape": "rect", "label": "右 ▶", "subLabel": "STEER" },
-      "behavior": { "holdable": true },
-      "actions": { "onHold": { "type": "steer_button", "params": { "dir": 1 } } }
+      "transform": {
+        "x": 174,
+        "y": -84,
+        "w": 76,
+        "h": 62,
+        "mirrorOnLeftHanded": true
+      },
+      "appearance": {
+        "shape": "rect",
+        "label": "右 ▶",
+        "subLabel": "STEER"
+      },
+      "behavior": {
+        "holdable": true
+      },
+      "actions": {
+        "onHold": {
+          "type": "steer_button",
+          "params": {
+            "dir": 1
+          }
+        }
+      },
+      "layer": "left"
     },
     {
       "id": "vh_gas",
       "type": "ui_button",
       "name": "加速",
       "visibleWhen": "state.inVehicle",
-      "transform": { "x": 672, "y": 354, "r": 42, "mirrorOnLeftHanded": true },
-      "appearance": { "shape": "circle", "label": "加速", "subLabel": "GAS", "primary": true, "annotation": "DRIVING LAYOUT" },
-      "behavior": { "holdable": true },
-      "actions": { "onHold": { "type": "gas_button" } }
+      "transform": {
+        "x": -88,
+        "y": -86,
+        "r": 42,
+        "mirrorOnLeftHanded": true
+      },
+      "appearance": {
+        "shape": "circle",
+        "label": "加速",
+        "subLabel": "GAS",
+        "primary": true,
+        "annotation": "DRIVING LAYOUT"
+      },
+      "behavior": {
+        "holdable": true
+      },
+      "actions": {
+        "onHold": {
+          "type": "gas_button"
+        }
+      },
+      "layer": "right"
     },
     {
       "id": "vh_rev",
       "type": "ui_button",
       "name": "後退",
       "visibleWhen": "state.inVehicle",
-      "transform": { "x": 578, "y": 368, "r": 29, "mirrorOnLeftHanded": true },
-      "appearance": { "shape": "circle", "label": "後退", "subLabel": "BRAKE" },
-      "behavior": { "holdable": true },
-      "actions": { "onHold": { "type": "reverse_button" } }
+      "transform": {
+        "x": -182,
+        "y": -72,
+        "r": 29,
+        "mirrorOnLeftHanded": true
+      },
+      "appearance": {
+        "shape": "circle",
+        "label": "後退",
+        "subLabel": "BRAKE"
+      },
+      "behavior": {
+        "holdable": true
+      },
+      "actions": {
+        "onHold": {
+          "type": "reverse_button"
+        }
+      },
+      "layer": "right"
     },
     {
       "id": "vh_drift",
       "type": "ui_button",
       "name": "ドリフト",
       "visibleWhen": "state.inVehicle",
-      "transform": { "x": 616, "y": 294, "r": 25, "mirrorOnLeftHanded": true },
-      "appearance": { "shape": "circle", "label": "ドリフト", "subLabel": "HB" },
-      "behavior": { "holdable": true },
-      "actions": { "onHold": { "type": "handbrake" } }
+      "transform": {
+        "x": -144,
+        "y": -146,
+        "r": 25,
+        "mirrorOnLeftHanded": true
+      },
+      "appearance": {
+        "shape": "circle",
+        "label": "ドリフト",
+        "subLabel": "HB"
+      },
+      "behavior": {
+        "holdable": true
+      },
+      "actions": {
+        "onHold": {
+          "type": "handbrake"
+        }
+      },
+      "layer": "right"
     },
     {
       "id": "vh_drivefire",
       "type": "ui_button",
       "name": "ドライブ発砲",
       "visibleWhen": "state.inVehicle",
-      "transform": { "x": 544, "y": 300, "r": 24, "mirrorOnLeftHanded": true },
-      "appearance": { "shape": "circle", "label": "発砲", "subLabel": "GUN" },
-      "actions": { "onPress": { "type": "fire_manual" } }
+      "transform": {
+        "x": -216,
+        "y": -140,
+        "r": 24,
+        "mirrorOnLeftHanded": true
+      },
+      "appearance": {
+        "shape": "circle",
+        "label": "発砲",
+        "subLabel": "GUN"
+      },
+      "actions": {
+        "onPress": {
+          "type": "fire_manual"
+        }
+      },
+      "layer": "right"
     },
     {
       "id": "vh_toggle",
       "type": "ui_button",
       "name": "乗車/降車ボタン",
-      "transform": { "x": 674, "y": 244, "r": 27, "mirrorOnLeftHanded": true },
-      "appearance": { "shape": "circle", "label": "乗車", "subLabel": "CAR", "annotation": "ISOLATED FROM MAIN" },
-      "actions": { "onPress": { "type": "toggle_vehicle" } },
+      "transform": {
+        "x": -86,
+        "y": -196,
+        "r": 27,
+        "mirrorOnLeftHanded": true
+      },
+      "appearance": {
+        "shape": "circle",
+        "label": "乗車",
+        "subLabel": "CAR",
+        "annotation": "ISOLATED FROM MAIN"
+      },
+      "actions": {
+        "onPress": {
+          "type": "toggle_vehicle"
+        }
+      },
       "stateOverrides": [
-        { "when": "near('vehicle', 95) && !state.inVehicle", "patch": { "appearance.subLabel": "NEAR!", "appearance.contextMode": true } },
-        { "when": "state.inVehicle", "patch": { "transform.y": 232, "appearance.label": "降車", "appearance.subLabel": "EXIT", "appearance.contextMode": true, "appearance.annotation": "SAFE EXIT POS" } }
-      ]
+        {
+          "when": "near('vehicle', 95) && !state.inVehicle",
+          "patch": {
+            "appearance.subLabel": "NEAR!",
+            "appearance.contextMode": true
+          }
+        },
+        {
+          "when": "state.inVehicle",
+          "patch": {
+            "transform.y": -208,
+            "appearance.label": "降車",
+            "appearance.subLabel": "EXIT",
+            "appearance.contextMode": true,
+            "appearance.annotation": "SAFE EXIT POS"
+          }
+        }
+      ],
+      "layer": "right"
     }
   ]
 }

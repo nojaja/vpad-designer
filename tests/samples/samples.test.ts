@@ -60,10 +60,33 @@ describe('public/samples 全12種サンプル検証', () => {
     rt.dispatchAction({ type: 'toggle_vehicle' });
     const vehControls = rt.resolveControls();
     const gasBefore = vehControls.find((c) => c.id === 'gp_gas');
+    const moveVeh = vehControls.find((c) => c.id === 'gp_move');
     expect(gasBefore).toBeDefined();
+    expect(moveVeh?.appearance.label).toBe('STEER');
+
+    // 固定原点へ切替で STEER [FIX]
+    rt.dispatchAction({ type: 'toggle_state', params: { key: 'floatingStick' } });
+    expect(rt.resolveControls().find((c) => c.id === 'gp_move')?.appearance.label).toBe('STEER [FIX]');
 
     rt.dispatchAction({ type: 'toggle_state', params: { key: 'leftHanded' } });
     const gasAfter = rt.resolveControls().find((c) => c.id === 'gp_gas');
     expect(gasAfter?.transform.x).toBe(760 - (gasBefore?.transform.x ?? 0));
+  });
+
+  test.each([
+    ['05-twinstick-tactical.vpad.json', 'ts_aim'],
+    ['06-vision-autofire.vpad.json', 'vs_cone'],
+  ])('%s では移動スティックで向きが変わらず、照準スティックで向きが変わる', (fileName) => {
+    const filePath = path.resolve(process.cwd(), 'public', 'samples', fileName);
+    const result = validateProject(JSON.parse(fs.readFileSync(filePath, 'utf-8')));
+    if (!result.ok) throw new Error(`Invalid sample ${fileName}`);
+
+    const rt = new VPadRuntime(result.project);
+    rt.dispatchAction({ type: 'rotate_vision' }, { dx: 0, dy: -1 });
+    const expectedAngle = rt.getDisplayAngle();
+    expect(expectedAngle).toBeCloseTo(-Math.PI / 2, 2);
+
+    rt.dispatchAction({ type: 'move' }, { dx: 1, dy: 0 });
+    expect(rt.getDisplayAngle()).toBeCloseTo(expectedAngle, 2);
   });
 });

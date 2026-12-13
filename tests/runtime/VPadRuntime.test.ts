@@ -74,16 +74,18 @@ function buildTestProject(): VPadProject {
         id: 'ctrl_move',
         type: 'ui_move_stick',
         name: 'Move',
-        transform: { x: 110, y: 330, r: 56, knobR: 22, mirrorOnLeftHanded: true },
+        layer: 'left',
+        transform: { x: 110, y: -110, r: 56, knobR: 22, mirrorOnLeftHanded: true },
         appearance: { shape: 'circle', label: 'MOVE' },
-        behavior: { floating: true, touchArea: { x: 0, y: 56, w: 340, h: 384 } },
+        behavior: { floating: true, touchArea: { x: 0, y: -384, w: 340, h: 384 } },
         actions: { onMove: { type: 'move' } },
       },
       {
         id: 'ctrl_main',
         type: 'ui_button',
         name: 'Main',
-        transform: { x: 660, y: 340, r: 42, mirrorOnLeftHanded: true },
+        layer: 'right',
+        transform: { x: -100, y: -100, r: 42, mirrorOnLeftHanded: true },
         appearance: { shape: 'circle', label: '攻撃', subLabel: '{ammo}/{maxAmmo}', primary: true },
         visibleWhen: '!state.inVehicle',
         actions: { onPress: { type: 'interact_or_attack' } },
@@ -101,7 +103,8 @@ function buildTestProject(): VPadProject {
         id: 'ctrl_drive_gas',
         type: 'ui_button',
         name: 'Gas',
-        transform: { x: 670, y: 350, r: 42, mirrorOnLeftHanded: true },
+        layer: 'right',
+        transform: { x: -90, y: -90, r: 42, mirrorOnLeftHanded: true },
         appearance: { shape: 'circle', label: '加速', primary: true },
         visibleWhen: 'state.inVehicle',
         actions: { onHold: { type: 'gas_button' } },
@@ -110,7 +113,8 @@ function buildTestProject(): VPadProject {
         id: 'ctrl_menu',
         type: 'ui_menu_button',
         name: 'Menu',
-        transform: { x: 726, y: 30, r: 17, mirrorOnLeftHanded: false },
+        layer: 'right',
+        transform: { x: -34, y: -410, r: 17, mirrorOnLeftHanded: false },
         appearance: { shape: 'circle', label: '•••' },
         actions: { onPress: { type: 'open_options_menu' } },
       },
@@ -218,5 +222,70 @@ describe('VPadRuntime', () => {
     rt.dispatchAction({ type: 'open_options_menu' });
     rt.dispatchAction({ type: 'toggle_pause' });
     expect(rt.player.paused).toBe(true);
+  });
+
+  test('乗車中にブレーキ(brake)を押し続けると車両が減速し、停止後にバックする', () => {
+    const rt = new VPadRuntime(buildTestProject());
+    rt.dispatchAction({ type: 'toggle_vehicle' });
+    const startX = rt.player.x;
+    rt.player.vehicleSpeed = 60;
+
+    // ブレーキを連続適用して減速→バックさせる
+    for (let i = 0; i < 20; i += 1) {
+      rt.brakeInput = true;
+      rt.step(0.05);
+    }
+
+    expect(rt.player.vehicleSpeed).toBeLessThan(0);
+    expect(rt.player.x).toBeLessThan(startX + 10);
+  });
+
+  test('setViewportSize で画面サイズが変わるとレイヤー起点から各UI部品が再配置される', () => {
+    const rt = new VPadRuntime(buildTestProject());
+    rt.setViewportSize(900, 500);
+    const resolved = rt.resolveControls();
+    const move = resolved.find((c) => c.id === 'ctrl_move');
+    const main = resolved.find((c) => c.id === 'ctrl_main');
+
+    expect(move?.transform.x).toBe(110);
+    expect(move?.transform.y).toBe(500 - 110);
+    expect(main?.transform.x).toBe(900 - 100);
+    expect(main?.transform.y).toBe(500 - 100);
+  });
+
+  test('rotate_vision スティックがある場合は移動で照準向きが変わらず、rotate_vision で向きが変わる', () => {
+    const project = buildTestProject();
+    project.controls.push({
+      id: 'ctrl_aim',
+      type: 'ui_aim_stick',
+      name: 'Aim',
+      layer: 'right',
+      transform: { x: -110, y: -110, r: 50 },
+      appearance: { shape: 'circle', label: 'AIM' },
+      behavior: { outerFireThreshold: 0.62 },
+      actions: { onMove: { type: 'rotate_vision' } },
+    });
+    const rt = new VPadRuntime(project);
+    rt.dispatchAction({ type: 'rotate_vision' }, { dx: 0, dy: 1 });
+    expect(rt.getDisplayAngle()).toBeCloseTo(Math.PI / 2, 2);
+
+    // 左へ移動しても照準向き(getDisplayAngle)は維持される
+    rt.dispatchAction({ type: 'move' }, { dx: -1, dy: 0 });
+    expect(rt.getDisplayAngle()).toBeCloseTo(Math.PI / 2, 2);
+  });
+
+  test('jump・horn によるエフェクト/フローティングテキスト生成と menuOpen 時のステップ停止', () => {
+    const rt = new VPadRuntime(buildTestProject());
+    rt.dispatchAction({ type: 'jump' });
+    rt.dispatchAction({ type: 'horn' });
+    expect(rt.player.jumpTimer).toBeGreaterThan(0);
+    expect(rt.effects.length).toBeGreaterThanOrEqual(2);
+    expect(rt.floatingTexts.length).toBeGreaterThanOrEqual(2);
+
+    rt.dispatchAction({ type: 'open_options_menu' });
+    const prevX = rt.player.x;
+    rt.dispatchAction({ type: 'move' }, { dx: 1, dy: 0 });
+    rt.step(0.5);
+    expect(rt.player.x).toBe(prevX);
   });
 });

@@ -43,6 +43,10 @@ export function Toolbar(props: ToolbarProps) {
   const stopRun = useEditorStore((s) => s.stopRun);
   const setToast = useEditorStore((s) => s.setToast);
   const selectCanvas = useEditorStore((s) => s.selectCanvas);
+  const canUndo = useEditorStore((s) => s.past.length > 0);
+  const canRedo = useEditorStore((s) => s.future.length > 0);
+  const undo = useEditorStore((s) => s.undo);
+  const redo = useEditorStore((s) => s.redo);
 
   const handleSave = async (forceSaveAs: boolean) => {
     const res = await saveProjectToFile(draftDocument, forceSaveAs);
@@ -79,6 +83,8 @@ export function Toolbar(props: ToolbarProps) {
   };
 
   const btnBase = 'rounded px-2.5 py-1.5 text-xs font-medium transition-colors';
+  const btnDisabled = 'cursor-not-allowed bg-slate-800/40 text-slate-600';
+  const btnDefault = 'bg-slate-800 text-slate-200 hover:bg-slate-700';
 
   return (
     <header className="relative z-20 flex h-12 shrink-0 items-center justify-between border-b border-slate-800 bg-slate-900 px-3">
@@ -89,9 +95,29 @@ export function Toolbar(props: ToolbarProps) {
           disabled={isRunning}
           onClick={selectCanvas}
           title="選択ツール (V)"
-          className={`${btnBase} ${isRunning ? 'cursor-not-allowed bg-slate-800/40 text-slate-600' : 'bg-blue-600 text-white'}`}
+          className={`${btnBase} ${isRunning ? btnDisabled : 'bg-blue-600 text-white'}`}
         >
           選択
+        </button>
+
+        <button
+          type="button"
+          disabled={isRunning || !canUndo}
+          onClick={undo}
+          title="元に戻す (Ctrl+Z)"
+          className={`${btnBase} ${isRunning || !canUndo ? btnDisabled : btnDefault}`}
+        >
+          ↶ 戻す
+        </button>
+
+        <button
+          type="button"
+          disabled={isRunning || !canRedo}
+          onClick={redo}
+          title="やり直す (Ctrl+Shift+Z / Ctrl+Y)"
+          className={`${btnBase} ${isRunning || !canRedo ? btnDisabled : btnDefault}`}
+        >
+          ↷ やり直す
         </button>
 
         <div className="mx-1 h-5 w-px bg-slate-700" />
@@ -116,7 +142,7 @@ export function Toolbar(props: ToolbarProps) {
           type="button"
           onClick={(e) => void handleSave(e.shiftKey)}
           title="保存 (Ctrl+S) / Shift+クリックで別名保存"
-          className={`${btnBase} bg-slate-800 text-slate-200 hover:bg-slate-700`}
+          className={`${btnBase} ${btnDefault}`}
         >
           保存
         </button>
@@ -126,7 +152,7 @@ export function Toolbar(props: ToolbarProps) {
             type="button"
             disabled={isRunning}
             onClick={() => setOpenMenuVisible((v) => !v)}
-            className={`${btnBase} ${isRunning ? 'cursor-not-allowed bg-slate-800/40 text-slate-600' : 'bg-slate-800 text-slate-200 hover:bg-slate-700'}`}
+            className={`${btnBase} ${isRunning ? btnDisabled : btnDefault}`}
           >
             開く ▾
           </button>

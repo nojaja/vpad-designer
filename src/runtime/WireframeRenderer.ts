@@ -1,583 +1,1273 @@
-import type { ActiveStickVisual, InputVisualState } from './InputRouter.ts';
-import type { ResolvedControl, RuntimeActorEntity, VPadRuntime } from './VPadRuntime.ts';
+import * as THREE from 'three';
+import type { ActiveGestureVisual, ActiveStickVisual, InputVisualState } from './InputRouter.ts';
+import {
+  addCircleFill,
+  addCircleLine,
+  addClippedRoundRectFill,
+  addPolyline,
+  addRectFill,
+  addRoundRectFill,
+  addRoundRectLine,
+  addSectorFill,
+  addTextMesh,
+  disposeSceneResources,
+  TextTextureCache,
+} from './threePrimitives.ts';
+import {
+  computeOptionsMenuLayout,
+  type ResolvedControl,
+  type RuntimeActorEntity,
+  type VPadRuntime,
+} from './VPadRuntime.ts';
 
 /**
- * 1. 処理名: 描画オプション型
- * 2. 処理概要: グリッド・サムゾーン・設計注釈・HUDクリアランスの表示トグルを定義する
- * 3. 実装理由: ツールバーや実機クライアントの表示切替を同一レンダラーで制御するため
+ * 1. 処理名: 編集オーバーレイ描画データ型
+ * 2. 処理概要: エディタ編集モード時に重畳する選択枠とスマートガイド座標を保持する
+ * 3. 実装理由: 同一の Three.js WebGL キャンバス上で編集ガイドも統合描画するため
+ */
+export interface EditOverlayData {
+  boxes: Array<{ x: number; y: number; w: number; h: number }>;
+  guideX: number | null;
+  guideY: number | null;
+}
+
+/**
+ * 1. 処理名: 描画トグルオプション型
+ * 2. 処理概要: グリッド・サムゾーン・設計注釈・モックHUD・編集オーバーレイの指定を保持する
+ * 3. 実装理由: ツールバーやスマホクライアントのトグルボタン状態をそのまま描画へ反映するため
  */
 export interface RenderOptions {
   showGrid: boolean;
   showThumbZone: boolean;
   showAnnotations: boolean;
   showHud: boolean;
+  editOverlay?: EditOverlayData;
 }
 
 const COLORS = {
   bg: '#ffffff',
-  grid: 'rgba(148, 163, 184, 0.22)',
-  centerGuide: 'rgba(148, 163, 184, 0.42)',
+  grid: '#cbd5e1',
   ink: '#0f172a',
   inkSub: '#334155',
+  muted: '#64748b',
   primary: '#2563eb',
   context: '#d97706',
   danger: '#dc2626',
   success: '#16a34a',
-  annotationBg: 'rgba(15, 23, 42, 0.86)',
-  guideBlue: 'rgba(37, 99, 235, 0.25)',
-};
+  purple: '#7c3aed',
+} as const;
+
+const FONT_MONO_9 = '700 9px ui-monospace, monospace';
+const FONT_MONO_10 = '700 10px ui-monospace, monospace';
+const FONT_SANS_11 = '700 11px sans-serif';
 
 /**
- * 1. 処理名: 角丸矩形パス描画ヘルパー
- * 2. 処理概要: Canvas 2D コンテキストに角丸矩形のパスを追加する
- * 3. 実装理由: ブラウザ互換性とピル型ボタン・注釈チップの共通描画のため
+ * 1. 処理名: 24px方眼グリッド構築
+ * 2. 処理概要: 設計図風の24px間隔方眼と中央十字補助線を Three.js シーンへ追加する
+ * 3. 実装理由: 部品整列の基準線と図鑑の設計図背景を再現するため
  *
- * @param ctx Canvas 2D コンテキスト
- * @param x 左端X座標
- * @param y 上端Y座標
- * @param w 幅
- * @param h 高さ
- * @param r 角丸半径
- * @returns なし
- */
-function pathRoundRect(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, r: number): void {
-  const rad = Math.min(r, w / 2, h / 2);
-  ctx.beginPath();
-  ctx.moveTo(x + rad, y);
-  ctx.lineTo(x + w - rad, y);
-  ctx.arc(x + w - rad, y + rad, rad, -Math.PI / 2, 0);
-  ctx.lineTo(x + w, y + h - rad);
-  ctx.arc(x + w - rad, y + h - rad, rad, 0, Math.PI / 2);
-  ctx.lineTo(x + rad, y + h);
-  ctx.arc(x + rad, y + h - rad, rad, Math.PI / 2, Math.PI);
-  ctx.lineTo(x, y + rad);
-  ctx.arc(x + rad, y + rad, rad, Math.PI, Math.PI * 1.5);
-  ctx.closePath();
-}
-
-/**
- * 1. 処理名: 方眼グリッド描画
- * 2. 処理概要: 24px方眼グリッドおよび画面中央の補助線を描画する
- * 3. 実装理由: 設計図スタイルの統一ビジュアル言語を再現するため
- *
- * @param ctx Canvas 2D コンテキスト
+ * @param scene 追加先シーン
  * @param w キャンバス幅
  * @param h キャンバス高さ
  * @returns なし
  */
-function drawBlueprintGrid(ctx: CanvasRenderingContext2D, w: number, h: number): void {
-  ctx.save();
-  ctx.strokeStyle = COLORS.grid;
-  ctx.lineWidth = 1;
-  ctx.beginPath();
-  for (let x = 24; x < w; x += 24) {
-    ctx.moveTo(x, 0);
-    ctx.lineTo(x, h);
+function buildBlueprintGrid(scene: THREE.Scene, w: number, h: number): void {
+  const step = 24;
+  for (let x = step; x < w; x += step) {
+    addPolyline(
+      scene,
+      [
+        [x, 0],
+        [x, h],
+      ],
+      -8,
+      COLORS.grid,
+      0.38,
+      false,
+      false,
+      { kind: 'grid' },
+    );
   }
-  for (let y = 24; y < h; y += 24) {
-    ctx.moveTo(0, y);
-    ctx.lineTo(w, y);
+  for (let y = step; y < h; y += step) {
+    addPolyline(
+      scene,
+      [
+        [0, y],
+        [w, y],
+      ],
+      -8,
+      COLORS.grid,
+      0.38,
+      false,
+      false,
+      { kind: 'grid' },
+    );
   }
-  ctx.stroke();
-
-  ctx.strokeStyle = COLORS.centerGuide;
-  ctx.setLineDash([4, 4]);
-  ctx.beginPath();
-  ctx.moveTo(w / 2, 0);
-  ctx.lineTo(w / 2, h);
-  ctx.moveTo(0, h / 2);
-  ctx.lineTo(w, h / 2);
-  ctx.stroke();
-  ctx.restore();
+  addPolyline(
+    scene,
+    [
+      [w / 2, 0],
+      [w / 2, h],
+    ],
+    -7.5,
+    '#94a3b8',
+    0.45,
+    true,
+    false,
+    { kind: 'grid' },
+  );
+  addPolyline(
+    scene,
+    [
+      [0, h / 2],
+      [w, h / 2],
+    ],
+    -7.5,
+    '#94a3b8',
+    0.45,
+    true,
+    false,
+    { kind: 'grid' },
+  );
 }
 
 /**
- * 1. 処理名: サムゾーンオーバーレイ描画
- * 2. 処理概要: 縦持ち/横持ちに応じた親指快適到達領域（緑）とストレッチ領域（黄）を描画する
- * 3. 実装理由: UI部品配置の操作性検証ガイドを提供するため
+ * 1. 処理名: サムゾーン（親指可動域）構築
+ * 2. 処理概要: 縦持ち/横持ちに応じた親指の快適到達域（緑）とストレッチ到達域（黄）の円弧を追加する
+ * 3. 実装理由: 片手・両手操作時の到達性を設計時に視覚確認できるようにするため
  *
- * @param ctx Canvas 2D コンテキスト
+ * @param scene 追加先シーン
  * @param w キャンバス幅
  * @param h キャンバス高さ
- * @param isPortrait 縦持ちかどうか
+ * @param isPortrait 縦持ちフラグ
  * @returns なし
  */
-function drawThumbZoneOverlay(ctx: CanvasRenderingContext2D, w: number, h: number, isPortrait: boolean): void {
-  const origins = isPortrait
-    ? [{ x: w * 0.5, y: h - 20, r: 220 }]
+function buildThumbZoneOverlay(scene: THREE.Scene, w: number, h: number, isPortrait: boolean): void {
+  const origins: Array<[number, number, number, number]> = isPortrait
+    ? [[w * 0.86, h * 0.94, 210, 320]]
     : [
-        { x: 40, y: h - 20, r: 210 },
-        { x: w - 40, y: h - 20, r: 210 },
+        [36, h - 24, 195, 265],
+        [w - 36, h - 24, 195, 265],
       ];
-  ctx.save();
-  for (const o of origins) {
-    ctx.fillStyle = 'rgba(234, 179, 8, 0.08)';
-    ctx.strokeStyle = 'rgba(202, 138, 4, 0.28)';
-    ctx.beginPath();
-    ctx.arc(o.x, o.y, o.r * 1.25, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.stroke();
 
-    ctx.fillStyle = 'rgba(22, 163, 74, 0.09)';
-    ctx.strokeStyle = 'rgba(22, 163, 74, 0.32)';
-    ctx.beginPath();
-    ctx.arc(o.x, o.y, o.r, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.stroke();
+  for (const [ox, oy, comfortR, stretchR] of origins) {
+    addCircleFill(scene, ox, oy, stretchR, -6.5, '#eab308', 0.08, {
+      kind: 'thumb_zone',
+      originX: ox,
+      originY: oy,
+    });
+    addCircleLine(scene, ox, oy, stretchR, -6.4, '#ca8a04', 0.5, true);
+    addCircleFill(scene, ox, oy, comfortR, -6.2, '#22c55e', 0.11);
+    addCircleLine(scene, ox, oy, comfortR, -6.1, '#16a34a', 0.55, true);
   }
-  ctx.restore();
 }
 
 /**
- * 1. 処理名: HUDクリアランスおよびセーフエリア描画
- * 2. 処理概要: 上部HUD領域と端末セーフエリア枠を破線ガイドとして描画する
- * 3. 実装理由: コントローラ部品がHUDと干渉しないか視覚確認できるようにするため
+ * 1. 処理名: セーフエリア・HUDクリアランス構築
+ * 2. 処理概要: 端末セーフエリア枠・HUD非干渉領域・左上ステータスモックHUDを追加する
+ * 3. 実装理由: 上部HUDとコントローラーUIの干渉を防止しゲーム状態を視認させるため
  *
- * @param ctx Canvas 2D コンテキスト
+ * @param scene 追加先シーン
  * @param runtime ランタイムインスタンス
+ * @param cache テキストテクスチャキャッシュ
  * @returns なし
  */
-function drawHudAndSafeArea(ctx: CanvasRenderingContext2D, runtime: VPadRuntime): void {
-  const { width: w, height: h, safeArea, hudClearanceZones } = runtime.project.canvas;
-  ctx.save();
-  ctx.strokeStyle = COLORS.guideBlue;
-  ctx.setLineDash([5, 5]);
-  ctx.strokeRect(safeArea.left, safeArea.top, w - safeArea.left - safeArea.right, h - safeArea.top - safeArea.bottom);
+function buildHudAndSafeArea(scene: THREE.Scene, runtime: VPadRuntime, cache: TextTextureCache): void {
+  const w = runtime.viewportWidth;
+  const h = runtime.viewportHeight;
+  const { safeArea, hudClearanceZones } = runtime.project.canvas;
+
+  const sx = safeArea.left;
+  const sy = safeArea.top;
+  const sw = Math.max(0, w - safeArea.left - safeArea.right);
+  const sh = Math.max(0, h - safeArea.top - safeArea.bottom);
+  addRoundRectLine(scene, sx, sy, sw, sh, 4, -5, '#94a3b8', 0.45, true);
 
   for (const zone of hudClearanceZones) {
-    ctx.fillStyle = 'rgba(241, 245, 249, 0.72)';
-    ctx.fillRect(zone.x, zone.y, zone.w, zone.h);
-    ctx.strokeStyle = 'rgba(100, 116, 139, 0.45)';
-    ctx.strokeRect(zone.x, zone.y, zone.w, zone.h);
+    const zw = Math.min(zone.w, w - zone.x);
+    addRectFill(scene, zone.x, zone.y, zw, zone.h, -4.8, '#64748b', 0.06);
+    addTextMesh(
+      scene,
+      'HUD CLEARANCE ZONE',
+      zone.x + zw / 2,
+      zone.y + 11,
+      -4.6,
+      {
+        font: FONT_MONO_9,
+        color: '#64748b',
+        opacity: 0.75,
+      },
+      cache,
+    );
   }
 
-  ctx.fillStyle = COLORS.ink;
-  ctx.font = 'bold 11px ui-monospace, monospace';
-  ctx.textAlign = 'left';
-  ctx.textBaseline = 'middle';
-  ctx.fillText(
-    `HP ${runtime.player.hp}/${runtime.player.maxHp}  AMMO ${runtime.player.ammo}/${runtime.player.maxAmmo}`,
-    18,
+  const p = runtime.player;
+  addRoundRectFill(scene, 14, 14, 146, 26, 4, -4.5, '#ffffff', 0.9);
+  addRoundRectLine(scene, 14, 14, 146, 26, 4, -4.4, '#cbd5e1', 1);
+  addTextMesh(
+    scene,
+    `HP ${p.hp}  ULT ${Math.floor(p.ultCharge)}%`,
     22,
+    27,
+    -4.2,
+    {
+      font: FONT_MONO_10,
+      color: COLORS.ink,
+      align: 'left',
+    },
+    cache,
   );
-  ctx.restore();
 }
 
 /**
- * 1. 処理名: 設計注釈チップ描画
- * 2. 処理概要: 部品の上部に濃紺角丸の設計注釈タグを描画する
- * 3. 実装理由: ワイヤーフレーム図鑑の解説ラベルを再現するため
+ * 1. 処理名: ワイヤーフレーム車両構築
+ * 2. 処理概要: 丸角矩形車体とフロントガラス、CAR/DRIVEラベルを追加する
+ * 3. 実装理由: パターン#11/#12の駐車車両および運転中車両の表現を統一するため
  *
- * @param ctx Canvas 2D コンテキスト
- * @param x 中心X座標
- * @param y 基準Y座標
- * @param text 注釈文字列
+ * @param scene 追加先シーン
+ * @param x 中心X
+ * @param y 中心Y
+ * @param angle 回転角
+ * @param occupied 乗車中かどうか
+ * @param cache テキストキャッシュ
  * @returns なし
  */
-function drawAnnotationTag(ctx: CanvasRenderingContext2D, x: number, y: number, text: string): void {
-  ctx.save();
-  ctx.font = '600 9px ui-monospace, monospace';
-  const tw = ctx.measureText(text).width + 12;
-  pathRoundRect(ctx, x - tw / 2, y - 10, tw, 17, 5);
-  ctx.fillStyle = COLORS.annotationBg;
-  ctx.fill();
-  ctx.fillStyle = '#ffffff';
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'middle';
-  ctx.fillText(text, x, y - 1.5);
-  ctx.restore();
+function buildWireframeCar(
+  scene: THREE.Scene,
+  x: number,
+  y: number,
+  angle: number,
+  occupied: boolean,
+  cache: TextTextureCache,
+): void {
+  const group = new THREE.Group();
+  group.position.set(x, y, 1.5);
+  group.rotation.z = angle;
+  group.userData = { kind: 'actor_vehicle' };
+
+  const stroke = occupied ? COLORS.primary : COLORS.inkSub;
+  addRoundRectFill(group, -24, -13, 48, 26, 6, 0, occupied ? '#dbeafe' : '#f8fafc', 0.95);
+  addRoundRectLine(group, -24, -13, 48, 26, 6, 0.1, stroke, 1);
+  addRoundRectLine(group, 4, -9, 9, 18, 1, 0.1, stroke, 1);
+  addTextMesh(
+    group,
+    occupied ? 'DRIVE' : 'CAR',
+    -6,
+    0,
+    0.2,
+    {
+      font: FONT_MONO_9,
+      color: occupied ? '#1d4ed8' : '#475569',
+    },
+    cache,
+  );
+  scene.add(group);
 }
 
 /**
- * 1. 処理名: 敵アクター描画ヘルパー
- * 2. 処理概要: 敵円本体と頭上HPバーを描画する
- * 3. 実装理由: drawActorEntity の認知的複雑度を10以下に抑えるため
- *
- * @param ctx Canvas 2D コンテキスト
- * @param actor 敵アクター
- * @returns なし
- */
-function drawEnemyActor(ctx: CanvasRenderingContext2D, actor: RuntimeActorEntity): void {
-  ctx.fillStyle = 'rgba(220, 38, 38, 0.14)';
-  ctx.beginPath();
-  ctx.arc(0, 0, 14, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.stroke();
-  ctx.fillStyle = COLORS.danger;
-  ctx.fillRect(-14, -22, (28 * actor.hp) / Math.max(1, actor.maxHp), 3);
-}
-
-/**
- * 1. 処理名: 宝箱・車両アクター描画ヘルパー
- * 2. 処理概要: 宝箱および車両のワイヤーフレーム図形を描画する
- * 3. 実装理由: drawActorEntity の認知的複雑度を10以下に抑えるため
- *
- * @param ctx Canvas 2D コンテキスト
- * @param actor 対象アクター
- * @returns なし
- */
-function drawChestOrVehicle(ctx: CanvasRenderingContext2D, actor: RuntimeActorEntity): void {
-  if (actor.type === 'actor_chest') {
-    ctx.fillStyle = actor.opened ? 'rgba(148, 163, 184, 0.2)' : 'rgba(217, 119, 6, 0.22)';
-    ctx.strokeStyle = actor.opened ? '#94a3b8' : COLORS.context;
-    ctx.fillRect(-13, -10, 26, 20);
-    ctx.strokeRect(-13, -10, 26, 20);
-    return;
-  }
-  ctx.rotate(actor.angle);
-  ctx.fillStyle = actor.occupied ? 'rgba(37, 99, 235, 0.16)' : 'rgba(15, 23, 42, 0.08)';
-  ctx.fillRect(-20, -11, 40, 22);
-  ctx.strokeRect(-20, -11, 40, 22);
-}
-
-/**
- * 1. 処理名: ダミーアクター描画
- * 2. 処理概要: 敵・宝箱・資源・車両・建築物をそれぞれのワイヤーフレーム形状で描画する
+ * 1. 処理名: ダミーアクター群構築
+ * 2. 処理概要: 敵・宝箱・資源・車両・建築物をそれぞれのワイヤーフレーム形状でシーンへ追加する
  * 3. 実装理由: フィールド上のインタラクション対象を直感的に視認できるようにするため
  *
- * @param ctx Canvas 2D コンテキスト
- * @param actor 実行時アクターエンティティ
- * @returns なし
- */
-function drawActorEntity(ctx: CanvasRenderingContext2D, actor: RuntimeActorEntity): void {
-  if ((actor.type === 'actor_enemy' || actor.type === 'actor_resource') && actor.hp <= 0) return;
-  ctx.save();
-  ctx.translate(actor.x, actor.y);
-  ctx.strokeStyle = COLORS.inkSub;
-  ctx.lineWidth = 1.6;
-
-  if (actor.type === 'actor_enemy') {
-    drawEnemyActor(ctx, actor);
-  } else if (actor.type === 'actor_chest' || actor.type === 'actor_vehicle') {
-    drawChestOrVehicle(ctx, actor);
-  } else {
-    ctx.fillStyle = 'rgba(22, 163, 74, 0.16)';
-    ctx.beginPath();
-    ctx.arc(0, 0, 13, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.stroke();
-  }
-  ctx.restore();
-}
-
-/**
- * 1. 処理名: スクワッド追従ミニユニット描画
- * 2. 処理概要: player.squadCount に応じて自機周囲に追従するミニユニットを描画する
- * 3. 実装理由: パターン#09のスクワッド編成の見た目をワイヤーフレームで再現するため
- *
- * @param ctx Canvas 2D コンテキスト
- * @param px プレイヤーX座標
- * @param py プレイヤーY座標
- * @param squadCount 追従ユニット数
- * @returns なし
- */
-function drawSquadUnits(ctx: CanvasRenderingContext2D, px: number, py: number, squadCount: number): void {
-  if (squadCount <= 0) return;
-  ctx.save();
-  ctx.fillStyle = 'rgba(37, 99, 235, 0.45)';
-  ctx.strokeStyle = COLORS.ink;
-  ctx.lineWidth = 1.4;
-  for (let i = 0; i < squadCount; i += 1) {
-    const a = (Math.PI * 2 * i) / squadCount + 0.6;
-    const ux = px + Math.cos(a) * 24;
-    const uy = py + Math.sin(a) * 24;
-    ctx.beginPath();
-    ctx.arc(ux, uy, 6, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.stroke();
-  }
-  ctx.restore();
-}
-
-/**
- * 1. 処理名: プレイヤー＆弾丸描画
- * 2. 処理概要: 自機・スクワッド追従機・視界コーン・発射済み弾丸を描画する
- * 3. 実装理由: コントローラー操作の結果を60fpsでフィードバックするため
- *
- * @param ctx Canvas 2D コンテキスト
+ * @param scene 追加先シーン
  * @param runtime ランタイムインスタンス
+ * @param cache テキストキャッシュ
  * @returns なし
  */
-function drawPlayerAndProjectiles(ctx: CanvasRenderingContext2D, runtime: VPadRuntime): void {
+function buildActorEntities(scene: THREE.Scene, runtime: VPadRuntime, cache: TextTextureCache): void {
+  for (const actor of runtime.actors) {
+    if ((actor.type === 'actor_enemy' || actor.type === 'actor_resource') && actor.hp <= 0) continue;
+    if (actor.type === 'actor_vehicle') {
+      if (!runtime.player.inVehicle) {
+        buildWireframeCar(scene, actor.x, actor.y, actor.angle, false, cache);
+      }
+      continue;
+    }
+    buildSingleNonVehicleActor(scene, actor, cache);
+  }
+}
+
+/**
+ * 1. 処理名: 非車両アクター個別構築
+ * 2. 処理概要: 敵・宝箱・資源・建築物を形状別にシーンへ追加する
+ * 3. 実装理由: buildActorEntities の認知的複雑度を10以下に抑えるため
+ *
+ * @param scene 追加先シーン
+ * @param actor アクターエンティティ
+ * @param cache テキストキャッシュ
+ * @returns なし
+ */
+function buildSingleNonVehicleActor(scene: THREE.Scene, actor: RuntimeActorEntity, cache: TextTextureCache): void {
+  if (actor.type === 'actor_enemy') {
+    const r = 15;
+    addPolyline(
+      scene,
+      [
+        [actor.x, actor.y - r],
+        [actor.x + r, actor.y],
+        [actor.x, actor.y + r],
+        [actor.x - r, actor.y],
+      ],
+      1.2,
+      '#475569',
+      1,
+      false,
+      true,
+      { kind: 'actor_enemy' },
+    );
+    addRectFill(scene, actor.x - 14, actor.y - r - 8, 28, 4, 1.3, '#e2e8f0', 1);
+    addRectFill(scene, actor.x - 14, actor.y - r - 8, 28 * Math.max(0, actor.hp / actor.maxHp), 4, 1.4, '#ef4444', 1);
+    return;
+  }
+
+  if (actor.type === 'actor_chest') {
+    if (actor.opened) return;
+    addRoundRectFill(scene, actor.x - 14, actor.y - 11, 28, 22, 2, 1.1, '#fef3c7', 1);
+    addRoundRectLine(scene, actor.x - 14, actor.y - 11, 28, 22, 2, 1.2, COLORS.context, 1);
+    addPolyline(
+      scene,
+      [
+        [actor.x - 14, actor.y],
+        [actor.x + 14, actor.y],
+      ],
+      1.3,
+      COLORS.context,
+      1,
+    );
+    addTextMesh(scene, 'CHEST', actor.x, actor.y - 17, 1.4, { font: FONT_MONO_9, color: '#b45309' }, cache);
+    return;
+  }
+
+  if (actor.type === 'actor_building') {
+    addRoundRectFill(scene, actor.x - 13, actor.y - 13, 26, 26, 2, 1.1, '#dbeafe', 0.9);
+    addRoundRectLine(scene, actor.x - 13, actor.y - 13, 26, 26, 2, 1.2, COLORS.primary, 1);
+    const lbl = actor.buildingKind === 'turret' ? 'GUN' : 'WALL';
+    addTextMesh(scene, lbl, actor.x, actor.y, 1.3, { font: FONT_MONO_9, color: '#1d4ed8' }, cache);
+    return;
+  }
+
+  addCircleFill(scene, actor.x, actor.y, 14, 1.1, '#dcfce7', 0.9);
+  addCircleLine(scene, actor.x, actor.y, 14, 1.2, COLORS.success, 1);
+  addTextMesh(
+    scene,
+    (actor.resourceKind ?? 'tree').toUpperCase(),
+    actor.x,
+    actor.y,
+    1.3,
+    {
+      font: FONT_MONO_9,
+      color: COLORS.inkSub,
+    },
+    cache,
+  );
+}
+
+/**
+ * 1. 処理名: 徒歩プレイヤー＆スクワッド構築
+ * 2. 処理概要: 徒歩状態のプレイヤー本体・向き矢印・ステルス枠・スクワッド追従機を構築する
+ * 3. 実装理由: buildPlayerAndWorldEffects の認知的複雑度を10以下に抑えるため
+ *
+ * @param scene 追加先シーン
+ * @param runtime ランタイムインスタンス
+ * @param displayAngle 表示向き角度
+ * @returns なし
+ */
+function buildWalkingPlayer(scene: THREE.Scene, runtime: VPadRuntime, displayAngle: number): void {
   const p = runtime.player;
-  ctx.save();
+  const jumpScale = p.jumpTimer > 0 ? 1 + Math.sin((p.jumpTimer / 0.35) * Math.PI) * 0.38 : 1;
+  const pGroup = new THREE.Group();
+  pGroup.position.set(p.x, p.y, 2);
+  pGroup.scale.set(jumpScale, jumpScale, 1);
+  pGroup.userData = { kind: 'player' };
+
+  if (p.stealth) {
+    addCircleLine(pGroup, 0, 0, 22, 0.1, COLORS.muted, 0.8, true);
+  }
+  addCircleFill(pGroup, 0, 0, 14, 0.2, p.dashTimer > 0 ? '#bfdbfe' : '#ffffff', p.stealth ? 0.45 : 0.95);
+  addCircleLine(pGroup, 0, 0, 14, 0.3, COLORS.ink, 1);
+  const tipX = Math.cos(displayAngle) * 20;
+  const tipY = Math.sin(displayAngle) * 20;
+  addPolyline(
+    pGroup,
+    [
+      [Math.cos(displayAngle) * 6, Math.sin(displayAngle) * 6],
+      [tipX, tipY],
+    ],
+    0.4,
+    COLORS.primary,
+    1,
+  );
+  scene.add(pGroup);
+
+  for (let i = 0; i < p.squadCount; i += 1) {
+    const a = (Math.PI * 2 * i) / p.squadCount + 0.6;
+    const ux = p.x + Math.cos(a) * 24;
+    const uy = p.y + Math.sin(a) * 24;
+    addCircleFill(scene, ux, uy, 6, 1.8, '#eff6ff', 0.95);
+    addCircleLine(scene, ux, uy, 6, 1.9, COLORS.primary, 1);
+  }
+}
+
+/**
+ * 1. 処理名: 自機・視界コーン・弾丸・エフェクト構築
+ * 2. 処理概要: 自機（徒歩または車両）、視界コーン、弾丸、波紋、テキストを構築する
+ * 3. 実装理由: コントローラー操作結果を60fpsで直感的にフィードバックするため
+ *
+ * @param scene 追加先シーン
+ * @param runtime ランタイムインスタンス
+ * @param cache テキストキャッシュ
+ * @returns なし
+ */
+function buildPlayerAndWorldEffects(scene: THREE.Scene, runtime: VPadRuntime, cache: TextTextureCache): void {
+  const p = runtime.player;
+  const displayAngle = runtime.getDisplayAngle();
+
   if (p.autoAttackMode === 'in_vision_cone') {
     const range = p.visionScanTimer > 0 ? 280 : 190;
-    ctx.fillStyle = 'rgba(2, 132, 199, 0.12)';
-    ctx.beginPath();
-    ctx.moveTo(p.x, p.y);
-    ctx.arc(p.x, p.y, range, p.angle - 0.48, p.angle + 0.48);
-    ctx.closePath();
-    ctx.fill();
+    addSectorFill(scene, p.x, p.y, range, displayAngle - 0.48, displayAngle + 0.48, 0.8, '#0284c7', 0.14, {
+      kind: 'vision_cone',
+    });
   }
 
-  ctx.translate(p.x, p.y);
-  ctx.rotate(p.angle);
-  ctx.fillStyle = p.stealth ? 'rgba(37, 99, 235, 0.25)' : 'rgba(37, 99, 235, 0.85)';
-  ctx.strokeStyle = COLORS.ink;
-  ctx.lineWidth = 2;
-  ctx.beginPath();
-  ctx.arc(0, 0, 13, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.stroke();
-  ctx.beginPath();
-  ctx.moveTo(4, 0);
-  ctx.lineTo(18, 0);
-  ctx.stroke();
-  ctx.restore();
-
-  drawSquadUnits(ctx, p.x, p.y, p.squadCount);
+  if (p.inVehicle) {
+    buildWireframeCar(scene, p.x, p.y, p.angle, true, cache);
+  } else {
+    buildWalkingPlayer(scene, runtime, displayAngle);
+  }
 
   for (const proj of runtime.projectiles) {
-    ctx.save();
-    ctx.fillStyle = proj.color;
-    ctx.globalAlpha = proj.kind === 'bullet' ? 0.9 : 0.32;
-    ctx.beginPath();
-    ctx.arc(proj.x, proj.y, proj.radius, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.restore();
+    addCircleFill(scene, proj.x, proj.y, proj.radius, 2.4, proj.color, proj.kind === 'bullet' ? 0.92 : 0.32);
+  }
+  for (const ef of runtime.effects) {
+    const ratio = 1 - ef.life / ef.maxLife;
+    addCircleLine(
+      scene,
+      ef.x,
+      ef.y,
+      ef.r * (0.35 + ratio * 0.75),
+      2.6,
+      ef.color,
+      Math.max(0, ef.life / ef.maxLife),
+      false,
+      {
+        kind: 'effect',
+      },
+    );
+  }
+  for (const ft of runtime.floatingTexts) {
+    addTextMesh(
+      scene,
+      ft.text,
+      ft.x,
+      ft.y,
+      2.8,
+      {
+        font: FONT_MONO_10,
+        color: ft.color,
+        opacity: Math.max(0, ft.life / ft.maxLife),
+        userData: { kind: 'floating_text' },
+      },
+      cache,
+    );
   }
 }
 
 /**
- * 1. 処理名: スティック部品描画
- * 2. 処理概要: 外周リング・十字破線・デッドゾーン円・ノブ・操作中ベクトル線を描画する
+ * 1. 処理名: エイム照準ガイド＆AoE着弾円構築
+ * 2. 処理概要: ドラッグ中のエイムスティックに対し自機からの破線射線ガイドまたはAoE着弾円を描画する
+ * 3. 実装理由: パターン#03/#04/#05/#09/#12 の照準フィードバックを正確に再現するため
+ *
+ * @param scene 追加先シーン
+ * @param runtime ランタイムインスタンス
+ * @param visual 入力視覚状態
+ * @returns なし
+ */
+function buildAimGuides(scene: THREE.Scene, runtime: VPadRuntime, visual: InputVisualState): void {
+  const px = runtime.player.x;
+  const py = runtime.player.y;
+  for (const aim of visual.activeAimSticks.values()) {
+    if (aim.mag <= 0.16 || aim.visionConeOnly) continue;
+    const ang = Math.atan2(aim.dy, aim.dx);
+    const color = aim.cancelled ? COLORS.danger : (aim.color ?? COLORS.primary);
+
+    if (aim.aoePreview) {
+      const dist = 60 + aim.mag * 120;
+      const tx = px + Math.cos(ang) * dist;
+      const ty = py + Math.sin(ang) * dist;
+      addPolyline(
+        scene,
+        [
+          [px, py],
+          [tx, ty],
+        ],
+        3,
+        color,
+        0.9,
+        true,
+        false,
+        { kind: 'aim_guide' },
+      );
+      addCircleFill(scene, tx, ty, 54, 2.9, color, 0.14, { kind: 'aim_aoe' });
+      addCircleLine(scene, tx, ty, 54, 3, color, 0.9, false, { kind: 'aim_aoe' });
+    } else {
+      const tx = px + Math.cos(ang) * 210;
+      const ty = py + Math.sin(ang) * 210;
+      addPolyline(
+        scene,
+        [
+          [px, py],
+          [tx, ty],
+        ],
+        3,
+        color,
+        0.9,
+        true,
+        false,
+        { kind: 'aim_guide' },
+      );
+    }
+  }
+}
+
+/**
+ * 1. 処理名: スティック入力領域ガイド構築
+ * 2. 処理概要: 設計注釈ON時に FLOATING TOUCH AREA または FIXED STICK AREA の破線枠を追加する
+ * 3. 実装理由: フローティング/固定原点の違いをキャンバス上で明示するため
+ *
+ * @param scene 追加先シーン
+ * @param ctrl 解決済みコントロール
+ * @param ox 原点X
+ * @param oy 原点Y
+ * @param cache テキストキャッシュ
+ * @returns なし
+ */
+function buildStickTouchArea(
+  scene: THREE.Scene,
+  ctrl: ResolvedControl,
+  ox: number,
+  oy: number,
+  cache: TextTextureCache,
+): void {
+  const isFloating = ctrl.behavior?.floating !== false;
+  const area = isFloating ? ctrl.behavior?.touchArea : { x: ox - 64, y: oy - 64, w: 128, h: 128 };
+  if (!area) return;
+
+  addRoundRectLine(scene, area.x + 4, area.y + 4, area.w - 8, area.h - 8, 4, 5, COLORS.primary, 0.35, true);
+  addTextMesh(
+    scene,
+    isFloating ? 'FLOATING TOUCH AREA' : 'FIXED STICK AREA',
+    area.x + 10,
+    area.y + 16,
+    5.2,
+    {
+      font: FONT_MONO_9,
+      color: COLORS.primary,
+      align: 'left',
+    },
+    cache,
+  );
+}
+
+/**
+ * 1. 処理名: スティックノブ＆ラベル構築
+ * 2. 処理概要: スティックノブ円・中央ラベル・サブラベルを構築する
+ * 3. 実装理由: buildStickControl の認知的複雑度を10以下に抑えるため
+ *
+ * @param scene 追加先シーン
+ * @param ctrl コントロール
+ * @param kx ノブ中心X
+ * @param ky ノブ中心Y
+ * @param knobR ノブ半径
+ * @param accent アクセント色
+ * @param isActive 操作中フラグ
+ * @param cache テキストキャッシュ
+ * @returns なし
+ */
+function buildStickKnob(
+  scene: THREE.Scene,
+  ctrl: ResolvedControl,
+  kx: number,
+  ky: number,
+  knobR: number,
+  accent: string,
+  isActive: boolean,
+  cache: TextTextureCache,
+): void {
+  addCircleFill(scene, kx, ky, knobR, 7, isActive ? accent : '#ffffff', 1);
+  addCircleLine(scene, kx, ky, knobR, 7.2, isActive ? accent : COLORS.ink, 1);
+  const labelColor = isActive ? '#ffffff' : COLORS.ink;
+  const subColor = isActive ? '#ffffff' : COLORS.muted;
+  addTextMesh(
+    scene,
+    ctrl.appearance.label,
+    kx,
+    ky + (ctrl.appearance.subLabel ? -3 : 0),
+    7.5,
+    { font: '700 10px sans-serif', color: labelColor },
+    cache,
+  );
+  if (ctrl.appearance.subLabel) {
+    addTextMesh(
+      scene,
+      ctrl.appearance.subLabel,
+      kx,
+      ky + 9,
+      7.5,
+      { font: '700 8px ui-monospace, monospace', color: subColor },
+      cache,
+    );
+  }
+}
+
+/**
+ * 1. 処理名: スティック部品構築
+ * 2. 処理概要: スティック外周・十字ガイド・デッドゾーン・ベクトル線・ノブ・ラベルを構築する
  * 3. 実装理由: 移動スティックとエイムスティックの共通ワイヤーフレーム表現を提供するため
  *
- * @param ctx Canvas 2D コンテキスト
+ * @param scene 追加先シーン
  * @param ctrl 解決済みコントロール
  * @param active 操作中ビジュアル状態
  * @param showAnnotations 設計注釈表示フラグ
+ * @param cache テキストキャッシュ
  * @returns なし
  */
-function drawStickControl(
-  ctx: CanvasRenderingContext2D,
+function buildStickControl(
+  scene: THREE.Scene,
   ctrl: ResolvedControl,
   active: ActiveStickVisual | undefined,
   showAnnotations: boolean,
+  cache: TextTextureCache,
 ): void {
   const ox = active ? active.originX : ctrl.transform.x;
   const oy = active ? active.originY : ctrl.transform.y;
   const r = ctrl.transform.r ?? 52;
   const knobR = ctrl.transform.knobR ?? Math.round(r * 0.4);
   const accent = ctrl.appearance.color ?? COLORS.primary;
+  const isActive = Boolean(active);
 
-  ctx.save();
-  if (showAnnotations && ctrl.behavior?.touchArea) {
-    const a = ctrl.behavior.touchArea;
-    ctx.strokeStyle = COLORS.guideBlue;
-    ctx.setLineDash([4, 4]);
-    ctx.strokeRect(a.x, a.y, a.w, a.h);
+  if (showAnnotations) {
+    buildStickTouchArea(scene, ctrl, ox, oy, cache);
   }
-  ctx.setLineDash([]);
-  ctx.fillStyle = active ? 'rgba(37, 99, 235, 0.08)' : 'rgba(15, 23, 42, 0.04)';
-  ctx.strokeStyle = active ? accent : COLORS.inkSub;
-  ctx.lineWidth = 2;
-  ctx.beginPath();
-  ctx.arc(ox, oy, r, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.stroke();
+
+  addCircleFill(scene, ox, oy, r, 6, isActive ? accent : '#ffffff', isActive ? 0.1 : 0.78, { kind: 'control' });
+  addCircleLine(scene, ox, oy, r, 6.2, isActive ? accent : '#475569', 1);
+  addPolyline(
+    scene,
+    [
+      [ox - r + 6, oy],
+      [ox + r - 6, oy],
+    ],
+    6.3,
+    '#94a3b8',
+    0.55,
+    true,
+  );
+  addPolyline(
+    scene,
+    [
+      [ox, oy - r + 6],
+      [ox, oy + r - 6],
+    ],
+    6.3,
+    '#94a3b8',
+    0.55,
+    true,
+  );
+  addCircleLine(scene, ox, oy, r * 0.25, 6.3, '#94a3b8', 0.55, true);
 
   const kx = ox + (active ? active.dx * r : 0);
   const ky = oy + (active ? active.dy * r : 0);
-  ctx.fillStyle = active ? accent : COLORS.ink;
-  ctx.beginPath();
-  ctx.arc(kx, ky, knobR, 0, Math.PI * 2);
-  ctx.fill();
+  if (isActive) {
+    addPolyline(
+      scene,
+      [
+        [ox, oy],
+        [kx, ky],
+      ],
+      6.5,
+      accent,
+      1,
+    );
+  }
 
-  ctx.fillStyle = COLORS.inkSub;
-  ctx.font = 'bold 10px ui-monospace, monospace';
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'middle';
-  ctx.fillText(ctrl.appearance.label, ox, oy - r - 10);
-  ctx.restore();
+  buildStickKnob(scene, ctrl, kx, ky, knobR, accent, isActive, cache);
 }
 
 /**
- * 1. 処理名: ボタン形状パス描画ヘルパー
- * 2. 処理概要: 円形または矩形/ピル型のボタン外形を描画する
- * 3. 実装理由: drawButtonControl の認知的複雑度を10以下に抑えるため
+ * 1. 処理名: ボタン配色解決ヘルパー
+ * 2. 処理概要: 押下・アクティブ・コンテキスト・カスタム色から塗りと線の色を決定する
+ * 3. 実装理由: buildButtonControl の認知的複雑度を10以下に抑えるため
  *
- * @param ctx Canvas 2D コンテキスト
  * @param ctrl 解決済みコントロール
+ * @param pressed 押下中フラグ
+ * @returns accent, fill, fillOpacity, labelColor
+ */
+function resolveButtonStyle(
+  ctrl: ResolvedControl,
+  pressed: boolean,
+): { accent: string; fill: string; fillOpacity: number; labelColor: string } {
+  const app = ctrl.appearance;
+  const isActive = pressed || Boolean(app.active);
+  const accent = app.color ?? (app.contextMode ? COLORS.context : app.primary ? COLORS.primary : COLORS.inkSub);
+  let fill = '#ffffff';
+  let fillOpacity = 0.9;
+  if (isActive) {
+    fill = accent;
+    fillOpacity = 0.22;
+  } else if (app.contextMode) {
+    fill = '#fef3c7';
+    fillOpacity = 0.92;
+  } else if (app.color) {
+    fill = app.color;
+    fillOpacity = 0.12;
+  }
+  const labelColor = app.color && app.color !== COLORS.muted ? app.color : COLORS.ink;
+  return { accent, fill, fillOpacity, labelColor };
+}
+
+/**
+ * 1. 処理名: ボタン外形構築ヘルパー
+ * 2. 処理概要: 円形・矩形・ピル型のボタン外形とプライマリ二重リングを構築する
+ * 3. 実装理由: buildButtonControl の認知的複雑度を10以下に抑えるため
+ *
+ * @param scene 追加先シーン
+ * @param ctrl 解決済みコントロール
+ * @param accent 枠線色
+ * @param fill 塗り色
+ * @param fillOpacity 塗り不透明度
  * @returns なし
  */
-function drawButtonShape(ctx: CanvasRenderingContext2D, ctrl: ResolvedControl): void {
+function buildButtonShape(
+  scene: THREE.Scene,
+  ctrl: ResolvedControl,
+  accent: string,
+  fill: string,
+  fillOpacity: number,
+): void {
   const { x, y, r = 34, w, h } = ctrl.transform;
-  const shape = ctrl.appearance.shape;
-  if (shape === 'rect' || shape === 'pill' || (w && h)) {
+  const app = ctrl.appearance;
+  if (app.shape === 'rect' || app.shape === 'pill' || (w && h)) {
     const bw = w ?? r * 2;
     const bh = h ?? 32;
-    pathRoundRect(ctx, x - bw / 2, y - bh / 2, bw, bh, shape === 'pill' ? bh / 2 : 8);
-    ctx.fill();
-    ctx.stroke();
+    const rad = app.shape === 'pill' ? bh / 2 : 8;
+    addRoundRectFill(scene, x - bw / 2, y - bh / 2, bw, bh, rad, 8, fill, fillOpacity, { kind: 'control' });
+    addRoundRectLine(scene, x - bw / 2, y - bh / 2, bw, bh, rad, 8.2, accent, 1);
     return;
   }
-  ctx.beginPath();
-  ctx.arc(x, y, r, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.stroke();
-}
-
-/**
- * 1. 処理名: ボタン部品描画
- * 2. 処理概要: 円形・矩形・ピル型ボタンとラベル・サブテキスト・強調リングを描画する
- * 3. 実装理由: プライマリ・コンテキスト変容・キャンセル領域等のボタン表現を統一するため
- *
- * @param ctx Canvas 2D コンテキスト
- * @param ctrl 解決済みコントロール
- * @param pressed 押下中かどうか
- * @returns なし
- */
-function drawButtonControl(ctx: CanvasRenderingContext2D, ctrl: ResolvedControl, pressed: boolean): void {
-  const { x, y } = ctrl.transform;
-  const app = ctrl.appearance;
-  const accent = app.contextMode ? COLORS.context : (app.color ?? (app.primary ? COLORS.primary : COLORS.ink));
-  const isFilled = Boolean(pressed || app.active);
-
-  ctx.save();
-  ctx.fillStyle = isFilled ? accent : 'rgba(255, 255, 255, 0.92)';
-  ctx.strokeStyle = accent;
-  ctx.lineWidth = app.primary ? 2.4 : 1.8;
-  drawButtonShape(ctx, ctrl);
-
-  ctx.fillStyle = isFilled ? '#ffffff' : accent;
-  ctx.font = 'bold 12px sans-serif';
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'middle';
-  ctx.fillText(app.label, x, app.subLabel ? y - 6 : y);
-
-  if (app.subLabel) {
-    ctx.font = '600 9px ui-monospace, monospace';
-    ctx.fillText(app.subLabel, x, y + 9);
+  addCircleFill(scene, x, y, r, 8, fill, fillOpacity, { kind: 'control' });
+  addCircleLine(scene, x, y, r, 8.2, accent, 1);
+  if (app.primary) {
+    addCircleLine(scene, x, y, Math.max(4, r - 5), 8.3, accent, 0.85, true);
   }
-  ctx.restore();
 }
 
 /**
- * 1. 処理名: スライダー部品描画
- * 2. 処理概要: カプセル枠・fullRatio 区切り線・FULLゾーン塗りと現在値ノブを描画する
- * 3. 実装理由: パターン#12のアナログアクセルスライダーの視覚仕様を完全再現するため
+ * 1. 処理名: ボタン部品構築
+ * 2. 処理概要: 円形・矩形・ピル型のボタン外形とラベル・サブラベルを構築する
+ * 3. 実装理由: 攻撃・スキル・コンテキスト変容・ゲームパッド配色のボタン表現を再現するため
  *
- * @param ctx Canvas 2D コンテキスト
+ * @param scene 追加先シーン
  * @param ctrl 解決済みコントロール
- * @param value 現在値 (0..1)
+ * @param pressed 押下中フラグ
+ * @param cache テキストキャッシュ
  * @returns なし
  */
-function drawSliderControl(ctx: CanvasRenderingContext2D, ctrl: ResolvedControl, value: number): void {
-  const { x, y, w = 184, h = 34 } = ctrl.transform;
+function buildButtonControl(
+  scene: THREE.Scene,
+  ctrl: ResolvedControl,
+  pressed: boolean,
+  cache: TextTextureCache,
+): void {
+  const { x, y, r = 34 } = ctrl.transform;
+  const app = ctrl.appearance;
+  const { accent, fill, fillOpacity, labelColor } = resolveButtonStyle(ctrl, pressed);
+
+  buildButtonShape(scene, ctrl, accent, fill, fillOpacity);
+
+  addTextMesh(
+    scene,
+    app.label,
+    x,
+    y + (app.subLabel ? -3 : 0),
+    8.6,
+    { font: r >= 34 ? '700 12px sans-serif' : '700 10.5px sans-serif', color: labelColor },
+    cache,
+  );
+  if (app.subLabel) {
+    addTextMesh(
+      scene,
+      app.subLabel,
+      x,
+      y + 10,
+      8.6,
+      { font: '700 8px ui-monospace, monospace', color: app.contextMode ? '#b45309' : COLORS.muted },
+      cache,
+    );
+  }
+}
+
+/**
+ * 1. 処理名: スライダー記号・ノブ・テキスト構築
+ * 2. 処理概要: ペダル記号・操作中ノブ・スロットル%・FULLラベルを構築する
+ * 3. 実装理由: buildSliderControl の認知的複雑度を10以下に抑えるため
+ *
+ * @param scene 追加先シーン
+ * @param ctrl コントロール
+ * @param left 左端X
+ * @param fullX FULL境界X
+ * @param value 実効値
+ * @param rawRatio 生比率
+ * @param active 操作中フラグ
+ * @param cache テキストキャッシュ
+ * @returns なし
+ */
+function buildSliderOverlayElements(
+  scene: THREE.Scene,
+  ctrl: ResolvedControl,
+  left: number,
+  fullX: number,
+  value: number,
+  rawRatio: number,
+  active: boolean,
+  cache: TextTextureCache,
+): void {
+  const { x, y, w = 186 } = ctrl.transform;
+  const fullRatio = ctrl.behavior?.fullRatio ?? 0.75;
+  if (ctrl.behavior?.showPedalGlyph !== false) {
+    const px = left + 20;
+    const pedalColor = active ? '#15803d' : '#475569';
+    addRoundRectLine(scene, px - 5, y - 7, 10, 14, 1, 8.5, pedalColor, 1);
+    for (const dy of [-3, 1, 4]) {
+      addPolyline(
+        scene,
+        [
+          [px - 3, y + dy],
+          [px + 3, y + dy],
+        ],
+        8.55,
+        pedalColor,
+        1,
+        false,
+        false,
+        { kind: 'slider_pedal_slit' },
+      );
+    }
+  }
+  if (active) {
+    const kx = Math.max(left + 12, Math.min(left + w - 12, left + w * rawRatio));
+    addCircleFill(scene, kx, y, 7.5, 8.6, value >= 1 ? COLORS.success : COLORS.primary, 1);
+  }
+  const suffix = value >= 1 ? ' [FULL]' : '';
+  const pctText = value > 0.01 ? `GAS ${Math.round(value * 100)}%${suffix}` : 'GAS SLIDER →';
+  addTextMesh(scene, pctText, x - 2, y, 8.8, { font: FONT_MONO_10, color: COLORS.ink }, cache);
+  addTextMesh(scene, 'FULL', fullX + (w * (1 - fullRatio)) / 2, y, 8.8, { font: FONT_MONO_9, color: '#15803d' }, cache);
+}
+
+/**
+ * 1. 処理名: アナログスライダー部品構築
+ * 2. 処理概要: カプセル枠・FULLゾーン・斜め区切り線・ペダル記号・進捗バー・ノブを構築する
+ * 3. 実装理由: パターン#12の右端1/4フルスロットル・アナログアクセルUIを忠実に再現するため
+ *
+ * @param scene 追加先シーン
+ * @param ctrl 解決済みコントロール
+ * @param value 実効出力値 (0..1)
+ * @param rawRatio 生ドラッグ位置比率 (0..1)
+ * @param active 操作中フラグ
+ * @param cache テキストキャッシュ
+ * @returns なし
+ */
+function buildSliderControl(
+  scene: THREE.Scene,
+  ctrl: ResolvedControl,
+  value: number,
+  rawRatio: number,
+  active: boolean,
+  cache: TextTextureCache,
+): void {
+  const { x, y, w = 186, h = 34 } = ctrl.transform;
   const fullRatio = ctrl.behavior?.fullRatio ?? 0.75;
   const left = x - w / 2;
   const top = y - h / 2;
-  const splitX = left + w * fullRatio;
+  const rad = h / 2;
+  const fullX = left + w * fullRatio;
+  const accentColor = value >= 1 ? COLORS.success : COLORS.primary;
 
-  ctx.save();
-  pathRoundRect(ctx, left, top, w, h, h / 2);
-  ctx.fillStyle = 'rgba(255, 255, 255, 0.92)';
-  ctx.fill();
-  ctx.strokeStyle = COLORS.ink;
-  ctx.lineWidth = 1.8;
-  ctx.stroke();
-
-  ctx.fillStyle = 'rgba(22, 163, 74, 0.16)';
-  ctx.fillRect(splitX, top + 2, left + w - splitX - 8, h - 4);
-  ctx.beginPath();
-  ctx.moveTo(splitX, top);
-  ctx.lineTo(splitX - 6, top + h);
-  ctx.strokeStyle = COLORS.success;
-  ctx.stroke();
-
-  ctx.fillStyle = COLORS.success;
-  ctx.font = 'bold 9px ui-monospace, monospace';
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'middle';
-  ctx.fillText('FULL', splitX + (left + w - splitX) / 2, y);
-
-  const knobX = left + 14 + (w - 28) * Math.min(1, value * fullRatio);
-  ctx.fillStyle = value >= 0.98 ? COLORS.success : COLORS.primary;
-  ctx.beginPath();
-  ctx.arc(knobX, y, h * 0.38, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.restore();
+  addRoundRectFill(scene, left, top, w, h, rad, 8, '#ffffff', 0.9, { kind: 'control' });
+  addClippedRoundRectFill(scene, left, top, w, h, rad, fullX, left + w, 8.1, COLORS.success, 0.1, {
+    kind: 'slider_full_zone',
+  });
+  if (value > 0.01) {
+    const fillW = Math.max(12, w * Math.min(1, rawRatio));
+    const fillOpacity = value >= 1 ? 0.34 : 0.24;
+    addClippedRoundRectFill(scene, left, top, w, h, rad, left, left + fillW, 8.2, accentColor, fillOpacity, {
+      kind: 'slider_fill_bar',
+    });
+  }
+  addPolyline(
+    scene,
+    [
+      [fullX - 4, top],
+      [fullX + 4, top + h],
+    ],
+    8.3,
+    COLORS.muted,
+    1,
+  );
+  addRoundRectLine(scene, left, top, w, h, rad, 8.4, active ? COLORS.success : COLORS.inkSub, 1);
+  buildSliderOverlayElements(scene, ctrl, left, fullX, value, rawRatio, active, cache);
 }
 
 /**
- * 1. 処理名: ワイヤーフレーム共通描画エンジン
- * 2. 処理概要: ランタイム状態と入力視覚状態を Canvas 2D コンテキストへ描画する
- * 3. 実装理由: PC編集プレビュー・PC実行モード・スマホ実機クライアントの3画面で描画を100%共有するため
+ * 1. 処理名: 全面ジェスチャー領域構築
+ * 2. 処理概要: 破線矩形枠と操作ヒントテキスト、およびドラッグ/チャージ中ガイドを構築する
+ * 3. 実装理由: パターン#02のスティックレス全面ジェスチャーUIを可視化するため
+ *
+ * @param scene 追加先シーン
+ * @param ctrl 解決済みコントロール
+ * @param active 操作中ジェスチャー視覚状態
+ * @param cache テキストキャッシュ
+ * @returns なし
+ */
+function buildGestureZoneControl(
+  scene: THREE.Scene,
+  ctrl: ResolvedControl,
+  active: ActiveGestureVisual | undefined,
+  cache: TextTextureCache,
+): void {
+  const { x, y, w = 390, h = 540 } = ctrl.transform;
+  const left = x - w / 2;
+  const top = y - h / 2;
+  addRoundRectLine(scene, left + 10, top + 6, w - 20, h - 12, 4, -2, COLORS.primary, 0.35, true, { kind: 'control' });
+  addTextMesh(
+    scene,
+    'FULL-SCREEN GESTURE ZONE',
+    x,
+    top + h - 24,
+    -1.8,
+    {
+      font: FONT_MONO_10,
+      color: COLORS.muted,
+      opacity: 0.78,
+    },
+    cache,
+  );
+  addTextMesh(
+    scene,
+    'DRAG: MOVE / TAP: COMBO / FLICK: ROLL / HOLD: CHARGE',
+    x,
+    top + h - 10,
+    -1.8,
+    {
+      font: FONT_MONO_9,
+      color: COLORS.muted,
+      opacity: 0.72,
+    },
+    cache,
+  );
+
+  if (active && active.controlId === ctrl.id) {
+    const color = active.charging ? COLORS.context : COLORS.primary;
+    addCircleLine(scene, active.startX, active.startY, active.charging ? 28 : 16, 4, color, 1);
+    addPolyline(
+      scene,
+      [
+        [active.startX, active.startY],
+        [active.currentX, active.currentY],
+      ],
+      4.1,
+      color,
+      1,
+    );
+  }
+}
+
+/**
+ * 1. 処理名: オプションメニュー展開オーバーレイ構築
+ * 2. 処理概要: menuOpen 時にメニューパネル枠と各項目ボタンを最前面へ追加する
+ * 3. 実装理由: パターン#12の [•••] メニュー展開UIをデータ駆動で再現するため
+ *
+ * @param scene 追加先シーン
+ * @param resolved 解決済みコントロール一覧
+ * @param runtime ランタイムインスタンス
+ * @param cache テキストキャッシュ
+ * @returns なし
+ */
+function buildOptionsMenuOverlay(
+  scene: THREE.Scene,
+  resolved: ResolvedControl[],
+  runtime: VPadRuntime,
+  cache: TextTextureCache,
+): void {
+  const menuCtrl = resolved.find((c) => c.type === 'ui_menu_button' && c.behavior?.menuItems?.length);
+  if (!menuCtrl?.behavior?.menuItems) return;
+
+  const { panel, buttons } = computeOptionsMenuLayout(runtime.viewportWidth, menuCtrl.behavior.menuItems);
+  addRoundRectFill(scene, panel.x, panel.y, panel.w, panel.h, 12, 32, '#ffffff', 0.96);
+  addRoundRectLine(scene, panel.x, panel.y, panel.w, panel.h, 12, 32.2, COLORS.ink, 1);
+  addTextMesh(
+    scene,
+    panel.title,
+    panel.x + 12,
+    panel.y + 17,
+    32.4,
+    {
+      font: FONT_MONO_10,
+      color: COLORS.ink,
+      align: 'left',
+    },
+    cache,
+  );
+
+  for (const btn of buttons) {
+    addRoundRectFill(scene, btn.x - btn.w / 2, btn.y - btn.h / 2, btn.w, btn.h, 8, 33, '#ffffff', 0.95);
+    addRoundRectLine(scene, btn.x - btn.w / 2, btn.y - btn.h / 2, btn.w, btn.h, 8, 33.2, COLORS.inkSub, 1);
+    addTextMesh(scene, btn.label, btn.x, btn.y, 33.4, { font: FONT_SANS_11, color: COLORS.ink }, cache);
+  }
+}
+
+/**
+ * 1. 処理名: 編集オーバーレイ構築
+ * 2. 処理概要: 選択中部品の青枠・リサイズハンドル・スマートガイド線を Three.js で描画する
+ * 3. 実装理由: Canvas 2D に依存せず Three.js 単独でエディタ表示を完結させるため
+ *
+ * @param scene 追加先シーン
+ * @param overlay 編集オーバーレイデータ
+ * @param w キャンバス幅
+ * @param h キャンバス高さ
+ * @returns なし
+ */
+function buildEditOverlay(scene: THREE.Scene, overlay: EditOverlayData, w: number, h: number): void {
+  for (const box of overlay.boxes) {
+    addRoundRectLine(scene, box.x - 2, box.y - 2, box.w + 4, box.h + 4, 2, 48, COLORS.primary, 1);
+    addRectFill(scene, box.x + box.w - 3, box.y + box.h - 3, 8, 8, 49, COLORS.primary, 1);
+  }
+  if (overlay.guideX !== null) {
+    addPolyline(
+      scene,
+      [
+        [overlay.guideX, 0],
+        [overlay.guideX, h],
+      ],
+      48.5,
+      '#0284c7',
+      0.9,
+      true,
+    );
+  }
+  if (overlay.guideY !== null) {
+    addPolyline(
+      scene,
+      [
+        [0, overlay.guideY],
+        [w, overlay.guideY],
+      ],
+      48.5,
+      '#0284c7',
+      0.9,
+      true,
+    );
+  }
+}
+
+/**
+ * 1. 処理名: Three.js ワイヤーフレーム共通描画エンジン
+ * 2. 処理概要: ランタイム状態と入力視覚状態から Three.js シーンを構築し WebGLRenderer で描画する
+ * 3. 実装理由: PC編集プレビュー・PC実行モード・スマホ実機クライアントの3画面で Three.js 描画を共有するため
  */
 export class WireframeRenderer {
+  private readonly textCache = new TextTextureCache();
+  private glRenderer: THREE.WebGLRenderer | null = null;
+  private attachedCanvas: HTMLCanvasElement | null = null;
+
   /**
-   * 1. 処理名: フレーム一括描画
-   * 2. 処理概要: 背景・ガイド・アクター・弾丸・解決済みコントロール群を順に描画する
-   * 3. 実装理由: 60fps ループおよび編集キャンバスの単一描画エントリポイントを提供するため
+   * 1. 処理名: Three.js シーン構築
+   * 2. 処理概要: ランタイム状態・視覚状態・表示オプションから完全な Three.js シーンとカメラを生成する
+   * 3. 実装理由: ブラウザ描画とヘッドレス単体テストで同一の描画構築ロジックを共有するため
    *
-   * @param ctx Canvas 2D コンテキスト
    * @param runtime ランタイムインスタンス
    * @param visual 入力視覚状態
-   * @param options 表示トグルオプション
+   * @param options 表示オプション
+   * @returns scene と camera
+   */
+  public buildScene(
+    runtime: VPadRuntime,
+    visual: InputVisualState,
+    options: RenderOptions,
+  ): { scene: THREE.Scene; camera: THREE.OrthographicCamera } {
+    const w = runtime.viewportWidth;
+    const h = runtime.viewportHeight;
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color(COLORS.bg);
+
+    const camera = new THREE.OrthographicCamera(0, w, 0, h, 0.1, 200);
+    camera.position.set(0, 0, 100);
+
+    addRectFill(scene, 0, 0, w, h, -10, COLORS.bg, 1);
+    if (options.showGrid) buildBlueprintGrid(scene, w, h);
+    if (options.showThumbZone) buildThumbZoneOverlay(scene, w, h, runtime.project.canvas.orientation === 'portrait');
+    if (options.showHud) buildHudAndSafeArea(scene, runtime, this.textCache);
+
+    buildActorEntities(scene, runtime, this.textCache);
+    buildPlayerAndWorldEffects(scene, runtime, this.textCache);
+    buildAimGuides(scene, runtime, visual);
+
+    const resolved = runtime.resolveControls();
+    for (const ctrl of resolved) {
+      this.buildSingleControl(scene, ctrl, visual, options.showAnnotations);
+    }
+    if (runtime.state.menuOpen) {
+      buildOptionsMenuOverlay(scene, resolved, runtime, this.textCache);
+    }
+    if (options.editOverlay) {
+      buildEditOverlay(scene, options.editOverlay, w, h);
+    }
+
+    return { scene, camera };
+  }
+
+  /**
+   * 1. 処理名: Canvas要素への WebGL 描画
+   * 2. 処理概要: 指定された HTMLCanvasElement に対して Three.js WebGLRenderer でフレームを描画する
+   * 3. 実装理由: 60fps ループおよび編集ビューポートの単一描画エントリポイントを提供するため
+   *
+   * @param canvas 出力先 HTMLCanvasElement
+   * @param runtime ランタイムインスタンス
+   * @param visual 入力視覚状態
+   * @param options 表示オプション
    * @returns なし
    */
-  public render(
-    ctx: CanvasRenderingContext2D,
+  public renderToCanvas(
+    canvas: HTMLCanvasElement,
     runtime: VPadRuntime,
     visual: InputVisualState,
     options: RenderOptions,
   ): void {
-    const { width: w, height: h, orientation } = runtime.project.canvas;
-    ctx.clearRect(0, 0, w, h);
-    ctx.fillStyle = COLORS.bg;
-    ctx.fillRect(0, 0, w, h);
+    const gl = this.ensureWebGLRenderer(canvas);
+    if (!gl) return;
+    const w = runtime.viewportWidth;
+    const h = runtime.viewportHeight;
+    gl.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    gl.setSize(w, h, false);
 
-    if (options.showGrid) drawBlueprintGrid(ctx, w, h);
-    if (options.showThumbZone) drawThumbZoneOverlay(ctx, w, h, orientation === 'portrait');
-    if (options.showHud) drawHudAndSafeArea(ctx, runtime);
+    const { scene, camera } = this.buildScene(runtime, visual, options);
+    gl.render(scene, camera);
+    disposeSceneResources(scene);
+  }
 
-    for (const actor of runtime.actors) {
-      drawActorEntity(ctx, actor);
+  /**
+   * 1. 処理名: リソース解放
+   * 2. 処理概要: TextTextureCache と WebGLRenderer を破棄し GPU メモリを解放する
+   * 3. 実装理由: コンポーネントアンマウント時のリソースリークを防止するため
+   *
+   * @returns なし
+   */
+  public dispose(): void {
+    this.textCache.dispose();
+    this.glRenderer?.dispose();
+    this.glRenderer = null;
+    this.attachedCanvas = null;
+  }
+
+  /**
+   * 1. 処理名: WebGLRenderer 確保ヘルパー
+   * 2. 処理概要: 対象キャンバスに紐づく WebGLRenderer を取得または初期化する
+   * 3. 実装理由: キャンバス要素の差し替え時に安全にコンテキストを再生成するため
+   *
+   * @param canvas HTMLCanvasElement
+   * @returns WebGLRenderer（非対応環境では null）
+   */
+  private ensureWebGLRenderer(canvas: HTMLCanvasElement): THREE.WebGLRenderer | null {
+    if (this.glRenderer && this.attachedCanvas === canvas) {
+      return this.glRenderer;
     }
-    drawPlayerAndProjectiles(ctx, runtime);
-
-    const resolved = runtime.resolveControls();
-    for (const ctrl of resolved) {
-      this.drawSingleControl(ctx, ctrl, visual, options.showAnnotations);
+    this.glRenderer?.dispose();
+    this.glRenderer = null;
+    this.attachedCanvas = canvas;
+    try {
+      this.glRenderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: false });
+      return this.glRenderer;
+    } catch {
+      return null;
     }
   }
 
   /**
-   * 1. 処理名: 単一コントロール描画
-   * 2. 処理概要: 部品種別に応じた描画関数を呼び出し、設計注釈があれば重畳表示する
-   * 3. 実装理由: render メソッドのループ内見通しを良くするため
+   * 1. 処理名: 単一コントロール構築
+   * 2. 処理概要: 部品種別に応じた Three.js 構築関数を呼び出し、設計注釈があれば追加する
+   * 3. 実装理由: buildScene の見通しを保ち認知的複雑度を10以下に抑えるため
    *
-   * @param ctx Canvas 2D コンテキスト
+   * @param scene 追加先シーン
    * @param ctrl 解決済みコントロール
    * @param visual 入力視覚状態
    * @param showAnnotations 設計注釈表示フラグ
    * @returns なし
    */
-  private drawSingleControl(
-    ctx: CanvasRenderingContext2D,
+  private buildSingleControl(
+    scene: THREE.Scene,
+    ctrl: ResolvedControl,
+    visual: InputVisualState,
+    showAnnotations: boolean,
+  ): void {
+    this.dispatchControlBuilder(scene, ctrl, visual, showAnnotations);
+    if (showAnnotations && ctrl.appearance.annotation) {
+      const offsetY = (ctrl.transform.r ?? (ctrl.transform.h ?? 32) / 2) + 14;
+      addRoundRectFill(scene, ctrl.transform.x - 56, ctrl.transform.y - offsetY - 8, 112, 16, 4, 29, COLORS.ink, 0.86);
+      addTextMesh(
+        scene,
+        ctrl.appearance.annotation,
+        ctrl.transform.x,
+        ctrl.transform.y - offsetY,
+        29.2,
+        {
+          font: '700 8.5px ui-monospace, monospace',
+          color: '#ffffff',
+        },
+        this.textCache,
+      );
+    }
+  }
+
+  /**
+   * 1. 処理名: コントロール種別別構築ディスパッチ
+   * 2. 処理概要: 部品種別ごとの構築関数を呼び分ける
+   * 3. 実装理由: buildSingleControl の認知的複雑度を10以下に抑えるため
+   *
+   * @param scene 追加先シーン
+   * @param ctrl 解決済みコントロール
+   * @param visual 入力視覚状態
+   * @param showAnnotations 設計注釈表示フラグ
+   * @returns なし
+   */
+  private dispatchControlBuilder(
+    scene: THREE.Scene,
     ctrl: ResolvedControl,
     visual: InputVisualState,
     showAnnotations: boolean,
   ): void {
     if (ctrl.type === 'ui_move_stick') {
-      drawStickControl(ctx, ctrl, visual.activeMoveStick, showAnnotations);
-    } else if (ctrl.type === 'ui_aim_stick') {
-      drawStickControl(ctx, ctrl, visual.activeAimSticks.get(ctrl.id), showAnnotations);
-    } else if (ctrl.type === 'ui_slider') {
-      drawSliderControl(ctx, ctrl, visual.sliderValues.get(ctrl.id) ?? 0);
-    } else if (ctrl.type === 'ui_cancel_zone') {
+      buildStickControl(scene, ctrl, visual.activeMoveStick, showAnnotations, this.textCache);
+      return;
+    }
+    if (ctrl.type === 'ui_aim_stick') {
+      buildStickControl(scene, ctrl, visual.activeAimSticks.get(ctrl.id), showAnnotations, this.textCache);
+      return;
+    }
+    if (ctrl.type === 'ui_gesture_zone') {
+      buildGestureZoneControl(scene, ctrl, visual.activeGesture, this.textCache);
+      return;
+    }
+    if (ctrl.type === 'ui_slider') {
+      const val = visual.sliderValues.get(ctrl.id) ?? 0;
+      const rawRatio = visual.sliderRawRatios.get(ctrl.id) ?? val * (ctrl.behavior?.fullRatio ?? 0.75);
+      buildSliderControl(scene, ctrl, val, rawRatio, visual.activeSliders.has(ctrl.id), this.textCache);
+      return;
+    }
+    if (ctrl.type === 'ui_cancel_zone') {
       if (visual.anyAimDragging || showAnnotations) {
-        drawButtonControl(ctx, ctrl, visual.cancelHovered);
+        buildButtonControl(scene, ctrl, visual.cancelHovered, this.textCache);
       }
-    } else if (ctrl.type === 'ui_button' || ctrl.type === 'ui_menu_button') {
-      drawButtonControl(ctx, ctrl, visual.pressedButtons.has(ctrl.id));
+      return;
     }
-
-    if (showAnnotations && ctrl.appearance.annotation) {
-      const offsetY = (ctrl.transform.r ?? (ctrl.transform.h ?? 32) / 2) + 14;
-      drawAnnotationTag(ctx, ctrl.transform.x, ctrl.transform.y - offsetY, ctrl.appearance.annotation);
-    }
+    buildButtonControl(scene, ctrl, visual.pressedButtons.has(ctrl.id), this.textCache);
   }
 }

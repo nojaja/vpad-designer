@@ -1,8 +1,10 @@
+import { resolveTouchArea, toAbsolutePosition } from '../schema/layout.ts';
 import type {
   ActionBinding,
   ActionType,
   ActorNode,
   ControlNode,
+  MenuButtonItem,
   StatePrimitive,
   VPadProject,
 } from '../schema/types.ts';
@@ -26,6 +28,7 @@ export interface RuntimePlayerState {
   x: number;
   y: number;
   angle: number;
+  aimAngle: number;
   moveX: number;
   moveY: number;
   speed: number;
@@ -54,6 +57,7 @@ export interface RuntimePlayerState {
   squadCount: number;
   comboStep: number;
   dashTimer: number;
+  jumpTimer: number;
 }
 
 /**
@@ -95,6 +99,34 @@ export interface RuntimeProjectile {
   damage: number;
   color: string;
   kind: 'bullet' | 'aoe' | 'slash';
+}
+
+/**
+ * 1. 処理名: 波紋エフェクト型
+ * 2. 処理概要: ジャンプ・回避・クラクション等の視覚波紋の位置・半径・寿命を保持する
+ * 3. 実装理由: WireframeRenderer がアクションのフィードバックを視認可能に描画するため
+ */
+export interface RuntimeEffect {
+  x: number;
+  y: number;
+  r: number;
+  color: string;
+  life: number;
+  maxLife: number;
+}
+
+/**
+ * 1. 処理名: フローティングテキスト型
+ * 2. 処理概要: 画面上に浮かび上がって消えるテキスト表示の状態を保持する
+ * 3. 実装理由: JUMP・HONK・COMBO・RELOAD 等の操作結果フィードバックを再現するため
+ */
+export interface RuntimeFloatingText {
+  x: number;
+  y: number;
+  text: string;
+  color: string;
+  life: number;
+  maxLife: number;
 }
 
 /**
@@ -231,20 +263,24 @@ function buildActionHandlers(): Record<ActionType, ActionHandler> {
       rt.throttleInput = Math.max(0, Math.min(1, p.value ?? 0));
     },
     brake: (rt) => {
-      rt.player.vehicleSpeed *= 0.72;
+      rt.brakeInput = true;
       rt.throttleInput = 0;
     },
     handbrake: (rt) => {
-      rt.player.vehicleSpeed *= 0.85;
+      rt.handbrakeInput = true;
     },
     dash_roll: (rt) => rt.performDash(),
-    jump: (rt) => rt.logEvent('JUMP'),
+    jump: (rt) => rt.performJump(),
     toggle_vehicle: (rt) => rt.toggleVehicle(),
     fire_auto: (rt) => rt.fireAutoNearest(),
-    fire_manual: (rt, _b, p) =>
-      rt.fireInDirection(p.dx ?? Math.cos(rt.player.angle), p.dy ?? Math.sin(rt.player.angle)),
-    fire_spread: (rt, b, p) =>
-      rt.fireSpread(p.dx ?? Math.cos(rt.player.angle), p.dy ?? Math.sin(rt.player.angle), Number(b.params?.count ?? 3)),
+    fire_manual: (rt, _b, p) => {
+      const a = rt.getDisplayAngle();
+      rt.fireInDirection(p.dx ?? Math.cos(a), p.dy ?? Math.sin(a));
+    },
+    fire_spread: (rt, b, p) => {
+      const a = rt.getDisplayAngle();
+      rt.fireSpread(p.dx ?? Math.cos(a), p.dy ?? Math.sin(a), Number(b.params?.count ?? 3));
+    },
     fire_aoe: (rt, _b, p) => rt.fireAoe(p.dx ?? 0, p.dy ?? 0),
     melee_combo: (rt) => rt.performMeleeCombo(),
     charge_shot: (rt) => rt.fireSpread(Math.cos(rt.player.angle), Math.sin(rt.player.angle), 5),
@@ -253,15 +289,17 @@ function buildActionHandlers(): Record<ActionType, ActionHandler> {
       const dx = p.dx ?? 0;
       const dy = p.dy ?? 0;
       if (Math.hypot(dx, dy) > 0.1) {
-        rt.player.angle = Math.atan2(dy, dx);
+        rt.player.aimAngle = Math.atan2(dy, dx);
       }
     },
     reload: (rt) => {
       rt.player.ammo = rt.player.maxAmmo;
+      rt.addFloatingText(rt.player.x, rt.player.y - 22, 'RELOAD', '#2563eb');
       rt.logEvent('RELOAD');
     },
     heal: (rt) => {
       rt.player.hp = Math.min(rt.player.maxHp, rt.player.hp + 30);
+      rt.addFloatingText(rt.player.x, rt.player.y - 22, '+30 HP', '#16a34a');
       rt.logEvent('HEAL');
     },
     toggle_stealth: (rt) => {
@@ -270,6 +308,7 @@ function buildActionHandlers(): Record<ActionType, ActionHandler> {
     },
     scan_vision: (rt) => {
       rt.player.visionScanTimer = 3.0;
+      rt.addEffect(rt.player.x, rt.player.y, 120, '#0284c7');
       rt.logEvent('SCAN');
     },
     turbo_dual: (rt, _b, p) => {
@@ -278,8 +317,10 @@ function buildActionHandlers(): Record<ActionType, ActionHandler> {
     cycle_weapon: (rt) => {
       rt.player.weaponIdx = (rt.player.weaponIdx + 1) % Math.max(1, rt.player.weapons.length);
       rt.state.weaponIdx = rt.player.weaponIdx;
+      const wepName = rt.player.weapons[rt.player.weaponIdx] ?? `W${rt.player.weaponIdx + 1}`;
+      rt.addFloatingText(rt.player.x, rt.player.y - 22, wepName, '#0f172a');
     },
-    horn: (rt) => rt.logEvent('HORN'),
+    horn: (rt) => rt.performHorn(),
     swap_character: (rt) => rt.logEvent('SWAP_CHARACTER'),
     interact_or_attack: (rt) => rt.interactOrAttack(),
     interact_nearest: (rt) => rt.interactNearestChest(),
@@ -324,9 +365,15 @@ export class VPadRuntime {
   public player: RuntimePlayerState;
   public actors: RuntimeActorEntity[];
   public projectiles: RuntimeProjectile[] = [];
+  public effects: RuntimeEffect[] = [];
+  public floatingTexts: RuntimeFloatingText[] = [];
   public inputLogs: string[] = [];
   public steerInput = 0;
   public throttleInput = 0;
+  public brakeInput = false;
+  public handbrakeInput = false;
+  public viewportWidth: number;
+  public viewportHeight: number;
 
   /**
    * 1. 処理名: ランタイム初期化
@@ -337,6 +384,8 @@ export class VPadRuntime {
    */
   constructor(project: VPadProject) {
     this.project = project;
+    this.viewportWidth = project.canvas.width;
+    this.viewportHeight = project.canvas.height;
     this.state = { ...project.initialState };
     const playerActor = project.actors.find((a) => a.type === 'actor_player');
     const pProps = playerActor?.props ?? {};
@@ -346,6 +395,7 @@ export class VPadRuntime {
       x: playerActor?.x ?? project.canvas.width * 0.5,
       y: playerActor?.y ?? project.canvas.height * 0.45,
       angle: playerActor?.angle ?? 0,
+      aimAngle: playerActor?.angle ?? 0,
       moveX: 0,
       moveY: 0,
       speed: pProps.speed ?? 185,
@@ -374,6 +424,7 @@ export class VPadRuntime {
       squadCount: pProps.squadCount ?? 0,
       comboStep: 0,
       dashTimer: 0,
+      jumpTimer: 0,
     };
 
     this.actors = project.actors
@@ -396,6 +447,22 @@ export class VPadRuntime {
         resourceKind: a.props.resourceKind,
         buildingKind: a.props.buildingKind,
       }));
+  }
+
+  /**
+   * 1. 処理名: 実機ビューポートサイズ設定
+   * 2. 処理概要: ランタイムの論理キャンバスサイズを動的に更新する
+   * 3. 実装理由: クライアント実機ごとの画面サイズに合わせてレイヤー起点配置を再計算するため
+   *
+   * @param width 論理キャンバス幅
+   * @param height 論理キャンバス高さ
+   * @returns なし
+   */
+  public setViewportSize(width: number, height: number): void {
+    this.viewportWidth = Math.max(200, Math.round(width));
+    this.viewportHeight = Math.max(200, Math.round(height));
+    this.player.x = this.clampX(this.player.x);
+    this.player.y = this.clampY(this.player.y);
   }
 
   /**
@@ -455,24 +522,59 @@ export class VPadRuntime {
   public resolveControls(): ResolvedControl[] {
     const ctx = this.getExpressionContext();
     const leftHanded = Boolean(this.state.leftHanded);
-    const canvasW = this.project.canvas.width;
     const resolved: ResolvedControl[] = [];
 
     for (const rawCtrl of this.project.controls) {
-      if (rawCtrl.visible === false) continue;
-      if (rawCtrl.visibleWhen && !evaluateExpression(rawCtrl.visibleWhen, ctx)) continue;
-
-      const ctrl = cloneControl(rawCtrl);
-      this.applyOverrides(ctrl, ctx);
-      ctrl.appearance.subLabel = formatSubLabel(ctrl.appearance.subLabel, this.player);
-
-      if (leftHanded && ctrl.transform.mirrorOnLeftHanded) {
-        this.applyMirrorTransform(ctrl, canvasW);
-      }
-      resolved.push({ ...ctrl, resolvedVisible: true });
+      const ctrl = this.resolveSingleControl(rawCtrl, ctx, leftHanded);
+      if (ctrl) resolved.push(ctrl);
     }
 
     return resolved.sort((a, b) => (a.zIndex ?? 0) - (b.zIndex ?? 0));
+  }
+
+  /**
+   * 1. 処理名: 単一コントロール解決ヘルパー
+   * 2. 処理概要: 1つの ControlNode に対し表示判定・オーバーライド・起点座標解決・ミラー反転を行う
+   * 3. 実装理由: resolveControls の認知的複雑度を10以下に抑えるため
+   *
+   * @param rawCtrl 元コントロール定義
+   * @param ctx 式評価コンテキスト
+   * @param leftHanded 左利き反転有効フラグ
+   * @returns 解決済みコントロール（非表示時は null）
+   */
+  private resolveSingleControl(
+    rawCtrl: ControlNode,
+    ctx: ExpressionContext,
+    leftHanded: boolean,
+  ): ResolvedControl | null {
+    if (rawCtrl.visible === false) return null;
+    if (rawCtrl.visibleWhen && !evaluateExpression(rawCtrl.visibleWhen, ctx)) return null;
+
+    const ctrl = cloneControl(rawCtrl);
+    this.applyOverrides(ctrl, ctx);
+    const absPos = toAbsolutePosition(
+      ctrl.transform.x,
+      ctrl.transform.y,
+      ctrl.layer,
+      this.viewportWidth,
+      this.viewportHeight,
+    );
+    ctrl.transform.x = absPos.x;
+    ctrl.transform.y = absPos.y;
+    if (ctrl.behavior?.touchArea) {
+      ctrl.behavior.touchArea = resolveTouchArea(
+        ctrl.behavior.touchArea,
+        ctrl.layer,
+        this.viewportWidth,
+        this.viewportHeight,
+      );
+    }
+    ctrl.appearance.subLabel = formatSubLabel(ctrl.appearance.subLabel, this.player);
+
+    if (leftHanded && ctrl.transform.mirrorOnLeftHanded) {
+      this.applyMirrorTransform(ctrl, this.viewportWidth);
+    }
+    return { ...ctrl, resolvedVisible: true };
   }
 
   /**
@@ -528,8 +630,36 @@ export class VPadRuntime {
   }
 
   /**
+   * 1. 処理名: 照準向き制御有無判定
+   * 2. 処理概要: 現在表示中のUIに独立した照準/視界回転スティックが含まれるか判定する
+   * 3. 実装理由: 移動スティックと照準スティックの向き干渉をデータ駆動で防ぐため
+   *
+   * @returns 独立した照準向きを使用すべきなら true
+   */
+  public hasAimAngleControl(): boolean {
+    return this.resolveControls().some(
+      (c) =>
+        c.type === 'ui_aim_stick' &&
+        (c.actions.onMove?.type === 'rotate_vision' ||
+          Boolean(c.behavior?.visionConeOnly) ||
+          Boolean(c.behavior?.outerFireThreshold)),
+    );
+  }
+
+  /**
+   * 1. 処理名: 表示用プレイヤー向き取得
+   * 2. 処理概要: 照準スティック有効時は aimAngle、それ以外は移動方向 angle を返す
+   * 3. 実装理由: ツインスティック型や視界コーン型で移動方向と照準方向を分離表示するため
+   *
+   * @returns ラジアン角度
+   */
+  public getDisplayAngle(): number {
+    return this.hasAimAngleControl() ? this.player.aimAngle : this.player.angle;
+  }
+
+  /**
    * 1. 処理名: 移動ベクトル設定
-   * 2. 処理概要: プレイヤーの移動入力ベクトルと向きを更新する
+   * 2. 処理概要: プレイヤーの移動入力ベクトルと移動向きを更新する
    * 3. 実装理由: 移動スティックやWASDからの入力を統一的に扱うため
    *
    * @param dx X方向成分 (-1..1)
@@ -541,48 +671,85 @@ export class VPadRuntime {
     this.player.moveY = dy;
     if (Math.hypot(dx, dy) > 0.1) {
       this.player.angle = Math.atan2(dy, dx);
+      if (!this.hasAimAngleControl()) {
+        this.player.aimAngle = this.player.angle;
+      }
     }
   }
 
   /**
    * 1. 処理名: フレーム更新ステップ
-   * 2. 処理概要: 経過時間 dtSeconds 分の物理移動・AI・自動射撃・弾丸更新を進める
+   * 2. 処理概要: 経過時間 dtSeconds 分の物理移動・AI・自動射撃・弾丸・エフェクト更新を進める
    * 3. 実装理由: 60fps シミュレーションループから呼ばれる中核更新処理のため
    *
    * @param dtSeconds 経過時間（秒）
    * @returns なし
    */
   public step(dtSeconds: number): void {
-    if (this.player.paused) return;
+    if (this.player.paused || this.state.menuOpen) return;
     const dt = Math.min(0.05, Math.max(0, dtSeconds));
 
     this.updatePlayerMovement(dt);
     this.updateActors(dt);
     this.updateAutoAttack(dt);
     this.updateProjectiles(dt);
+    this.updateEffectsAndTexts(dt);
   }
 
   /**
    * 1. 処理名: プレイヤー移動更新
-   * 2. 処理概要: 徒歩移動または車両物理を1フレーム分進める
-   * 3. 実装理由: 乗車状態に応じて物理演算モデルを切り替えるため
+   * 2. 処理概要: 徒歩移動・AUTO自動移動または車両物理を1フレーム分進める
+   * 3. 実装理由: 乗車状態およびAUTOモードに応じて移動ロジックを切り替えるため
    *
    * @param dt 経過時間（秒）
    * @returns なし
    */
   private updatePlayerMovement(dt: number): void {
     if (this.player.dashTimer > 0) this.player.dashTimer = Math.max(0, this.player.dashTimer - dt);
+    if (this.player.jumpTimer > 0) this.player.jumpTimer = Math.max(0, this.player.jumpTimer - dt);
     if (this.player.visionScanTimer > 0) this.player.visionScanTimer = Math.max(0, this.player.visionScanTimer - dt);
 
     if (this.player.inVehicle) {
       this.updateVehiclePhysics(dt);
-    } else {
-      const speedMult = this.player.turboActive ? 1.55 : this.player.stealth ? 0.65 : 1.0;
-      const vx = this.player.moveX * this.player.speed * speedMult;
-      const vy = this.player.moveY * this.player.speed * speedMult;
-      this.player.x = this.clampX(this.player.x + vx * dt);
-      this.player.y = this.clampY(this.player.y + vy * dt);
+      return;
     }
+
+    let mx = this.player.moveX;
+    let my = this.player.moveY;
+    if (this.player.autoMode && Math.hypot(mx, my) < 0.1) {
+      const autoVec = this.computeAutoModeVector();
+      mx = autoVec.dx;
+      my = autoVec.dy;
+    }
+
+    const speedMult = this.player.turboActive ? 1.55 : this.player.stealth ? 0.65 : 1.0;
+    const vx = mx * this.player.speed * speedMult;
+    const vy = my * this.player.speed * speedMult;
+    this.player.x = this.clampX(this.player.x + vx * dt);
+    this.player.y = this.clampY(this.player.y + vy * dt);
+  }
+
+  /**
+   * 1. 処理名: AUTOモード移動ベクトル算出
+   * 2. 処理概要: 最寄りの敵または資源へ向かう移動ベクトルを算出し、近接時は自動攻撃を行う
+   * 3. 実装理由: パターン#10のAUTOトグル時の自動戦闘/採取挙動を再現するため
+   *
+   * @returns 正規化移動ベクトル
+   */
+  private computeAutoModeVector(): { dx: number; dy: number } {
+    const target = this.findNearestTarget(420);
+    if (!target) return { dx: 0, dy: 0 };
+    const dist = Math.hypot(target.x - this.player.x, target.y - this.player.y);
+    const ang = Math.atan2(target.y - this.player.y, target.x - this.player.x);
+    this.player.angle = ang;
+    if (dist > 48) {
+      return { dx: Math.cos(ang) * 0.85, dy: Math.sin(ang) * 0.85 };
+    }
+    if (this.player.autoAttackTimer <= 0) {
+      this.fireAutoNearest();
+      this.player.autoAttackTimer = 0.55;
+    }
+    return { dx: 0, dy: 0 };
   }
 
   /**
@@ -594,15 +761,23 @@ export class VPadRuntime {
    * @returns なし
    */
   private updateVehiclePhysics(dt: number): void {
-    const accel = this.throttleInput * 360;
-    this.player.vehicleSpeed = Math.max(
-      -140,
-      Math.min(this.player.vehicleMaxSpeed, this.player.vehicleSpeed + accel * dt),
-    );
-    if (Math.abs(this.throttleInput) < 0.05) {
-      this.player.vehicleSpeed *= 0.94;
+    if (this.throttleInput > 0.02) {
+      this.player.vehicleSpeed += this.throttleInput * 340 * dt;
+    } else if (this.throttleInput < -0.02) {
+      this.player.vehicleSpeed += this.throttleInput * 360 * dt;
+    } else if (this.brakeInput) {
+      this.player.vehicleSpeed -= 260 * dt;
+    } else {
+      this.player.vehicleSpeed *= 0.35 ** dt;
     }
-    this.player.angle += this.steerInput * this.player.vehicleSteerRate * dt;
+    if (this.handbrakeInput) {
+      this.player.vehicleSpeed *= 0.18 ** dt;
+    }
+    this.player.vehicleSpeed = Math.max(-110, Math.min(this.player.vehicleMaxSpeed, this.player.vehicleSpeed));
+    if (Math.abs(this.steerInput) > 0.1 && (Math.abs(this.player.vehicleSpeed) > 6 || this.throttleInput > 0.05)) {
+      const rate = this.handbrakeInput ? 4.6 : this.player.vehicleSteerRate;
+      this.player.angle += this.steerInput * rate * dt;
+    }
     const vx = Math.cos(this.player.angle) * this.player.vehicleSpeed;
     const vy = Math.sin(this.player.angle) * this.player.vehicleSpeed;
     this.player.x = this.clampX(this.player.x + vx * dt);
@@ -625,7 +800,7 @@ export class VPadRuntime {
    * @returns なし
    */
   private updateActors(dt: number): void {
-    const w = this.project.canvas.width;
+    const w = this.viewportWidth;
     for (const actor of this.actors) {
       this.updateSingleActor(actor, dt, w);
     }
@@ -760,7 +935,9 @@ export class VPadRuntime {
     const target = this.findNearestTarget(range);
     if (!target) return false;
     const angleTo = Math.atan2(target.y - this.player.y, target.x - this.player.x);
-    const diff = Math.abs(Math.atan2(Math.sin(angleTo - this.player.angle), Math.cos(angleTo - this.player.angle)));
+    const diff = Math.abs(
+      Math.atan2(Math.sin(angleTo - this.player.aimAngle), Math.cos(angleTo - this.player.aimAngle)),
+    );
     if (diff <= 0.48) {
       this.fireInDirection(Math.cos(angleTo), Math.sin(angleTo));
       return true;
@@ -896,7 +1073,86 @@ export class VPadRuntime {
     this.player.x = this.clampX(this.player.x + Math.cos(this.player.angle) * 48);
     this.player.y = this.clampY(this.player.y + Math.sin(this.player.angle) * 48);
     this.player.dashTimer = 0.25;
+    this.addEffect(this.player.x, this.player.y, 34, '#2563eb');
+    this.addFloatingText(this.player.x, this.player.y - 20, 'ROLL', '#2563eb');
     this.logEvent('DASH_ROLL');
+  }
+
+  /**
+   * 1. 処理名: ジャンプアクション実行
+   * 2. 処理概要: ジャンプアニメーションタイマー・波紋エフェクト・テキストフィードバックを生成する
+   * 3. 実装理由: パターン#12の赤ジャンプボタンの視覚的フィードバックを再現するため
+   *
+   * @returns なし
+   */
+  public performJump(): void {
+    this.player.jumpTimer = 0.35;
+    this.addEffect(this.player.x, this.player.y, 28, '#dc2626');
+    this.addFloatingText(this.player.x, this.player.y - 22, 'JUMP', '#dc2626');
+    this.logEvent('JUMP');
+  }
+
+  /**
+   * 1. 処理名: クラクションアクション実行
+   * 2. 処理概要: 音波リングエフェクトとHONKテキストフィードバックを生成する
+   * 3. 実装理由: パターン#12の灰クラクションボタンの視覚的フィードバックを再現するため
+   *
+   * @returns なし
+   */
+  public performHorn(): void {
+    this.addEffect(this.player.x, this.player.y, 56, '#64748b');
+    this.addFloatingText(this.player.x, this.player.y - 22, 'HONK! ♪', '#475569');
+    this.logEvent('HORN');
+  }
+
+  /**
+   * 1. 処理名: 波紋エフェクト追加
+   * 2. 処理概要: 指定座標に広がる波紋エフェクトを登録する
+   * 3. 実装理由: 回避・ジャンプ・クラクション等のアクションを直感的に視認させるため
+   *
+   * @param x X座標
+   * @param y Y座標
+   * @param r 最大半径
+   * @param color 表示色
+   * @returns なし
+   */
+  public addEffect(x: number, y: number, r: number, color: string): void {
+    this.effects.push({ x, y, r, color, life: 0.38, maxLife: 0.38 });
+  }
+
+  /**
+   * 1. 処理名: フローティングテキスト追加
+   * 2. 処理概要: 指定座標から上昇フェードするテキストを登録する
+   * 3. 実装理由: アクションや武器切替結果をキャンバス上で即時確認できるようにするため
+   *
+   * @param x X座標
+   * @param y Y座標
+   * @param text 表示文字列
+   * @param color 表示色
+   * @returns なし
+   */
+  public addFloatingText(x: number, y: number, text: string, color: string): void {
+    this.floatingTexts.push({ x, y, text, color, life: 0.75, maxLife: 0.75 });
+  }
+
+  /**
+   * 1. 処理名: エフェクト・テキスト寿命更新
+   * 2. 処理概要: 波紋とフローティングテキストの残り寿命を減算し期限切れを除去する
+   * 3. 実装理由: 60fpsループ内で視覚フィードバックを滑らかにフェードアウトさせるため
+   *
+   * @param dt 経過時間（秒）
+   * @returns なし
+   */
+  private updateEffectsAndTexts(dt: number): void {
+    this.effects = this.effects.filter((ef) => {
+      ef.life -= dt;
+      return ef.life > 0;
+    });
+    this.floatingTexts = this.floatingTexts.filter((ft) => {
+      ft.y -= 28 * dt;
+      ft.life -= dt;
+      return ft.life > 0;
+    });
   }
 
   /**
@@ -1096,7 +1352,7 @@ export class VPadRuntime {
    * @returns クランプ後X座標
    */
   private clampX(x: number): number {
-    return Math.max(20, Math.min(this.project.canvas.width - 20, x));
+    return Math.max(20, Math.min(this.viewportWidth - 20, x));
   }
 
   /**
@@ -1108,6 +1364,57 @@ export class VPadRuntime {
    * @returns クランプ後Y座標
    */
   private clampY(y: number): number {
-    return Math.max(58, Math.min(this.project.canvas.height - 20, y));
+    return Math.max(58, Math.min(this.viewportHeight - 20, y));
   }
+}
+
+/**
+ * 1. 処理名: オプションメニューレイアウト型
+ * 2. 処理概要: 展開中の [•••] オプションメニュー枠と各項目ボタンの矩形配置を定義する
+ * 3. 実装理由: InputRouter のヒット判定と WireframeRenderer の描画座標を完全一致させるため
+ */
+export interface OptionsMenuLayout {
+  panel: { x: number; y: number; w: number; h: number; title: string };
+  buttons: Array<{
+    id: string;
+    label: string;
+    x: number;
+    y: number;
+    w: number;
+    h: number;
+    action: ActionBinding;
+  }>;
+}
+
+/**
+ * 1. 処理名: オプションメニューレイアウト算出
+ * 2. 処理概要: キャンバス幅と menuItems 配列からメニューパネルと項目ボタンの座標系を計算する
+ * 3. 実装理由: データ駆動のメニュー項目数に応じた動的パネル高さを描画・入力間で共有するため
+ *
+ * @param canvasWidth キャンバス論理解像度幅
+ * @param items メニュー項目一覧
+ * @returns OptionsMenuLayout オブジェクト
+ */
+export function computeOptionsMenuLayout(canvasWidth: number, items: MenuButtonItem[]): OptionsMenuLayout {
+  const px = Math.max(134, canvasWidth - 146);
+  const w = 244;
+  const itemW = 222;
+  const itemH = 28;
+  const itemGap = 33;
+  const startY = 88;
+  const panelY = 52;
+  const h = Math.max(84, 46 + items.length * itemGap);
+
+  return {
+    panel: { x: px - w / 2, y: panelY, w, h, title: '••• Control Options' },
+    buttons: items.map((item, idx) => ({
+      id: item.id,
+      label: item.label,
+      x: px,
+      y: startY + idx * itemGap,
+      w: itemW,
+      h: itemH,
+      action: item.action,
+    })),
+  };
 }

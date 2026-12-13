@@ -13,16 +13,24 @@ describe('editorStore', () => {
 
     store.addControl('ui_button', 500, 300);
     expect(useEditorStore.getState().draftDocument.controls).toHaveLength(initialCount + 1);
+    const added = useEditorStore.getState().draftDocument.controls[initialCount];
+    expect(added.layer).toBe('right');
+    expect(added.transform.x).toBe(-260);
 
-    const addedId = useEditorStore.getState().draftDocument.controls[initialCount].id;
-    store.updateControl(addedId, { transform: { x: 520, y: 310, r: 36 } });
-    expect(useEditorStore.getState().draftDocument.controls[initialCount].transform.x).toBe(520);
+    const addedId = added.id;
+    store.updateControl(addedId, { transform: { x: -240, y: -130, r: 36 } });
+    expect(useEditorStore.getState().draftDocument.controls[initialCount].transform.x).toBe(-240);
 
     store.undo();
-    expect(useEditorStore.getState().draftDocument.controls[initialCount].transform.x).toBe(500);
+    expect(useEditorStore.getState().draftDocument.controls[initialCount].transform.x).toBe(-260);
 
     store.redo();
-    expect(useEditorStore.getState().draftDocument.controls[initialCount].transform.x).toBe(520);
+    expect(useEditorStore.getState().draftDocument.controls[initialCount].transform.x).toBe(-240);
+
+    store.changeControlLayer(addedId, 'left');
+    const moved = useEditorStore.getState().draftDocument.controls[initialCount];
+    expect(moved.layer).toBe('left');
+    expect(moved.transform.x).toBe(520);
   });
 
   test('実行と停止で lastRunSnapshot が分離され、draftDocument が保持される', () => {
@@ -72,5 +80,28 @@ describe('editorStore', () => {
 
     store.toggleDisplayOption('showGrid');
     expect(useEditorStore.getState().displayOptions.showGrid).toBe(false);
+  });
+
+  test('ドラッグ移動の履歴スナップショット確定とUndo後の選択整合性が保たれる', () => {
+    const store = useEditorStore.getState();
+    store.addControl('ui_button', 100, 100);
+    const addedId = useEditorStore.getState().draftDocument.controls.at(-1)?.id ?? '';
+    const beforeDrag = structuredClone(useEditorStore.getState().draftDocument);
+
+    // ドラッグ中の連続更新は履歴に積まない
+    store.updateControl(addedId, { transform: { x: 150, y: 150, r: 34 } }, false);
+    store.updateControl(addedId, { transform: { x: 200, y: 220, r: 34 } }, false);
+    store.commitHistorySnapshot(beforeDrag);
+
+    expect(useEditorStore.getState().draftDocument.controls.at(-1)?.transform.x).toBe(200);
+    store.undo();
+    expect(useEditorStore.getState().draftDocument.controls.at(-1)?.transform.x).toBe(100);
+    store.redo();
+    expect(useEditorStore.getState().draftDocument.controls.at(-1)?.transform.x).toBe(200);
+
+    // 追加操作自体を2回Undoして削除された状態に戻した際、selectionが存在しないIDを指さない
+    store.undo();
+    store.undo();
+    expect(useEditorStore.getState().selection).toEqual({ kind: 'canvas' });
   });
 });

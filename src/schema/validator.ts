@@ -1,4 +1,4 @@
-import type { ActorNode, ActorType, ControlNode, ControlType, VPadProject } from './types.ts';
+import type { ActorNode, ActorType, ControlLayer, ControlNode, ControlType, VPadProject } from './types.ts';
 
 /**
  * 1. 処理名: バリデーション結果型
@@ -25,6 +25,8 @@ const VALID_CONTROL_TYPES = new Set<ControlType>([
   'ui_cancel_zone',
   'ui_menu_button',
 ]);
+
+const VALID_LAYERS = new Set<ControlLayer>(['left', 'right', 'center']);
 
 /**
  * 1. 処理名: レコード型判定ヘルパー
@@ -76,6 +78,9 @@ function validateCanvas(canvas: unknown, errors: string[]): void {
   }
   if (canvas.orientation !== 'portrait' && canvas.orientation !== 'landscape') {
     errors.push('canvas.orientation must be portrait or landscape');
+  }
+  if (canvas.allowOrientationSwitch !== undefined && typeof canvas.allowOrientationSwitch !== 'boolean') {
+    errors.push('canvas.allowOrientationSwitch must be a boolean');
   }
   if (typeof canvas.width !== 'number' || canvas.width <= 0) {
     errors.push('canvas.width must be a positive number');
@@ -138,6 +143,9 @@ function validateControl(control: unknown, index: number, errors: string[]): voi
   if (!VALID_CONTROL_TYPES.has(control.type as ControlType)) {
     errors.push(`controls[${index}].type is invalid: ${String(control.type)}`);
   }
+  if (control.layer !== undefined && !VALID_LAYERS.has(control.layer as ControlLayer)) {
+    errors.push(`controls[${index}].layer is invalid: ${String(control.layer)}`);
+  }
   if (
     !isRecord(control.transform) ||
     typeof control.transform.x !== 'number' ||
@@ -195,5 +203,18 @@ export function validateProject(input: unknown): ValidationResult {
     return { ok: false, errors };
   }
 
-  return { ok: true, project: input as unknown as VPadProject };
+  const raw = input as unknown as VPadProject;
+  const normalized: VPadProject = {
+    ...raw,
+    canvas: {
+      ...raw.canvas,
+      allowOrientationSwitch: raw.canvas.allowOrientationSwitch ?? true,
+    },
+    controls: raw.controls.map((ctrl) => ({
+      ...ctrl,
+      layer: ctrl.layer ?? 'left',
+    })),
+  };
+
+  return { ok: true, project: normalized };
 }

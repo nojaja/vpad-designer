@@ -4,88 +4,284 @@
     "id": "moba-arc",
     "name": "04. 扇状（アーク）配列型",
     "description": "右下の大型通常攻撃を中心に親指の円弧に沿ってスキル群を配置。各スキルはドラッグ照準し、右上 [× CANCEL] 領域へ運ぶとキャンセルできる。",
-    "tags": ["landscape", "arc", "cancel-zone", "aoe"]
+    "tags": [
+      "landscape",
+      "arc",
+      "cancel-zone",
+      "aoe"
+    ]
   },
   "canvas": {
     "orientation": "landscape",
     "width": 760,
     "height": 440,
-    "safeArea": { "top": 10, "right": 14, "bottom": 10, "left": 14 },
-    "hudClearanceZones": [{ "x": 0, "y": 0, "w": 760, "h": 52 }]
+    "safeArea": {
+      "top": 10,
+      "right": 14,
+      "bottom": 10,
+      "left": 14
+    },
+    "hudClearanceZones": [
+      {
+        "x": 0,
+        "y": 0,
+        "w": 760,
+        "h": 52
+      }
+    ],
+    "allowOrientationSwitch": true
   },
-  "initialState": { "leftHanded": false },
+  "initialState": {
+    "leftHanded": false
+  },
   "actors": [
-    { "id": "player_1", "type": "actor_player", "name": "プレイヤー", "x": 260, "y": 220, "props": { "speed": 180, "maxHp": 100, "maxAmmo": 30 } },
-    { "id": "enemy_1", "type": "actor_enemy", "name": "敵A", "x": 500, "y": 180, "props": { "maxHp": 80, "patrolSpeed": 40, "respawn": true } }
+    {
+      "id": "player_1",
+      "type": "actor_player",
+      "name": "プレイヤー",
+      "x": 260,
+      "y": 220,
+      "props": {
+        "speed": 180,
+        "maxHp": 100,
+        "maxAmmo": 30
+      }
+    },
+    {
+      "id": "enemy_1",
+      "type": "actor_enemy",
+      "name": "敵A",
+      "x": 500,
+      "y": 180,
+      "props": {
+        "maxHp": 80,
+        "patrolSpeed": 40,
+        "respawn": true
+      }
+    }
   ],
   "controls": [
     {
       "id": "mb_move",
       "type": "ui_move_stick",
       "name": "左移動スティック",
-      "transform": { "x": 112, "y": 336, "r": 56, "knobR": 23, "mirrorOnLeftHanded": true },
-      "appearance": { "shape": "circle", "label": "MOVE", "color": "#2563eb" },
-      "behavior": { "floating": true, "touchArea": { "x": 0, "y": 56, "w": 330, "h": 384 }, "deadzone": 0.14 },
-      "actions": { "onMove": { "type": "move" } }
+      "transform": {
+        "x": 112,
+        "y": -104,
+        "r": 56,
+        "knobR": 23,
+        "mirrorOnLeftHanded": true
+      },
+      "appearance": {
+        "shape": "circle",
+        "label": "MOVE",
+        "color": "#2563eb"
+      },
+      "behavior": {
+        "floating": true,
+        "touchArea": {
+          "x": 0,
+          "y": -384,
+          "w": 330,
+          "h": 384
+        },
+        "deadzone": 0.14
+      },
+      "actions": {
+        "onMove": {
+          "type": "move"
+        }
+      },
+      "layer": "left"
     },
     {
       "id": "mb_atk",
       "type": "ui_button",
       "name": "通常攻撃",
-      "transform": { "x": 668, "y": 346, "r": 44, "mirrorOnLeftHanded": true },
-      "appearance": { "shape": "circle", "label": "攻撃", "subLabel": "BASIC", "primary": true, "annotation": "ARC ANCHOR" },
-      "actions": { "onPress": { "type": "fire_auto" } }
+      "transform": {
+        "x": -92,
+        "y": -94,
+        "r": 44,
+        "mirrorOnLeftHanded": true
+      },
+      "appearance": {
+        "shape": "circle",
+        "label": "攻撃",
+        "subLabel": "BASIC",
+        "primary": true,
+        "annotation": "ARC ANCHOR"
+      },
+      "actions": {
+        "onPress": {
+          "type": "fire_auto"
+        }
+      },
+      "layer": "right"
     },
     {
       "id": "mb_s1",
       "type": "ui_aim_stick",
       "name": "スキル1",
-      "transform": { "x": 568, "y": 356, "r": 30, "knobR": 13, "mirrorOnLeftHanded": true },
-      "appearance": { "shape": "circle", "label": "S1", "subLabel": "SHOT", "color": "#2563eb" },
-      "behavior": { "tapAutoAim": true, "releaseFire": true, "cancelMode": "zone" },
-      "actions": { "onTap": { "type": "fire_auto" }, "onAimRelease": { "type": "fire_manual" } }
+      "transform": {
+        "x": -192,
+        "y": -84,
+        "r": 30,
+        "knobR": 13,
+        "mirrorOnLeftHanded": true
+      },
+      "appearance": {
+        "shape": "circle",
+        "label": "S1",
+        "subLabel": "SHOT",
+        "color": "#2563eb"
+      },
+      "behavior": {
+        "tapAutoAim": true,
+        "releaseFire": true,
+        "cancelMode": "zone"
+      },
+      "actions": {
+        "onTap": {
+          "type": "fire_auto"
+        },
+        "onAimRelease": {
+          "type": "fire_manual"
+        }
+      },
+      "layer": "right"
     },
     {
       "id": "mb_s2",
       "type": "ui_aim_stick",
       "name": "スキル2",
-      "transform": { "x": 592, "y": 268, "r": 30, "knobR": 13, "mirrorOnLeftHanded": true },
-      "appearance": { "shape": "circle", "label": "S2", "subLabel": "AOE", "color": "#7c3aed" },
-      "behavior": { "tapAutoAim": true, "releaseFire": true, "aoePreview": true, "cancelMode": "zone" },
-      "actions": { "onTap": { "type": "fire_aoe" }, "onAimRelease": { "type": "fire_aoe" } }
+      "transform": {
+        "x": -168,
+        "y": -172,
+        "r": 30,
+        "knobR": 13,
+        "mirrorOnLeftHanded": true
+      },
+      "appearance": {
+        "shape": "circle",
+        "label": "S2",
+        "subLabel": "AOE",
+        "color": "#7c3aed"
+      },
+      "behavior": {
+        "tapAutoAim": true,
+        "releaseFire": true,
+        "aoePreview": true,
+        "cancelMode": "zone"
+      },
+      "actions": {
+        "onTap": {
+          "type": "fire_aoe"
+        },
+        "onAimRelease": {
+          "type": "fire_aoe"
+        }
+      },
+      "layer": "right"
     },
     {
       "id": "mb_ult",
       "type": "ui_aim_stick",
       "name": "必殺スキル",
-      "transform": { "x": 674, "y": 240, "r": 32, "knobR": 14, "mirrorOnLeftHanded": true },
-      "appearance": { "shape": "circle", "label": "ULT", "subLabel": "BURST", "color": "#d97706" },
-      "behavior": { "tapAutoAim": true, "releaseFire": true, "cancelMode": "zone" },
-      "actions": { "onTap": { "type": "ult_burst" }, "onAimRelease": { "type": "fire_spread", "params": { "count": 5 } } }
+      "transform": {
+        "x": -86,
+        "y": -200,
+        "r": 32,
+        "knobR": 14,
+        "mirrorOnLeftHanded": true
+      },
+      "appearance": {
+        "shape": "circle",
+        "label": "ULT",
+        "subLabel": "BURST",
+        "color": "#d97706"
+      },
+      "behavior": {
+        "tapAutoAim": true,
+        "releaseFire": true,
+        "cancelMode": "zone"
+      },
+      "actions": {
+        "onTap": {
+          "type": "ult_burst"
+        },
+        "onAimRelease": {
+          "type": "fire_spread",
+          "params": {
+            "count": 5
+          }
+        }
+      },
+      "layer": "right"
     },
     {
       "id": "mb_dodge",
       "type": "ui_button",
       "name": "回避",
-      "transform": { "x": 494, "y": 394, "r": 24, "mirrorOnLeftHanded": true },
-      "appearance": { "shape": "circle", "label": "回避", "subLabel": "DASH" },
-      "actions": { "onPress": { "type": "dash_roll" } }
+      "transform": {
+        "x": 114,
+        "y": -46,
+        "r": 24,
+        "mirrorOnLeftHanded": true
+      },
+      "appearance": {
+        "shape": "circle",
+        "label": "回避",
+        "subLabel": "DASH"
+      },
+      "actions": {
+        "onPress": {
+          "type": "dash_roll"
+        }
+      },
+      "layer": "center"
     },
     {
       "id": "mb_heal",
       "type": "ui_button",
       "name": "回復",
-      "transform": { "x": 438, "y": 394, "r": 24, "mirrorOnLeftHanded": true },
-      "appearance": { "shape": "circle", "label": "回復", "subLabel": "HEAL", "color": "#16a34a" },
-      "actions": { "onPress": { "type": "heal" } }
+      "transform": {
+        "x": 58,
+        "y": -46,
+        "r": 24,
+        "mirrorOnLeftHanded": true
+      },
+      "appearance": {
+        "shape": "circle",
+        "label": "回復",
+        "subLabel": "HEAL",
+        "color": "#16a34a"
+      },
+      "actions": {
+        "onPress": {
+          "type": "heal"
+        }
+      },
+      "layer": "center"
     },
     {
       "id": "mb_cancel",
       "type": "ui_cancel_zone",
       "name": "キャンセル領域",
-      "transform": { "x": 698, "y": 98, "r": 34, "mirrorOnLeftHanded": true },
-      "appearance": { "shape": "circle", "label": "×", "subLabel": "CANCEL", "color": "#dc2626", "annotation": "DROP CANCEL" },
-      "actions": {}
+      "transform": {
+        "x": -62,
+        "y": -342,
+        "r": 34,
+        "mirrorOnLeftHanded": true
+      },
+      "appearance": {
+        "shape": "circle",
+        "label": "×",
+        "subLabel": "CANCEL",
+        "color": "#dc2626",
+        "annotation": "DROP CANCEL"
+      },
+      "actions": {},
+      "layer": "right"
     }
   ]
 }

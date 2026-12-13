@@ -1,4 +1,4 @@
-import type { ActorNode, ActorType, ControlNode, ControlType, VPadProject } from './types.ts';
+import type { ActorNode, ActorType, ControlLayer, ControlNode, ControlType, VPadProject } from './types.ts';
 
 /**
  * 1. 処理名: 端末サイズプリセット型
@@ -20,6 +20,8 @@ export interface DevicePreset {
  */
 export const DEVICE_PRESETS: readonly DevicePreset[] = [
   { id: 'portrait-standard', label: 'スマホ縦 (390×680)', orientation: 'portrait', width: 390, height: 680 },
+  { id: 'mobile-s', label: 'Mobile S (360×640)', orientation: 'portrait', width: 360, height: 640 },
+  { id: 'mobile-l', label: 'Mobile L (412×915)', orientation: 'portrait', width: 412, height: 915 },
   { id: 'landscape-standard', label: 'スマホ横 (760×440)', orientation: 'landscape', width: 760, height: 440 },
   { id: 'landscape-wide', label: 'スマホワイド横 (844×390)', orientation: 'landscape', width: 844, height: 390 },
   { id: 'tablet-landscape', label: 'タブレット横 (960×720)', orientation: 'landscape', width: 960, height: 720 },
@@ -94,13 +96,20 @@ export function createDefaultActor(type: ActorType, x: number, y: number, id: st
  * 3. 実装理由: D&Dパレットから配置した直後から入力反応する部品テンプレートを提供するため
  *
  * @param type 部品種別
- * @param x 初期X座標
- * @param y 初期Y座標
+ * @param x 初期X座標（レイヤー起点からの相対値）
+ * @param y 初期Y座標（レイヤー起点からの相対値）
  * @param id 一意ID
+ * @param layer 所属レイヤー（省略時は left）
  * @returns 生成された ControlNode
  */
-export function createDefaultControl(type: ControlType, x: number, y: number, id: string): ControlNode {
-  const presets: Record<ControlType, Omit<ControlNode, 'id'>> = {
+export function createDefaultControl(
+  type: ControlType,
+  x: number,
+  y: number,
+  id: string,
+  layer: ControlLayer = 'left',
+): ControlNode {
+  const presets: Record<ControlType, Omit<ControlNode, 'id' | 'layer'>> = {
     ui_move_stick: {
       type: 'ui_move_stick',
       name: '移動スティック',
@@ -167,7 +176,7 @@ export function createDefaultControl(type: ControlType, x: number, y: number, id
     },
   };
 
-  return { id, ...presets[type] };
+  return { id, layer, ...presets[type] };
 }
 
 /**
@@ -187,6 +196,7 @@ export function createEmptyProject(): VPadProject {
     },
     canvas: {
       orientation: 'landscape',
+      allowOrientationSwitch: true,
       width: 760,
       height: 440,
       safeArea: { top: 10, right: 14, bottom: 10, left: 14 },
@@ -202,8 +212,8 @@ export function createEmptyProject(): VPadProject {
       createDefaultActor('actor_enemy', 520, 150, 'enemy_1'),
     ],
     controls: [
-      createDefaultControl('ui_move_stick', 112, 336, 'ctrl_move'),
-      createDefaultControl('ui_button', 664, 344, 'ctrl_atk'),
+      createDefaultControl('ui_move_stick', 112, -104, 'ctrl_move', 'left'),
+      createDefaultControl('ui_button', -96, -96, 'ctrl_atk', 'right'),
     ],
   };
 }

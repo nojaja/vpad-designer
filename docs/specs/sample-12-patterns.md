@@ -30,7 +30,7 @@
 | 09 | `09-turbo-squad.vpad.json` | 横 `760×440` | 追従ミニユニット付きスクワッド。停止中オート攻撃、大型 `[ターボ]` 長押し（移動中＝ダッシュ加速／停止中＝攻撃速度UPの二役）、単一 `[呪文]` 範囲ドラッグ | `player.squadCount: 3`, `turbo_dual` 長押し `ui_button`, AoE `ui_aim_stick` | 
 | 10 | `10-survival-build-layer.vpad.json` | 横 `760×440` | 木・岩の資源配置、左 `[AUTO]` 自動戦闘/採取トグル＆`[隠密]`、右上 `[建築]` ONで右側UI全体が `[設置][壁][砲台]` レイヤーへ完全切替 | `actor_resource`, `visibleWhen: "!state.buildMode"` / `"state.buildMode"` の右側UIセット | 
 | 11 | `11-vehicle-context-switch.vpad.json` | 横 `760×440` | 駐車車両配置。上側へ隔離された `[乗車/降車]` ボタンで、徒歩UI（移動スティック＋攻撃/回避/ダッシュ）と乗車UI（`[◀左][右▶]` 操舵＋加速/後退/ドリフト/発砲）を一括切替 | `actor_vehicle`, `visibleWhen: "!state.inVehicle"` / `"state.inVehicle"` の2レイヤー完全切替 | 
-| 12 | `12-gamepad-throttle.vpad.json` | 横 `760×440` | ゲームパッド配色4クラスタ（緑`[◎]`・赤`[↑/P]`・灰`[🚗/🚶]`・灰`[🔊]`）＋ピル型 `[«][»][⏸]`、乗車時の紫ブレーキ `[≡]`＋アナログアクセルスライダー（右端1/4フル）、右上 `[•••]` メニュー（黄色サブスティック表示・浮遊/固定原点・左利き左右反転・タブレット/スマホ横持ち配列切替） | `ui_slider` (`fullRatio: 0.75`), `ui_menu_button`, 複数 `stateOverrides` (`inVehicle`, `layoutVariant`, `floatingStick`, `leftHanded`) | 
+| 12 | `12-gamepad-throttle.vpad.json` | 横 `760×440` | ゲームパッド配色4クラスタ（緑`[◎]`・赤`[↑/P]`・灰`[🚗/🚶]`・灰`[🔊]`）＋ピル型 `[«][»][⏸]`、左スティック（乗車時`STEER`/固定時`[FIX]`・`FLOATING TOUCH AREA`/`FIXED STICK AREA`表示）、乗車時の紫ブレーキ `[≡]`（減速＋バック）＋アナログアクセルスライダー（ペダル記号・進捗バー・右端1/4フル）、右上 `[•••]` メニュー（黄色サブスティック表示・浮遊/固定原点・左利き左右反転・タブレット/スマホ横持ち配列切替） | `ui_slider` (`fullRatio: 0.75`), `ui_menu_button`, 複数 `stateOverrides` (`inVehicle`, `layoutVariant`, `floatingStick`, `leftHanded`) | 
 
 ## 4. 受入条件（Acceptance Criteria）
 

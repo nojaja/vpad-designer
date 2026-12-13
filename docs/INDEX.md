@@ -12,6 +12,7 @@
 | [`domain.md`](./domain.md) | 見下ろし型アクション向け仮想コントローラーのUI/UXドメイン知識・業務ルール | 描画・入力判定・レイアウト挙動の実装時 |
 | [`adr/0001-initial-tech-stack.md`](./adr/0001-initial-tech-stack.md) | 初期技術選定の理由と却下案（React/Canvas/trystero/File System Access API） | ライブラリ変更や構成見直しを検討する前 |
 | [`adr/0002-snapshot-sync-and-declarative-schema.md`](./adr/0002-snapshot-sync-and-declarative-schema.md) | 「実行時スナップショット同期」と「12種完全データ駆動スキーマ」採用の理由 | 同期仕様・サンプル再現方法の実装前 |
+| [`adr/0003-threejs-renderer.md`](./adr/0003-threejs-renderer.md) | 描画エンジンを Canvas 2D から Three.js へ移行する設計決定 | 描画処理・テスト実装前 |
 | [`specs/editor-ui.md`](./specs/editor-ui.md) | 4ペイン構成のUI・ツールバー9機能・レイヤー・キャンバス・プロパティ・ファイルI/O仕様 | エディタUI・ファイル保存読込の実装時 |
 | [`specs/schema-and-runtime.md`](./specs/schema-and-runtime.md) | `.vpad.json` 汎用スキーマ・全部品/アクター定義・条件式・ワイヤーフレームランタイム仕様 | ランタイム・描画・JSONパース実装時 |
 | [`specs/live-mobile-sync.md`](./specs/live-mobile-sync.md) | WebRTC＋`trystero`＋QRコード共有・スマホ実機全画面クライアント・同期プロトコル仕様 | 共有モーダル・P2P同期・スマホ画面実装時 |

@@ -18,8 +18,9 @@ export interface VPadProject {
   };
   canvas: {
     orientation: 'portrait' | 'landscape';
-    width: number;  // 例: portrait=390, landscape=760
-    height: number; // 例: portrait=680, landscape=440
+    allowOrientationSwitch?: boolean; // 既定 true。false の場合はクライアント側でも向きを固定表示
+    width: number;  // 設計確認用サイズ 例: portrait=390, landscape=760
+    height: number; // 設計確認用サイズ 例: portrait=680, landscape=440
     safeArea: { top: number; right: number; bottom: number; left: number };
     hudClearanceZones: Array<{ x: number; y: number; w: number; h: number }>;
   };
@@ -85,18 +86,21 @@ export type ControlType =
   | 'ui_cancel_zone'
   | 'ui_menu_button';
 
+export type ControlLayer = 'left' | 'right' | 'center';
+
 export interface ControlNode {
   id: string;
   type: ControlType;
   name: string;
+  layer?: ControlLayer; // 所属レイヤー（省略時は 'left'）。配置起点（左下/右下/中央下）を決定
   targetActorId?: string;
   zIndex?: number;
   visible?: boolean;
   locked?: boolean;
   visibleWhen?: string; // 省略時は常時表示
   transform: {
-    x: number;
-    y: number;
+    x: number; // 所属レイヤー起点からのオフセットX（left: 0, center: W/2, right: W）
+    y: number; // 所属レイヤー起点からのオフセットY（基準: H）
     r?: number;         // 円形部品・スティック外周半径
     knobR?: number;     // スティックノブ半径
     w?: number;         // 矩形・ピル・スライダー・ジェスチャー領域幅
@@ -160,7 +164,7 @@ export interface ActionBinding {
 
 | カテゴリ | ActionType | 動作概要 |
 | :--- | :--- | :--- |
-| **移動・車両** | `move`, `move_or_steer`, `steer_button`, `gas_button`, `reverse_button`, `analog_throttle`, `brake`, `handbrake`, `dash_roll`, `jump`, `toggle_vehicle` | 徒歩移動、車両操舵（スティック／左右ボタン）、デジタル／アナログ加減速、ハンドブレーキ、回避、ジャンプ、乗降切替 |
+| **移動・車両** | `move`, `move_or_steer`, `steer_button`, `gas_button`, `reverse_button`, `analog_throttle`, `brake`, `handbrake`, `dash_roll`, `jump`, `toggle_vehicle` | 徒歩移動、車両操舵（スティック／左右ボタン）、デジタル／アナログ加減速、ブレーキ（長押しで減速→停止後バック）、ハンドブレーキ、回避、ジャンプ、乗降切替 |
 | **攻撃・照準** | `fire_auto`, `fire_manual`, `fire_spread`, `fire_aoe`, `melee_combo`, `charge_shot`, `ult_burst`, `rotate_vision` | オート照準弾、手動方向弾、拡散弾、着弾範囲攻撃、近接コンボ、長押しチャージ、全方位必殺、視界コーン回転 |
 | **戦術・補助** | `reload`, `heal`, `toggle_stealth`, `scan_vision`, `turbo_dual`, `cycle_weapon`, `horn`, `swap_character` | リロード、HP回復、ステルス切替、視界拡大スキャン、ターボ（移動加速／停止連射二役）、武器切替、クラクション、キャラ交代 |
 | **探索・建築** | `interact_or_attack`, `interact_nearest`, `gather_or_attack`, `toggle_auto`, `toggle_build_mode`, `select_building`, `place_building` | 宝箱開封／攻撃兼用、最寄り対象インタラクト、資源採取、AUTOトグル、建築モード切替、壁/砲台設置 |
@@ -173,17 +177,24 @@ export interface ActionBinding {
 * **参照可能変数:** `state.<key>`, `player.hp`, `player.ultCharge`, `player.ammo`, `player.inVehicle`, `player.stealth`, `player.autoMode`, `player.buildMode`
 * **ビルトイン関数:** `near(actorType, distancePx)`（対象アクターが指定距離以内に未取得/存在するか判定）
 * **演算子:** `!`, `&&`, `||`, `==`, `!=`, `>=`, `<=`, `>`, `<`
-* **評価順序:** 毎フレーム（または状態変更時）に `visibleWhen` を評価して表示有無を決定し、表示対象に対して `stateOverrides` を上から順に適用して実効レイアウト（`ResolvedControl`）を生成する。その後 `state.leftHanded === true` かつ `mirrorOnLeftHanded === true` の部品へミラー座標変換を適用する。
+* **評価順序:** 毎フレーム（または状態変更時）に `visibleWhen` を評価して表示有無を決定し、表示対象に対して `stateOverrides` を上から順に適用する。次に所属レイヤー（`left`: `(0, H)` / `center`: `(W / 2, H)` / `right`: `(W, H)`）の起点から絶対座標（`absX = anchorX + x`, `absY = anchorY + y`）へ解決し、実効レイアウト（`ResolvedControl`）を生成する。その後 `state.leftHanded === true` かつ `mirrorOnLeftHanded === true` の部品へミラー座標変換を適用する。
+* **移動向きと照準向きの分離:** プレイヤーは移動入力で更新される `angle` と、`rotate_vision` / エイムスティックで更新される `aimAngle` を独立して保持する。視界コーン（`in_vision_cone`）や外周連射型・照準回転型スティックが有効な場合は、移動スティック操作で `aimAngle` を上書きせず、描画向き・視界コーン・射撃方向は `aimAngle` を優先使用する。
 
-## 7. ワイヤーフレーム描画仕様（`WireframeRenderer`）
+## 7. ワイヤーフレーム描画仕様（`WireframeRenderer` / Three.js）
 
-既存の「仮想コントローラーUI図鑑」と完全に同一のビジュアル言語を踏襲する。
+`Three.js`（`WebGLRenderer` + `OrthographicCamera(0, W, 0, H, -100, 100)`）を用い、既存の「仮想コントローラーUI図鑑」と完全に同一のビジュアル言語を踏襲する。
 
 * **色設計:** 設計図ホワイト背景（`#ffffff`）＋24px方眼グリッド（`rgba(148,163,184,0.22)`）＋高コントラスト線画（`#0f172a` / `#334155`）＋意味別アクセントカラー（プライマリ青 `#2563eb`、コンテキスト変容琥珀 `#d97706`、パッド配色 緑 `#16a34a` / 赤 `#dc2626` / 紫 `#7c3aed` / 黄 `#ca8a04`）。
-* **部品固有表現:**
-  * スティック：外周リング＋十字破線ガイド＋デッドゾーン円＋操作時ベクトル線＋ノブ
+* **部品・ワールド固有表現:**
+  * サムゾーン：縦持ち時は右下起点（`W * 0.86, H * 0.94`）で快適 `r=210`・ストレッチ `r=320`、横持ち時は左右下隅（`36, H - 24` と `W - 36, H - 24`）で快適 `r=195`・ストレッチ `r=265` の破線円弧を描画する
+  * スティック：外周リング＋十字破線ガイド＋デッドゾーン円＋操作時ベクトル線＋ノブ内ラベル＋設計注釈ON時の `FLOATING TOUCH AREA` / `FIXED STICK AREA` ラベル付き破線枠
+  * エイム／スキル照準ガイド：ドラッグ中（`mag > 0.16` かつ `!visionConeOnly`）に、自機から目標方向への破線射線ガイド（210px）または `aoePreview` 時の着弾円（半径54px）を描画し、キャンセル状態時は赤色（`#dc2626`）で強調する
+  * エフェクト＆フローティングテキスト：ジャンプ・回避・クラクション・武器切替・リロード等の波紋エフェクトおよび上昇フェードするテキストを描画する
   * プライマリボタン：内周破線リング強調
-  * アナログスライダー：カプセル枠＋左側ペダル記号＋`fullRatio` 位置の斜め区切り線＋`FULL` ゾーン薄緑塗り＋タッチノブ
+  * アナログスライダー：カプセル枠＋左側ペダル記号（縦枠＋横スリット3本）＋`fullRatio` 位置の斜め区切り線＋カプセル形状に沿ってクリップされた `FULL` ゾーン薄緑塗り（`rgba(22,163,74,0.1)`）および現在スロットル進捗バー＋`GAS SLIDER →` / `GAS XX% [FULL]` ラベル＋操作中タッチノブ
+  * 車両操舵の継続入力：乗車中（`inVehicle == true`）に `ui_move_stick`（`move_or_steer`）を保持操作している間、およびキーボード左右入力中は、毎フレーム `steerInput` を維持・更新し、`ui_slider` 等での加速・走行と並行して方向転換できること
+  * 全面ジェスチャー領域：破線矩形枠＋`FULL-SCREEN GESTURE ZONE`・操作ヒントテキスト＋操作中ガイド（開始点円・チャージ中琥珀色・方向線）
+  * オプションメニュー：`ui_menu_button` 展開時（`state.menuOpen == true`）にワールド更新を停止し、メニューパネル枠と各 `menuItems` ボタンをキャンバス上へ描画・操作可能にする
   * 設計注釈：濃紺角丸チップ（`rgba(15,23,42,0.86)`）＋白等幅フォント（`JetBrains Mono`）
 
 ## 8. 受入条件（Acceptance Criteria）
