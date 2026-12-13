@@ -6,7 +6,7 @@ import { VPadRuntime } from '../runtime/VPadRuntime.ts';
 import { WireframeRenderer } from '../runtime/WireframeRenderer.ts';
 import type { ActorType, ControlNode, ControlType, VPadProject } from '../schema/types.ts';
 import { computeSmartSnap, getControlBox, hitTestEditorElements, snapValue } from './canvasGeometry.ts';
-import { type EditorSelection, type EditorStoreState, useEditorStore } from './store/editorStore.ts';
+import { cloneProject, type EditorSelection, type EditorStoreState, useEditorStore } from './store/editorStore.ts';
 
 /**
  * 1. 処理名: 論理座標型
@@ -44,6 +44,8 @@ interface EditDragSession {
   origR: number;
   origW: number;
   origH: number;
+  origDoc: VPadProject;
+  dirty: boolean;
 }
 
 /**
@@ -96,6 +98,8 @@ function createDragSession(
       origR: 20,
       origW: 20,
       origH: 20,
+      origDoc: cloneProject(doc),
+      dirty: false,
     };
   }
   const ctrl = doc.controls.find((c) => c.id === id);
@@ -111,6 +115,8 @@ function createDragSession(
     origR: ctrl.transform.r ?? 34,
     origW: ctrl.transform.w ?? 120,
     origH: ctrl.transform.h ?? 34,
+    origDoc: cloneProject(doc),
+    dirty: false,
   };
 }
 
@@ -229,6 +235,11 @@ function handleModifierShortcut(e: KeyboardEvent, store: EditorStoreState): bool
     e.preventDefault();
     if (e.shiftKey) store.redo();
     else store.undo();
+    return true;
+  }
+  if (key === 'y') {
+    e.preventDefault();
+    store.redo();
     return true;
   }
   if (key === 'd') {
@@ -438,6 +449,9 @@ export function CanvasViewport() {
     if (!drag) return;
     const dx = ctxPt.pt.x - drag.startClientX;
     const dy = ctxPt.pt.y - drag.startClientY;
+    if (dx !== 0 || dy !== 0) {
+      drag.dirty = true;
+    }
 
     if (drag.kind === 'actor') {
       store.updateActor(
@@ -469,6 +483,9 @@ export function CanvasViewport() {
     if (isRunning && routerRef.current) {
       routerRef.current.pointerUp(e.pointerId, ctxPt.pt.x, ctxPt.pt.y, performance.now());
       return;
+    }
+    if (dragRef.current?.dirty) {
+      store.commitHistorySnapshot(dragRef.current.origDoc);
     }
     dragRef.current = null;
     setGuides({ x: null, y: null });

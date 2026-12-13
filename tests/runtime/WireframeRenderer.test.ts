@@ -28,6 +28,7 @@ function createMockCanvasContext(): CanvasRenderingContext2D {
     roundRect: vi.fn(),
     fill: vi.fn(),
     stroke: vi.fn(),
+    clip: vi.fn(),
     fillText: vi.fn(),
     strokeText: vi.fn(),
     setLineDash: vi.fn(),
@@ -107,5 +108,52 @@ describe('WireframeRenderer', () => {
       showHud: true,
     });
     expect(ctx.strokeRect).toHaveBeenCalled();
+  });
+
+  test('縦持ちサムゾーンが右下起点(0.86W, 0.94H)で描画される', () => {
+    const project = createEmptyProject();
+    project.canvas = { ...project.canvas, orientation: 'portrait', width: 390, height: 680 };
+    const runtime = new VPadRuntime(project);
+    const router = new InputRouter(runtime);
+    const renderer = new WireframeRenderer();
+    const ctx = createMockCanvasContext();
+
+    renderer.render(ctx, runtime, router.getVisualState(), {
+      showGrid: false,
+      showThumbZone: true,
+      showAnnotations: false,
+      showHud: false,
+    });
+
+    expect(ctx.arc).toHaveBeenCalledWith(390 * 0.86, 680 * 0.94, 210, 0, Math.PI * 2);
+    expect(ctx.arc).toHaveBeenCalledWith(390 * 0.86, 680 * 0.94, 320, 0, Math.PI * 2);
+  });
+
+  test('全面ジェスチャー領域・FLOATING TOUCH AREA・スライダー文字が描画される', () => {
+    const project = createEmptyProject();
+    const moveCtrl = project.controls.find((c) => c.type === 'ui_move_stick');
+    if (moveCtrl) {
+      moveCtrl.behavior = { floating: true, touchArea: { x: 0, y: 56, w: 340, h: 384 } };
+    }
+    project.controls.push(
+      createDefaultControl('ui_gesture_zone', 195, 330, 'gz1'),
+      createDefaultControl('ui_slider', 634, 406, 'sl1'),
+    );
+    const runtime = new VPadRuntime(project);
+    const router = new InputRouter(runtime);
+    const renderer = new WireframeRenderer();
+    const ctx = createMockCanvasContext();
+
+    renderer.render(ctx, runtime, router.getVisualState(), {
+      showGrid: false,
+      showThumbZone: false,
+      showAnnotations: true,
+      showHud: false,
+    });
+
+    const texts = (ctx.fillText as ReturnType<typeof vi.fn>).mock.calls.map((call) => call[0]);
+    expect(texts).toContain('FULL-SCREEN GESTURE ZONE');
+    expect(texts).toContain('FLOATING TOUCH AREA');
+    expect(texts).toContain('GAS SLIDER →');
   });
 });

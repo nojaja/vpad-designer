@@ -1,5 +1,5 @@
 import type { ActionBinding } from '../schema/types.ts';
-import type { ActionPayload, ResolvedControl, VPadRuntime } from './VPadRuntime.ts';
+import { type ActionPayload, computeOptionsMenuLayout, type ResolvedControl, type VPadRuntime } from './VPadRuntime.ts';
 
 /**
  * 1. 処理名: スティック描画状態型
@@ -19,6 +19,20 @@ export interface ActiveStickVisual {
 }
 
 /**
+ * 1. 処理名: ジェスチャー描画状態型
+ * 2. 処理概要: 全面ジェスチャー領域操作中の開始点・現在点・チャージ状態を保持する
+ * 3. 実装理由: WireframeRenderer が操作中ガイド円と方向線を描画するため
+ */
+export interface ActiveGestureVisual {
+  controlId: string;
+  startX: number;
+  startY: number;
+  currentX: number;
+  currentY: number;
+  charging: boolean;
+}
+
+/**
  * 1. 処理名: 入力視覚状態スナップショット型
  * 2. 処理概要: 現在の全アクティブポインターの視覚フィードバック情報をまとめる
  * 3. 実装理由: InputRouter の内部ポインター管理を隠蔽しつつ描画層へ必要情報のみ公開するため
@@ -26,8 +40,11 @@ export interface ActiveStickVisual {
 export interface InputVisualState {
   activeMoveStick?: ActiveStickVisual;
   activeAimSticks: Map<string, ActiveStickVisual>;
+  activeGesture?: ActiveGestureVisual;
   pressedButtons: Set<string>;
   sliderValues: Map<string, number>;
+  sliderRawRatios: Map<string, number>;
+  activeSliders: Set<string>;
   cancelHovered: boolean;
   anyAimDragging: boolean;
 }
@@ -101,20 +118,20 @@ function getHitPriority(ctrl: ResolvedControl): number {
 
 /**
  * 1. 処理名: スライダー正規化値計算ヘルパー
- * 2. 処理概要: タッチX座標から fullRatio（右端1/4フル等）を考慮した 0..1 値を算出する
- * 3. 実装理由: パターン#12のアナログスロットル仕様を汎用スライダー部品で再現するため
+ * 2. 処理概要: タッチX座標から fullRatio（右端1/4フル等）を考慮した 0..1 値と生比率を算出する
+ * 3. 実装理由: パターン#12のアナログスロットル仕様とノブ位置描画を両立するため
  *
  * @param ctrl スライダーコントロール
  * @param x 論理X座標
- * @returns 正規化値 (0..1)
+ * @returns 正規化値と生比率
  */
-function computeSliderValue(ctrl: ResolvedControl, x: number): number {
+function computeSliderMetrics(ctrl: ResolvedControl, x: number): { value: number; rawRatio: number } {
   const w = ctrl.transform.w ?? 180;
   const left = ctrl.transform.x - w / 2;
   const rawRatio = Math.max(0, Math.min(1, (x - left) / w));
   const fullRatio = ctrl.behavior?.fullRatio ?? 1.0;
-  if (rawRatio >= fullRatio) return 1.0;
-  return Math.max(0, Math.min(1, rawRatio / fullRatio));
+  const value = rawRatio >= fullRatio ? 1.0 : Math.max(0, Math.min(1, rawRatio / fullRatio));
+  return { value, rawRatio };
 }
 
 /**
@@ -151,6 +168,7 @@ function computeStickVector(
 export class InputRouter {
   private readonly sessions = new Map<number, PointerSession>();
   private readonly sliderValues = new Map<string, number>();
+  private readonly sliderRawRatios = new Map<string, number>();
   private readonly pressedKeys = new Set<string>();
 
   /**
@@ -175,6 +193,9 @@ export class InputRouter {
    */
   public pointerDown(pointerId: number, x: number, y: number, nowMs: number): void {
     const resolved = this.runtime.resolveControls();
+    if (this.runtime.state.menuOpen && this.handleOptionsMenuClick(resolved, x, y)) {
+      return;
+    }
     const candidates = resolved
       .filter((c) => hitTestControl(c, x, y))
       .sort((a, b) => getHitPriority(b) - getHitPriority(a));
@@ -273,6 +294,9 @@ export class InputRouter {
       this.handleAimStickRelease(session, nowMs);
     } else if (ctrl.type === 'ui_button') {
       this.dispatchIfBound(ctrl.actions.onRelease);
+    } else if (ctrl.type === 'ui_slider') {
+      this.sliderValues.set(ctrl.id, 0);
+      this.sliderRawRatios.set(ctrl.id, 0);
     } else if (ctrl.type === 'ui_gesture_zone') {
       this.handleGestureRelease(session, nowMs);
     }
@@ -290,6 +314,8 @@ export class InputRouter {
   public tick(nowMs: number): void {
     this.runtime.throttleInput = 0;
     this.runtime.steerInput = 0;
+    this.runtime.brakeInput = false;
+    this.runtime.handbrakeInput = false;
 
     for (const session of this.sessions.values()) {
       this.tickSingleSession(session, nowMs);
@@ -363,6 +389,8 @@ export class InputRouter {
       activeAimSticks: new Map<string, ActiveStickVisual>(),
       pressedButtons: new Set<string>(),
       sliderValues: this.sliderValues,
+      sliderRawRatios: this.sliderRawRatios,
+      activeSliders: new Set<string>(),
       cancelHovered: false,
       anyAimDragging: false,
     };
@@ -385,6 +413,17 @@ export class InputRouter {
     const ctrl = session.control;
     if (ctrl.type === 'ui_button') {
       state.pressedButtons.add(ctrl.id);
+    } else if (ctrl.type === 'ui_slider') {
+      state.activeSliders.add(ctrl.id);
+    } else if (ctrl.type === 'ui_gesture_zone') {
+      state.activeGesture = {
+        controlId: ctrl.id,
+        startX: session.startX,
+        startY: session.startY,
+        currentX: session.currentX,
+        currentY: session.currentY,
+        charging: session.holdFired,
+      };
     } else if (ctrl.type === 'ui_move_stick') {
       state.activeMoveStick = this.buildStickVisual(session, 56, false);
     } else if (ctrl.type === 'ui_aim_stick') {
@@ -497,9 +536,10 @@ export class InputRouter {
    * @returns なし
    */
   private applySliderMove(session: PointerSession): void {
-    const val = computeSliderValue(session.control, session.currentX);
-    this.sliderValues.set(session.control.id, val);
-    this.dispatchIfBound(session.control.actions.onValueChange, { value: val });
+    const { value, rawRatio } = computeSliderMetrics(session.control, session.currentX);
+    this.sliderValues.set(session.control.id, value);
+    this.sliderRawRatios.set(session.control.id, rawRatio);
+    this.dispatchIfBound(session.control.actions.onValueChange, { value });
   }
 
   /**
@@ -621,5 +661,28 @@ export class InputRouter {
     if (binding) {
       this.runtime.dispatchAction(binding, payload);
     }
+  }
+
+  /**
+   * 1. 処理名: オプションメニュー項目クリック判定
+   * 2. 処理概要: menuOpen 展開中にメニュー項目が押された場合はそのアクションを実行し、メニューを閉じる
+   * 3. 実装理由: 12番サンプルの [•••] メニュー展開中の排他操作をデータ駆動で実現するため
+   *
+   * @param resolved 解決済みコントロール一覧
+   * @param x 論理X座標
+   * @param y 論理Y座標
+   * @returns メニュー操作として消費した場合は true
+   */
+  private handleOptionsMenuClick(resolved: ResolvedControl[], x: number, y: number): boolean {
+    const menuCtrl = resolved.find((c) => c.type === 'ui_menu_button' && c.behavior?.menuItems?.length);
+    if (!menuCtrl?.behavior?.menuItems) return false;
+
+    const layout = computeOptionsMenuLayout(this.runtime.project.canvas.width, menuCtrl.behavior.menuItems);
+    const hit = layout.buttons.find((b) => Math.abs(x - b.x) <= b.w / 2 && Math.abs(y - b.y) <= b.h / 2);
+    if (hit) {
+      this.runtime.dispatchAction(hit.action);
+    }
+    this.runtime.state.menuOpen = false;
+    return true;
   }
 }

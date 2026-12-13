@@ -1,5 +1,10 @@
-import type { ActiveStickVisual, InputVisualState } from './InputRouter.ts';
-import type { ResolvedControl, RuntimeActorEntity, VPadRuntime } from './VPadRuntime.ts';
+import type { ActiveGestureVisual, ActiveStickVisual, InputVisualState } from './InputRouter.ts';
+import {
+  computeOptionsMenuLayout,
+  type ResolvedControl,
+  type RuntimeActorEntity,
+  type VPadRuntime,
+} from './VPadRuntime.ts';
 
 /**
  * 1. 処理名: 描画オプション型
@@ -26,6 +31,8 @@ const COLORS = {
   annotationBg: 'rgba(15, 23, 42, 0.86)',
   guideBlue: 'rgba(37, 99, 235, 0.25)',
 };
+
+const FONT_MONO_10 = 'bold 10px ui-monospace, monospace';
 
 /**
  * 1. 処理名: 角丸矩形パス描画ヘルパー
@@ -104,24 +111,26 @@ function drawBlueprintGrid(ctx: CanvasRenderingContext2D, w: number, h: number):
  */
 function drawThumbZoneOverlay(ctx: CanvasRenderingContext2D, w: number, h: number, isPortrait: boolean): void {
   const origins = isPortrait
-    ? [{ x: w * 0.5, y: h - 20, r: 220 }]
+    ? [{ x: w * 0.86, y: h * 0.94, greenR: 210, yellowR: 320 }]
     : [
-        { x: 40, y: h - 20, r: 210 },
-        { x: w - 40, y: h - 20, r: 210 },
+        { x: 36, y: h - 24, greenR: 195, yellowR: 265 },
+        { x: w - 36, y: h - 24, greenR: 195, yellowR: 265 },
       ];
   ctx.save();
+  ctx.lineWidth = 1;
+  ctx.setLineDash([4, 4]);
   for (const o of origins) {
-    ctx.fillStyle = 'rgba(234, 179, 8, 0.08)';
-    ctx.strokeStyle = 'rgba(202, 138, 4, 0.28)';
+    ctx.fillStyle = 'rgba(245, 158, 11, 0.08)';
+    ctx.strokeStyle = '#f59e0b';
     ctx.beginPath();
-    ctx.arc(o.x, o.y, o.r * 1.25, 0, Math.PI * 2);
+    ctx.arc(o.x, o.y, o.yellowR, 0, Math.PI * 2);
     ctx.fill();
     ctx.stroke();
 
-    ctx.fillStyle = 'rgba(22, 163, 74, 0.09)';
-    ctx.strokeStyle = 'rgba(22, 163, 74, 0.32)';
+    ctx.fillStyle = 'rgba(16, 185, 129, 0.13)';
+    ctx.strokeStyle = '#10b981';
     ctx.beginPath();
-    ctx.arc(o.x, o.y, o.r, 0, Math.PI * 2);
+    ctx.arc(o.x, o.y, o.greenR, 0, Math.PI * 2);
     ctx.fill();
     ctx.stroke();
   }
@@ -340,8 +349,106 @@ function drawPlayerAndProjectiles(ctx: CanvasRenderingContext2D, runtime: VPadRu
 }
 
 /**
+ * 1. 処理名: スティック入力領域ガイド描画ヘルパー
+ * 2. 処理概要: 設計注釈ON時にフローティングまたは固定スティックのタッチ有効領域とラベルを描画する
+ * 3. 実装理由: drawStickControl の複雑度を抑えつつ図鑑のエリア注釈を再現するため
+ *
+ * @param ctx Canvas 2D コンテキスト
+ * @param ctrl 解決済みコントロール
+ * @param ox 原点X座標
+ * @param oy 原点Y座標
+ * @returns なし
+ */
+function drawStickTouchArea(ctx: CanvasRenderingContext2D, ctrl: ResolvedControl, ox: number, oy: number): void {
+  const isFloating = ctrl.behavior?.floating !== false;
+  const area = ctrl.behavior?.touchArea ?? (isFloating ? undefined : { x: ox - 64, y: oy - 64, w: 128, h: 128 });
+  if (!area) return;
+
+  ctx.save();
+  ctx.strokeStyle = 'rgba(37, 99, 235, 0.28)';
+  ctx.setLineDash([4, 4]);
+  ctx.strokeRect(area.x + 4, area.y + 4, area.w - 8, area.h - 8);
+  ctx.fillStyle = COLORS.primary;
+  ctx.font = 'bold 9px ui-monospace, monospace';
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(isFloating ? 'FLOATING TOUCH AREA' : 'FIXED STICK AREA', area.x + 10, area.y + 18);
+  ctx.restore();
+}
+
+/**
+ * 1. 処理名: スティック十字ガイド＆デッドゾーン描画ヘルパー
+ * 2. 処理概要: 外周リング内部の破線十字線とデッドゾーン円を描画する
+ * 3. 実装理由: drawStickControl の認知的複雑度を10以下に抑えるため
+ *
+ * @param ctx Canvas 2D コンテキスト
+ * @param ox 原点X座標
+ * @param oy 原点Y座標
+ * @param r スティック半径
+ * @returns なし
+ */
+function drawStickGuides(ctx: CanvasRenderingContext2D, ox: number, oy: number, r: number): void {
+  ctx.strokeStyle = 'rgba(148, 163, 184, 0.55)';
+  ctx.lineWidth = 1;
+  ctx.setLineDash([3, 3]);
+  ctx.beginPath();
+  ctx.moveTo(ox - r + 6, oy);
+  ctx.lineTo(ox + r - 6, oy);
+  ctx.moveTo(ox, oy - r + 6);
+  ctx.lineTo(ox, oy + r - 6);
+  ctx.stroke();
+  ctx.beginPath();
+  ctx.arc(ox, oy, r * 0.25, 0, Math.PI * 2);
+  ctx.stroke();
+  ctx.setLineDash([]);
+}
+
+/**
+ * 1. 処理名: スティックノブ＆ラベル描画ヘルパー
+ * 2. 処理概要: スティックノブ本体と中央のラベル・サブラベルを描画する
+ * 3. 実装理由: drawStickControl の認知的複雑度を10以下に抑えるため
+ *
+ * @param ctx Canvas 2D コンテキスト
+ * @param ctrl 解決済みコントロール
+ * @param kx ノブ中心X座標
+ * @param ky ノブ中心Y座標
+ * @param knobR ノブ半径
+ * @param accent アクセント色
+ * @param active 操作中かどうか
+ * @returns なし
+ */
+function drawStickKnobAndLabel(
+  ctx: CanvasRenderingContext2D,
+  ctrl: ResolvedControl,
+  kx: number,
+  ky: number,
+  knobR: number,
+  accent: string,
+  active: boolean,
+): void {
+  ctx.fillStyle = active ? accent : '#ffffff';
+  ctx.strokeStyle = active ? accent : COLORS.ink;
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.arc(kx, ky, knobR, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.stroke();
+
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillStyle = active ? '#ffffff' : COLORS.ink;
+  ctx.font = 'bold 10px sans-serif';
+  ctx.fillText(ctrl.appearance.label, kx, ky + (ctrl.appearance.subLabel ? -3 : 0));
+  if (ctrl.appearance.subLabel) {
+    ctx.fillStyle = active ? 'rgba(255,255,255,0.9)' : '#64748b';
+    ctx.font = 'bold 8px ui-monospace, monospace';
+    ctx.fillText(ctrl.appearance.subLabel, kx, ky + 9);
+  }
+}
+
+/**
  * 1. 処理名: スティック部品描画
- * 2. 処理概要: 外周リング・十字破線・デッドゾーン円・ノブ・操作中ベクトル線を描画する
+ * 2. 処理概要: 外周リング・十字破線・デッドゾーン円・ノブ・操作中ベクトル線・ノブ内ラベルを描画する
  * 3. 実装理由: 移動スティックとエイムスティックの共通ワイヤーフレーム表現を提供するため
  *
  * @param ctx Canvas 2D コンテキスト
@@ -361,35 +468,35 @@ function drawStickControl(
   const r = ctrl.transform.r ?? 52;
   const knobR = ctrl.transform.knobR ?? Math.round(r * 0.4);
   const accent = ctrl.appearance.color ?? COLORS.primary;
+  const isActive = Boolean(active);
+
+  if (showAnnotations) {
+    drawStickTouchArea(ctx, ctrl, ox, oy);
+  }
 
   ctx.save();
-  if (showAnnotations && ctrl.behavior?.touchArea) {
-    const a = ctrl.behavior.touchArea;
-    ctx.strokeStyle = COLORS.guideBlue;
-    ctx.setLineDash([4, 4]);
-    ctx.strokeRect(a.x, a.y, a.w, a.h);
-  }
-  ctx.setLineDash([]);
-  ctx.fillStyle = active ? 'rgba(37, 99, 235, 0.08)' : 'rgba(15, 23, 42, 0.04)';
-  ctx.strokeStyle = active ? accent : COLORS.inkSub;
-  ctx.lineWidth = 2;
+  ctx.fillStyle = isActive ? 'rgba(37, 99, 235, 0.08)' : 'rgba(255, 255, 255, 0.78)';
+  ctx.strokeStyle = isActive ? accent : '#475569';
+  ctx.lineWidth = isActive ? 2.2 : 1.5;
   ctx.beginPath();
   ctx.arc(ox, oy, r, 0, Math.PI * 2);
   ctx.fill();
   ctx.stroke();
 
+  drawStickGuides(ctx, ox, oy, r);
+
   const kx = ox + (active ? active.dx * r : 0);
   const ky = oy + (active ? active.dy * r : 0);
-  ctx.fillStyle = active ? accent : COLORS.ink;
-  ctx.beginPath();
-  ctx.arc(kx, ky, knobR, 0, Math.PI * 2);
-  ctx.fill();
+  if (isActive) {
+    ctx.strokeStyle = accent;
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(ox, oy);
+    ctx.lineTo(kx, ky);
+    ctx.stroke();
+  }
 
-  ctx.fillStyle = COLORS.inkSub;
-  ctx.font = 'bold 10px ui-monospace, monospace';
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'middle';
-  ctx.fillText(ctrl.appearance.label, ox, oy - r - 10);
+  drawStickKnobAndLabel(ctx, ctrl, kx, ky, knobR, accent, isActive);
   ctx.restore();
 }
 
@@ -417,6 +524,15 @@ function drawButtonShape(ctx: CanvasRenderingContext2D, ctrl: ResolvedControl): 
   ctx.arc(x, y, r, 0, Math.PI * 2);
   ctx.fill();
   ctx.stroke();
+  if (ctrl.appearance.primary && r > 8) {
+    ctx.save();
+    ctx.lineWidth = 1;
+    ctx.setLineDash([3, 3]);
+    ctx.beginPath();
+    ctx.arc(x, y, r - 5, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.restore();
+  }
 }
 
 /**
@@ -455,49 +571,234 @@ function drawButtonControl(ctx: CanvasRenderingContext2D, ctrl: ResolvedControl,
 }
 
 /**
+ * 1. 処理名: スライダーペダル記号描画ヘルパー
+ * 2. 処理概要: アナログスロットルスライダー左端にアクセルペダルのワイヤーフレーム記号を描画する
+ * 3. 実装理由: drawSliderControl の認知的複雑度を抑えつつ図鑑のペダル記号を再現するため
+ *
+ * @param ctx Canvas 2D コンテキスト
+ * @param px ペダル中心X座標
+ * @param py ペダル中心Y座標
+ * @param active 操作中かどうか
+ * @returns なし
+ */
+function drawSliderPedalGlyph(ctx: CanvasRenderingContext2D, px: number, py: number, active: boolean): void {
+  ctx.strokeStyle = active ? '#15803d' : '#475569';
+  ctx.lineWidth = 1.3;
+  ctx.strokeRect(px - 5, py - 7, 10, 14);
+  ctx.beginPath();
+  ctx.moveTo(px - 3, py - 3);
+  ctx.lineTo(px + 3, py - 3);
+  ctx.moveTo(px - 3, py + 1);
+  ctx.lineTo(px + 3, py + 1);
+  ctx.moveTo(px - 3, py + 4);
+  ctx.lineTo(px + 3, py + 4);
+  ctx.stroke();
+}
+
+/**
+ * 1. 処理名: スライダー内部進捗＆FULLゾーン描画ヘルパー
+ * 2. 処理概要: クリップ領域内に FULL ゾーン・スロットル進捗バー・斜め区切り線を描画する
+ * 3. 実装理由: drawSliderControl の認知的複雑度を10以下に抑えるため
+ *
+ * @param ctx Canvas 2D コンテキスト
+ * @param left 左端X座標
+ * @param top 上端Y座標
+ * @param w 幅
+ * @param h 高さ
+ * @param fullRatio フル境界比率
+ * @param value 現在値 (0..1)
+ * @param rawRatio タッチ生比率 (0..1)
+ * @returns なし
+ */
+function drawSliderFill(
+  ctx: CanvasRenderingContext2D,
+  left: number,
+  top: number,
+  w: number,
+  h: number,
+  fullRatio: number,
+  value: number,
+  rawRatio: number,
+): void {
+  const fullX = left + w * fullRatio;
+  ctx.save();
+  ctx.clip();
+  ctx.fillStyle = 'rgba(22, 163, 74, 0.1)';
+  ctx.fillRect(fullX, top, w * (1 - fullRatio), h);
+
+  if (value > 0.01) {
+    const fillW = Math.max(12, w * Math.min(1, rawRatio));
+    ctx.fillStyle = value >= 1 ? 'rgba(22, 163, 74, 0.34)' : 'rgba(37, 99, 235, 0.24)';
+    ctx.fillRect(left, top, fillW, h);
+  }
+
+  ctx.strokeStyle = '#64748b';
+  ctx.lineWidth = 1.4;
+  ctx.beginPath();
+  ctx.moveTo(fullX - 4, top);
+  ctx.lineTo(fullX + 4, top + h);
+  ctx.stroke();
+  ctx.restore();
+}
+
+/**
  * 1. 処理名: スライダー部品描画
- * 2. 処理概要: カプセル枠・fullRatio 区切り線・FULLゾーン塗りと現在値ノブを描画する
+ * 2. 処理概要: カプセル枠・ペダル記号・fullRatio 斜め区切り線・FULLゾーン・進捗バー・ノブを描画する
  * 3. 実装理由: パターン#12のアナログアクセルスライダーの視覚仕様を完全再現するため
  *
  * @param ctx Canvas 2D コンテキスト
  * @param ctrl 解決済みコントロール
  * @param value 現在値 (0..1)
+ * @param rawRatio タッチ生比率 (0..1)
+ * @param active 操作中かどうか
  * @returns なし
  */
-function drawSliderControl(ctx: CanvasRenderingContext2D, ctrl: ResolvedControl, value: number): void {
+function drawSliderControl(
+  ctx: CanvasRenderingContext2D,
+  ctrl: ResolvedControl,
+  value: number,
+  rawRatio: number,
+  active: boolean,
+): void {
   const { x, y, w = 184, h = 34 } = ctrl.transform;
   const fullRatio = ctrl.behavior?.fullRatio ?? 0.75;
   const left = x - w / 2;
   const top = y - h / 2;
-  const splitX = left + w * fullRatio;
+  const fullX = left + w * fullRatio;
 
   ctx.save();
   pathRoundRect(ctx, left, top, w, h, h / 2);
-  ctx.fillStyle = 'rgba(255, 255, 255, 0.92)';
+  ctx.fillStyle = 'rgba(255, 255, 255, 0.9)';
   ctx.fill();
-  ctx.strokeStyle = COLORS.ink;
-  ctx.lineWidth = 1.8;
+
+  drawSliderFill(ctx, left, top, w, h, fullRatio, value, rawRatio);
+
+  pathRoundRect(ctx, left, top, w, h, h / 2);
+  ctx.strokeStyle = active ? COLORS.success : COLORS.inkSub;
+  ctx.lineWidth = active ? 2.2 : 1.6;
   ctx.stroke();
 
-  ctx.fillStyle = 'rgba(22, 163, 74, 0.16)';
-  ctx.fillRect(splitX, top + 2, left + w - splitX - 8, h - 4);
-  ctx.beginPath();
-  ctx.moveTo(splitX, top);
-  ctx.lineTo(splitX - 6, top + h);
-  ctx.strokeStyle = COLORS.success;
-  ctx.stroke();
+  if (ctrl.behavior?.showPedalGlyph !== false) {
+    drawSliderPedalGlyph(ctx, left + 20, y, active);
+  }
 
-  ctx.fillStyle = COLORS.success;
-  ctx.font = 'bold 9px ui-monospace, monospace';
+  if (active) {
+    const kx = Math.max(left + 12, Math.min(left + w - 12, left + w * rawRatio));
+    ctx.fillStyle = value >= 1 ? COLORS.success : COLORS.primary;
+    ctx.beginPath();
+    ctx.arc(kx, y, 7.5, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  ctx.fillText('FULL', splitX + (left + w - splitX) / 2, y);
+  ctx.fillStyle = COLORS.ink;
+  ctx.font = FONT_MONO_10;
+  const pctText = value > 0.01 ? `GAS ${Math.round(value * 100)}%${value >= 1 ? ' [FULL]' : ''}` : 'GAS SLIDER →';
+  ctx.fillText(pctText, x - 2, y);
 
-  const knobX = left + 14 + (w - 28) * Math.min(1, value * fullRatio);
-  ctx.fillStyle = value >= 0.98 ? COLORS.success : COLORS.primary;
-  ctx.beginPath();
-  ctx.arc(knobX, y, h * 0.38, 0, Math.PI * 2);
+  ctx.fillStyle = '#15803d';
+  ctx.font = 'bold 8px ui-monospace, monospace';
+  ctx.fillText('FULL', fullX + (w * (1 - fullRatio)) / 2, y);
+  ctx.restore();
+}
+
+/**
+ * 1. 処理名: 全面ジェスチャー領域描画
+ * 2. 処理概要: 全面ジェスチャー領域の破線枠・操作ヒント・操作中ビジュアルガイドを描画する
+ * 3. 実装理由: パターン#02のスティックレスジェスチャー領域の視覚表現を完全再現するため
+ *
+ * @param ctx Canvas 2D コンテキスト
+ * @param ctrl 解決済みコントロール
+ * @param active 操作中ジェスチャー視覚状態
+ * @returns なし
+ */
+function drawGestureZoneControl(
+  ctx: CanvasRenderingContext2D,
+  ctrl: ResolvedControl,
+  active: ActiveGestureVisual | undefined,
+): void {
+  const { x, y, w = 390, h = 540 } = ctrl.transform;
+  const left = x - w / 2;
+  const top = y - h / 2;
+
+  ctx.save();
+  ctx.strokeStyle = 'rgba(37, 99, 235, 0.35)';
+  ctx.lineWidth = 1.4;
+  ctx.setLineDash([6, 6]);
+  ctx.strokeRect(left + 10, top + 6, w - 20, h - 12);
+  ctx.setLineDash([]);
+
+  ctx.fillStyle = 'rgba(100, 116, 139, 0.72)';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.font = FONT_MONO_10;
+  ctx.fillText('FULL-SCREEN GESTURE ZONE', x, top + h - 24);
+  ctx.font = '500 9px ui-monospace, monospace';
+  ctx.fillText('DRAG: MOVE / TAP: COMBO / FLICK: ROLL / HOLD: CHARGE', x, top + h - 10);
+
+  if (active && active.controlId === ctrl.id) {
+    ctx.strokeStyle = active.charging ? COLORS.context : COLORS.primary;
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.arc(active.startX, active.startY, active.charging ? 28 : 16, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.moveTo(active.startX, active.startY);
+    ctx.lineTo(active.currentX, active.currentY);
+    ctx.stroke();
+  }
+  ctx.restore();
+}
+
+/**
+ * 1. 処理名: オプションメニュー展開オーバーレイ描画
+ * 2. 処理概要: menuOpen 時にメニューパネル枠と各項目ボタンをキャンバス最前面に描画する
+ * 3. 実装理由: パターン#12の [•••] オプションメニュー展開UIをデータ駆動で再現するため
+ *
+ * @param ctx Canvas 2D コンテキスト
+ * @param resolved 解決済みコントロール一覧
+ * @param runtime ランタイムインスタンス
+ * @returns なし
+ */
+function drawOptionsMenuOverlay(
+  ctx: CanvasRenderingContext2D,
+  resolved: ResolvedControl[],
+  runtime: VPadRuntime,
+): void {
+  const menuCtrl = resolved.find((c) => c.type === 'ui_menu_button' && c.behavior?.menuItems?.length);
+  if (!menuCtrl?.behavior?.menuItems) return;
+
+  const layout = computeOptionsMenuLayout(runtime.project.canvas.width, menuCtrl.behavior.menuItems);
+  const { panel, buttons } = layout;
+
+  ctx.save();
+  ctx.fillStyle = 'rgba(255, 255, 255, 0.96)';
+  ctx.strokeStyle = COLORS.ink;
+  ctx.lineWidth = 2;
+  pathRoundRect(ctx, panel.x, panel.y, panel.w, panel.h, 12);
   ctx.fill();
+  ctx.stroke();
+
+  ctx.fillStyle = COLORS.ink;
+  ctx.font = FONT_MONO_10;
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(panel.title, panel.x + 12, panel.y + 17);
+
+  for (const btn of buttons) {
+    pathRoundRect(ctx, btn.x - btn.w / 2, btn.y - btn.h / 2, btn.w, btn.h, 8);
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.95)';
+    ctx.fill();
+    ctx.strokeStyle = COLORS.inkSub;
+    ctx.lineWidth = 1.4;
+    ctx.stroke();
+
+    ctx.fillStyle = COLORS.ink;
+    ctx.font = 'bold 11px sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText(btn.label, btn.x, btn.y);
+  }
   ctx.restore();
 }
 
@@ -542,6 +843,9 @@ export class WireframeRenderer {
     for (const ctrl of resolved) {
       this.drawSingleControl(ctx, ctrl, visual, options.showAnnotations);
     }
+    if (runtime.state.menuOpen) {
+      drawOptionsMenuOverlay(ctx, resolved, runtime);
+    }
   }
 
   /**
@@ -565,8 +869,12 @@ export class WireframeRenderer {
       drawStickControl(ctx, ctrl, visual.activeMoveStick, showAnnotations);
     } else if (ctrl.type === 'ui_aim_stick') {
       drawStickControl(ctx, ctrl, visual.activeAimSticks.get(ctrl.id), showAnnotations);
+    } else if (ctrl.type === 'ui_gesture_zone') {
+      drawGestureZoneControl(ctx, ctrl, visual.activeGesture);
     } else if (ctrl.type === 'ui_slider') {
-      drawSliderControl(ctx, ctrl, visual.sliderValues.get(ctrl.id) ?? 0);
+      const val = visual.sliderValues.get(ctrl.id) ?? 0;
+      const rawRatio = visual.sliderRawRatios.get(ctrl.id) ?? val * (ctrl.behavior?.fullRatio ?? 0.75);
+      drawSliderControl(ctx, ctrl, val, rawRatio, visual.activeSliders.has(ctrl.id));
     } else if (ctrl.type === 'ui_cancel_zone') {
       if (visual.anyAimDragging || showAnnotations) {
         drawButtonControl(ctx, ctrl, visual.cancelHovered);

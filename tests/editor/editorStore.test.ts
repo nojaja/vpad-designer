@@ -73,4 +73,27 @@ describe('editorStore', () => {
     store.toggleDisplayOption('showGrid');
     expect(useEditorStore.getState().displayOptions.showGrid).toBe(false);
   });
+
+  test('ドラッグ移動の履歴スナップショット確定とUndo後の選択整合性が保たれる', () => {
+    const store = useEditorStore.getState();
+    store.addControl('ui_button', 100, 100);
+    const addedId = useEditorStore.getState().draftDocument.controls.at(-1)?.id ?? '';
+    const beforeDrag = structuredClone(useEditorStore.getState().draftDocument);
+
+    // ドラッグ中の連続更新は履歴に積まない
+    store.updateControl(addedId, { transform: { x: 150, y: 150, r: 34 } }, false);
+    store.updateControl(addedId, { transform: { x: 200, y: 220, r: 34 } }, false);
+    store.commitHistorySnapshot(beforeDrag);
+
+    expect(useEditorStore.getState().draftDocument.controls.at(-1)?.transform.x).toBe(200);
+    store.undo();
+    expect(useEditorStore.getState().draftDocument.controls.at(-1)?.transform.x).toBe(100);
+    store.redo();
+    expect(useEditorStore.getState().draftDocument.controls.at(-1)?.transform.x).toBe(200);
+
+    // 追加操作自体を2回Undoして削除された状態に戻した際、selectionが存在しないIDを指さない
+    store.undo();
+    store.undo();
+    expect(useEditorStore.getState().selection).toEqual({ kind: 'canvas' });
+  });
 });

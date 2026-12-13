@@ -160,4 +160,46 @@ describe('InputRouter', () => {
     router.pointerUp(3, 200, 200, 950);
     expect(rt.inputLogs[0]).toBe('ULT_BURST');
   });
+
+  test('スライダー離上時にスロットル値が0へリセットされ、オプションメニュー項目をタップできる', () => {
+    const project = buildInputProject();
+    project.initialState = { showAimStick: false };
+    project.controls.push({
+      id: 'gp_menu',
+      type: 'ui_menu_button',
+      name: 'Menu',
+      transform: { x: 726, y: 30, r: 17 },
+      appearance: { shape: 'circle', label: '•••' },
+      behavior: {
+        menuItems: [
+          {
+            id: 'opt_aim',
+            label: 'Aim Stick',
+            action: { type: 'toggle_state', params: { key: 'showAimStick' } },
+          },
+        ],
+      },
+      actions: { onPress: { type: 'open_options_menu' } },
+    });
+
+    const rt = new VPadRuntime(project);
+    const router = new InputRouter(rt);
+
+    // スライダー押下→離上で0へ戻る
+    router.pointerDown(1, 650, 400, 100);
+    expect(router.getVisualState().sliderValues.get('gas_slider')).toBe(1);
+    router.pointerUp(1, 650, 400, 150);
+    expect(router.getVisualState().sliderValues.get('gas_slider')).toBe(0);
+
+    // メニューボタン押下で展開 → 1番目の項目をタップして状態切替＋閉じる
+    router.pointerDown(2, 726, 30, 200);
+    router.pointerUp(2, 726, 30, 220);
+    expect(rt.state.menuOpen).toBe(true);
+
+    // パネル中心X = 760 - 146 = 614, 1番目Y = 88
+    router.pointerDown(3, 614, 88, 250);
+    router.pointerUp(3, 614, 88, 270);
+    expect(rt.state.showAimStick).toBe(true);
+    expect(rt.state.menuOpen).toBe(false);
+  });
 });

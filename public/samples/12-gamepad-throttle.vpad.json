@@ -33,9 +33,13 @@
       "name": "左移動/操舵スティック",
       "transform": { "x": 112, "y": 340, "r": 56, "knobR": 23, "mirrorOnLeftHanded": true },
       "appearance": { "shape": "circle", "label": "MOVE", "color": "#2563eb" },
-      "behavior": { "floating": true, "touchArea": { "x": 0, "y": 56, "w": 340, "h": 384 } },
+      "behavior": { "floating": true, "touchArea": { "x": 0, "y": 60, "w": 334, "h": 380 } },
       "actions": { "onMove": { "type": "move_or_steer" } },
-      "stateOverrides": [{ "when": "!state.floatingStick", "patch": { "behavior.floating": false } }]
+      "stateOverrides": [
+        { "when": "state.inVehicle", "patch": { "appearance.label": "STEER" } },
+        { "when": "!state.floatingStick", "patch": { "behavior.floating": false, "appearance.label": "MOVE [FIX]" } },
+        { "when": "state.inVehicle && !state.floatingStick", "patch": { "appearance.label": "STEER [FIX]" } }
+      ]
     },
     {
       "id": "gp_sub_aim",
@@ -164,7 +168,8 @@
           { "id": "sub_stick", "label": "サブスティック表示", "action": { "type": "toggle_state", "params": { "key": "showAimStick" } } },
           { "id": "float_stick", "label": "浮遊/固定原点", "action": { "type": "toggle_state", "params": { "key": "floatingStick" } } },
           { "id": "left_hand", "label": "左利き反転", "action": { "type": "toggle_state", "params": { "key": "leftHanded" } } },
-          { "id": "device_var", "label": "端末配列切替", "action": { "type": "cycle_state", "params": { "key": "layoutVariant", "values": ["tablet", "phone"] } } }
+          { "id": "device_var", "label": "端末配列切替", "action": { "type": "cycle_state", "params": { "key": "layoutVariant", "values": ["tablet", "phone"] } } },
+          { "id": "drive_preview", "label": "乗車モード切替", "action": { "type": "toggle_vehicle" } }
         ]
       },
       "actions": { "onPress": { "type": "open_options_menu" } }

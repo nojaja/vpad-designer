@@ -160,7 +160,7 @@ export interface ActionBinding {
 
 | カテゴリ | ActionType | 動作概要 |
 | :--- | :--- | :--- |
-| **移動・車両** | `move`, `move_or_steer`, `steer_button`, `gas_button`, `reverse_button`, `analog_throttle`, `brake`, `handbrake`, `dash_roll`, `jump`, `toggle_vehicle` | 徒歩移動、車両操舵（スティック／左右ボタン）、デジタル／アナログ加減速、ハンドブレーキ、回避、ジャンプ、乗降切替 |
+| **移動・車両** | `move`, `move_or_steer`, `steer_button`, `gas_button`, `reverse_button`, `analog_throttle`, `brake`, `handbrake`, `dash_roll`, `jump`, `toggle_vehicle` | 徒歩移動、車両操舵（スティック／左右ボタン）、デジタル／アナログ加減速、ブレーキ（長押しで減速→停止後バック）、ハンドブレーキ、回避、ジャンプ、乗降切替 |
 | **攻撃・照準** | `fire_auto`, `fire_manual`, `fire_spread`, `fire_aoe`, `melee_combo`, `charge_shot`, `ult_burst`, `rotate_vision` | オート照準弾、手動方向弾、拡散弾、着弾範囲攻撃、近接コンボ、長押しチャージ、全方位必殺、視界コーン回転 |
 | **戦術・補助** | `reload`, `heal`, `toggle_stealth`, `scan_vision`, `turbo_dual`, `cycle_weapon`, `horn`, `swap_character` | リロード、HP回復、ステルス切替、視界拡大スキャン、ターボ（移動加速／停止連射二役）、武器切替、クラクション、キャラ交代 |
 | **探索・建築** | `interact_or_attack`, `interact_nearest`, `gather_or_attack`, `toggle_auto`, `toggle_build_mode`, `select_building`, `place_building` | 宝箱開封／攻撃兼用、最寄り対象インタラクト、資源採取、AUTOトグル、建築モード切替、壁/砲台設置 |
@@ -181,9 +181,12 @@ export interface ActionBinding {
 
 * **色設計:** 設計図ホワイト背景（`#ffffff`）＋24px方眼グリッド（`rgba(148,163,184,0.22)`）＋高コントラスト線画（`#0f172a` / `#334155`）＋意味別アクセントカラー（プライマリ青 `#2563eb`、コンテキスト変容琥珀 `#d97706`、パッド配色 緑 `#16a34a` / 赤 `#dc2626` / 紫 `#7c3aed` / 黄 `#ca8a04`）。
 * **部品固有表現:**
-  * スティック：外周リング＋十字破線ガイド＋デッドゾーン円＋操作時ベクトル線＋ノブ
+  * サムゾーン：縦持ち時は右下起点（`W * 0.86, H * 0.94`）で快適 `r=210`・ストレッチ `r=320`、横持ち時は左右下隅（`36, H - 24` と `W - 36, H - 24`）で快適 `r=195`・ストレッチ `r=265` の破線円弧を描画する
+  * スティック：外周リング＋十字破線ガイド＋デッドゾーン円＋操作時ベクトル線＋ノブ内ラベル＋設計注釈ON時の `FLOATING TOUCH AREA` / `FIXED STICK AREA` ラベル付き破線枠
   * プライマリボタン：内周破線リング強調
-  * アナログスライダー：カプセル枠＋左側ペダル記号＋`fullRatio` 位置の斜め区切り線＋`FULL` ゾーン薄緑塗り＋タッチノブ
+  * アナログスライダー：カプセル枠＋左側ペダル記号＋`fullRatio` 位置の斜め区切り線＋`FULL` ゾーン薄緑塗り＋現在スロットル進捗バー＋`GAS SLIDER →` / `GAS XX% [FULL]` ラベル＋操作中タッチノブ
+  * 全面ジェスチャー領域：破線矩形枠＋`FULL-SCREEN GESTURE ZONE`・操作ヒントテキスト＋操作中ガイド（開始点円・チャージ中琥珀色・方向線）
+  * オプションメニュー：`ui_menu_button` 展開時（`state.menuOpen == true`）にメニューパネル枠と各 `menuItems` ボタンをキャンバス上へ描画・操作可能にする
   * 設計注釈：濃紺角丸チップ（`rgba(15,23,42,0.86)`）＋白等幅フォント（`JetBrains Mono`）
 
 ## 8. 受入条件（Acceptance Criteria）

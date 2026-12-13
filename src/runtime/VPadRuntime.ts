@@ -3,6 +3,7 @@ import type {
   ActionType,
   ActorNode,
   ControlNode,
+  MenuButtonItem,
   StatePrimitive,
   VPadProject,
 } from '../schema/types.ts';
@@ -231,11 +232,11 @@ function buildActionHandlers(): Record<ActionType, ActionHandler> {
       rt.throttleInput = Math.max(0, Math.min(1, p.value ?? 0));
     },
     brake: (rt) => {
-      rt.player.vehicleSpeed *= 0.72;
+      rt.brakeInput = true;
       rt.throttleInput = 0;
     },
     handbrake: (rt) => {
-      rt.player.vehicleSpeed *= 0.85;
+      rt.handbrakeInput = true;
     },
     dash_roll: (rt) => rt.performDash(),
     jump: (rt) => rt.logEvent('JUMP'),
@@ -327,6 +328,8 @@ export class VPadRuntime {
   public inputLogs: string[] = [];
   public steerInput = 0;
   public throttleInput = 0;
+  public brakeInput = false;
+  public handbrakeInput = false;
 
   /**
    * 1. 処理名: ランタイム初期化
@@ -594,15 +597,23 @@ export class VPadRuntime {
    * @returns なし
    */
   private updateVehiclePhysics(dt: number): void {
-    const accel = this.throttleInput * 360;
-    this.player.vehicleSpeed = Math.max(
-      -140,
-      Math.min(this.player.vehicleMaxSpeed, this.player.vehicleSpeed + accel * dt),
-    );
-    if (Math.abs(this.throttleInput) < 0.05) {
-      this.player.vehicleSpeed *= 0.94;
+    if (this.throttleInput > 0.02) {
+      this.player.vehicleSpeed += this.throttleInput * 340 * dt;
+    } else if (this.throttleInput < -0.02) {
+      this.player.vehicleSpeed += this.throttleInput * 360 * dt;
+    } else if (this.brakeInput) {
+      this.player.vehicleSpeed -= 260 * dt;
+    } else {
+      this.player.vehicleSpeed *= 0.35 ** dt;
     }
-    this.player.angle += this.steerInput * this.player.vehicleSteerRate * dt;
+    if (this.handbrakeInput) {
+      this.player.vehicleSpeed *= 0.18 ** dt;
+    }
+    this.player.vehicleSpeed = Math.max(-110, Math.min(this.player.vehicleMaxSpeed, this.player.vehicleSpeed));
+    if (Math.abs(this.steerInput) > 0.1 && (Math.abs(this.player.vehicleSpeed) > 6 || this.throttleInput > 0.05)) {
+      const rate = this.handbrakeInput ? 4.6 : this.player.vehicleSteerRate;
+      this.player.angle += this.steerInput * rate * dt;
+    }
     const vx = Math.cos(this.player.angle) * this.player.vehicleSpeed;
     const vy = Math.sin(this.player.angle) * this.player.vehicleSpeed;
     this.player.x = this.clampX(this.player.x + vx * dt);
@@ -1110,4 +1121,55 @@ export class VPadRuntime {
   private clampY(y: number): number {
     return Math.max(58, Math.min(this.project.canvas.height - 20, y));
   }
+}
+
+/**
+ * 1. 処理名: オプションメニューレイアウト型
+ * 2. 処理概要: 展開中の [•••] オプションメニュー枠と各項目ボタンの矩形配置を定義する
+ * 3. 実装理由: InputRouter のヒット判定と WireframeRenderer の描画座標を完全一致させるため
+ */
+export interface OptionsMenuLayout {
+  panel: { x: number; y: number; w: number; h: number; title: string };
+  buttons: Array<{
+    id: string;
+    label: string;
+    x: number;
+    y: number;
+    w: number;
+    h: number;
+    action: ActionBinding;
+  }>;
+}
+
+/**
+ * 1. 処理名: オプションメニューレイアウト算出
+ * 2. 処理概要: キャンバス幅と menuItems 配列からメニューパネルと項目ボタンの座標系を計算する
+ * 3. 実装理由: データ駆動のメニュー項目数に応じた動的パネル高さを描画・入力間で共有するため
+ *
+ * @param canvasWidth キャンバス論理解像度幅
+ * @param items メニュー項目一覧
+ * @returns OptionsMenuLayout オブジェクト
+ */
+export function computeOptionsMenuLayout(canvasWidth: number, items: MenuButtonItem[]): OptionsMenuLayout {
+  const px = Math.max(134, canvasWidth - 146);
+  const w = 244;
+  const itemW = 222;
+  const itemH = 28;
+  const itemGap = 33;
+  const startY = 88;
+  const panelY = 52;
+  const h = Math.max(84, 46 + items.length * itemGap);
+
+  return {
+    panel: { x: px - w / 2, y: panelY, w, h, title: '••• Control Options' },
+    buttons: items.map((item, idx) => ({
+      id: item.id,
+      label: item.label,
+      x: px,
+      y: startY + idx * itemGap,
+      w: itemW,
+      h: itemH,
+      action: item.action,
+    })),
+  };
 }

@@ -219,4 +219,20 @@ describe('VPadRuntime', () => {
     rt.dispatchAction({ type: 'toggle_pause' });
     expect(rt.player.paused).toBe(true);
   });
+
+  test('乗車中にブレーキ(brake)を押し続けると車両が減速し、停止後にバックする', () => {
+    const rt = new VPadRuntime(buildTestProject());
+    rt.dispatchAction({ type: 'toggle_vehicle' });
+    const startX = rt.player.x;
+    rt.player.vehicleSpeed = 60;
+
+    // ブレーキを連続適用して減速→バックさせる
+    for (let i = 0; i < 20; i += 1) {
+      rt.brakeInput = true;
+      rt.step(0.05);
+    }
+
+    expect(rt.player.vehicleSpeed).toBeLessThan(0);
+    expect(rt.player.x).toBeLessThan(startX + 10);
+  });
 });

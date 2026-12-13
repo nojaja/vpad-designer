@@ -60,7 +60,13 @@ describe('public/samples 全12種サンプル検証', () => {
     rt.dispatchAction({ type: 'toggle_vehicle' });
     const vehControls = rt.resolveControls();
     const gasBefore = vehControls.find((c) => c.id === 'gp_gas');
+    const moveVeh = vehControls.find((c) => c.id === 'gp_move');
     expect(gasBefore).toBeDefined();
+    expect(moveVeh?.appearance.label).toBe('STEER');
+
+    // 固定原点へ切替で STEER [FIX]
+    rt.dispatchAction({ type: 'toggle_state', params: { key: 'floatingStick' } });
+    expect(rt.resolveControls().find((c) => c.id === 'gp_move')?.appearance.label).toBe('STEER [FIX]');
 
     rt.dispatchAction({ type: 'toggle_state', params: { key: 'leftHanded' } });
     const gasAfter = rt.resolveControls().find((c) => c.id === 'gp_gas');

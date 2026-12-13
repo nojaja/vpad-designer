@@ -1,7 +1,26 @@
 import type { ReactNode } from 'react';
 import { DEVICE_PRESETS } from '../schema/presets.ts';
-import type { ActionTrigger, ActionType, ActorNode, ControlNode } from '../schema/types.ts';
+import type { ActionTrigger, ActionType, ActorNode, ActorType, ControlNode, ControlType } from '../schema/types.ts';
 import { useEditorStore } from './store/editorStore.ts';
+
+const ACTOR_TYPE_LABELS: Record<ActorType, string> = {
+  actor_player: 'プレイヤー',
+  actor_enemy: '敵Mob',
+  actor_chest: '宝箱',
+  actor_resource: '採取資源',
+  actor_vehicle: '駐車車両',
+  actor_building: 'ダミー建築物',
+};
+
+const CONTROL_TYPE_LABELS: Record<ControlType, string> = {
+  ui_move_stick: '移動スティック',
+  ui_aim_stick: 'エイム／スキルスティック',
+  ui_button: 'アクションボタン',
+  ui_slider: 'アナログスライダー',
+  ui_gesture_zone: '全面ジェスチャー領域',
+  ui_cancel_zone: 'キャンセル領域',
+  ui_menu_button: 'オプションメニューボタン',
+};
 
 const ACTION_TYPES: ActionType[] = [
   'move',
@@ -189,6 +208,9 @@ function ActorInspector(props: ActorInspectorProps) {
 
   return (
     <div className="space-y-3">
+      <div className="rounded border border-slate-700 bg-slate-800/80 px-2 py-1 text-[11px] font-semibold text-sky-300">
+        種類: {ACTOR_TYPE_LABELS[actor.type]} ({actor.type})
+      </div>
       <h3 className="text-xs font-semibold text-slate-200">Actor: {actor.name}</h3>
       <Field label="名前">
         <input
@@ -288,6 +310,9 @@ function ControlInspector(props: ControlInspectorProps) {
 
   return (
     <div className="space-y-4">
+      <div className="rounded border border-slate-700 bg-slate-800/80 px-2 py-1 text-[11px] font-semibold text-sky-300">
+        種類: {CONTROL_TYPE_LABELS[control.type]} ({control.type})
+      </div>
       <h3 className="text-xs font-semibold text-slate-200">Control: {control.name}</h3>
 
       <section className="space-y-2 border-b border-slate-800 pb-3">
