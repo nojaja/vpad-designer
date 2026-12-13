@@ -371,4 +371,35 @@ describe('InputRouter', () => {
     expect(rt.player.moveY).toBeGreaterThan(0.5);
     expect(rt.getDisplayAngle()).toBeCloseTo(Math.PI / 2, 2);
   });
+
+  test('車両乗車時に moveMode=follow_direction の移動スティックで車両が方向追随して移動する', () => {
+    const project = buildInputProject();
+    project.initialState = { inVehicle: true };
+    project.actors.push({
+      id: 'car_1',
+      type: 'actor_vehicle',
+      name: 'Car',
+      x: 200,
+      y: 220,
+      angle: 0,
+      props: { maxSpeed: 280, steerRate: 2.5 },
+    });
+    project.controls[0].behavior = { ...project.controls[0].behavior, moveMode: 'follow_direction' };
+    project.controls[0].actions.onMove = { type: 'move_or_steer' };
+
+    const rt = new VPadRuntime(project);
+    const router = new InputRouter(rt);
+    const startY = rt.player.y;
+
+    router.pointerDown(1, 112, 336, 0);
+    router.pointerMove(1, 112, 386, 16);
+    router.tick(16);
+    rt.step(0.1);
+
+    expect(rt.getDisplayAngle()).toBeCloseTo(Math.PI / 2, 2);
+    expect(rt.player.y).toBeGreaterThan(startY + 5);
+    const car = rt.actors.find((a) => a.type === 'actor_vehicle');
+    expect(car?.y).toBeCloseTo(rt.player.y, 3);
+    expect(car?.angle).toBeCloseTo(Math.PI / 2, 2);
+  });
 });
