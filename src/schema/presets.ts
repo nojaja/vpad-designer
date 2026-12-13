@@ -8,14 +8,24 @@ import type { ActorNode, ActorType, ControlLayer, ControlNode, ControlType, UILa
 export const DEFAULT_LAYER_ID = 'layer_default';
 
 /**
+ * 1. 処理名: HUDレイヤーID定数
+ * 2. 処理概要: HUD部品を自動配置する標準HUDレイヤーの識別子
+ * 3. 実装理由: HUD部品を専用のHUDレイヤーで一括表示・管理できるようにするため
+ */
+export const HUD_LAYER_ID = 'layer_hud';
+
+/**
  * 1. 処理名: デフォルトレイヤー配列生成
- * 2. 処理概要: 常時表示の基本UIレイヤーを1件含む初期配列を返す
+ * 2. 処理概要: 常時表示の基本UIレイヤーとHUDレイヤーを含む初期配列を返す
  * 3. 実装理由: 新規プロジェクトや既存JSON読込時の初期レイヤー構成を統一するため
  *
  * @returns UILayer 配列
  */
 export function createDefaultLayers(): UILayer[] {
-  return [{ id: DEFAULT_LAYER_ID, name: '基本レイヤー', editorVisible: true }];
+  return [
+    { id: DEFAULT_LAYER_ID, name: '基本レイヤー', editorVisible: true },
+    { id: HUD_LAYER_ID, name: 'HUD', editorVisible: true },
+  ];
 }
 
 /**
@@ -199,8 +209,24 @@ export function createDefaultControl(
       name: 'インベントリスロット',
       transform: { x, y, w: 196, h: 52, mirrorOnLeftHanded: false },
       appearance: { shape: 'rect', label: 'SLOTS', color: '#2563eb' },
-      behavior: { visibleSlots: 4, maxSlots: 6 },
+      behavior: {
+        visibleSlots: 4,
+        maxSlots: 6,
+        slotLayout: 'horizontal',
+        slotAngle: -30,
+        fanRadius: 92,
+        fanStartAngle: -150,
+        fanSweepAngle: 90,
+      },
       actions: { onTap: { type: 'select_inventory_slot' } },
+    },
+    ui_hud: {
+      type: 'ui_hud',
+      name: 'HUD',
+      transform: { x, y, w: 164, h: 38, mirrorOnLeftHanded: false },
+      appearance: { shape: 'rect', label: 'STATUS HUD', subLabel: 'HP / ULT', color: '#0f172a' },
+      behavior: { hudKind: 'status_bar' },
+      actions: {},
     },
   };
 

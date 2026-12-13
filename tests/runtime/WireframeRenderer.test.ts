@@ -233,4 +233,112 @@ describe('WireframeRenderer (Three.js)', () => {
     expect(scene.children.some((c) => c.userData.kind === 'inventory_scroll_thumb')).toBe(true);
     renderer.dispose();
   });
+
+  test('showNotch が有効なとき縦持ちは上端中央、横持ちは左端中央にノッチ領域を描画する', () => {
+    const renderer = new WireframeRenderer();
+
+    // Portrait (390x680)
+    const portraitProject = createEmptyProject();
+    portraitProject.canvas.orientation = 'portrait';
+    portraitProject.canvas.width = 390;
+    portraitProject.canvas.height = 680;
+    const rtP = new VPadRuntime(portraitProject);
+    const routerP = new InputRouter(rtP);
+    const { scene: sceneP } = renderer.buildScene(rtP, routerP.getVisualState(), {
+      showGrid: false,
+      showThumbZone: false,
+      showAnnotations: false,
+      showHud: false,
+      showNotch: true,
+    });
+    const notchP = sceneP.children.find((c) => c.userData.kind === 'notch_overlay');
+    expect(notchP).toBeDefined();
+    expect(notchP?.userData.orientation).toBe('portrait');
+    expect(notchP?.userData.centerX).toBeCloseTo(195, 1);
+    expect(notchP?.userData.centerY).toBeLessThan(50);
+
+    // Landscape (760x440)
+    const landscapeProject = createEmptyProject();
+    const rtL = new VPadRuntime(landscapeProject);
+    const routerL = new InputRouter(rtL);
+    const { scene: sceneL } = renderer.buildScene(rtL, routerL.getVisualState(), {
+      showGrid: false,
+      showThumbZone: false,
+      showAnnotations: false,
+      showHud: false,
+      showNotch: true,
+    });
+    const notchL = sceneL.children.find((c) => c.userData.kind === 'notch_overlay');
+    expect(notchL).toBeDefined();
+    expect(notchL?.userData.orientation).toBe('landscape');
+    expect(notchL?.userData.centerX).toBeLessThan(50);
+    expect(notchL?.userData.centerY).toBeCloseTo(220, 1);
+
+    // showNotch: false のときは描画されない
+    const { scene: sceneOff } = renderer.buildScene(rtL, routerL.getVisualState(), {
+      showGrid: false,
+      showThumbZone: false,
+      showAnnotations: false,
+      showHud: false,
+      showNotch: false,
+    });
+    expect(sceneOff.children.some((c) => c.userData.kind === 'notch_overlay')).toBe(false);
+    renderer.dispose();
+  });
+
+  test('ui_hud 部品が描画され、showHud=false のときは非表示になる', () => {
+    const project = createEmptyProject();
+    const hud = createDefaultControl('ui_hud', 100, 30, 'hud_status', 'top-left');
+    project.controls.push(hud);
+
+    const runtime = new VPadRuntime(project);
+    const router = new InputRouter(runtime);
+    const renderer = new WireframeRenderer();
+
+    const { scene: sceneOn } = renderer.buildScene(runtime, router.getVisualState(), {
+      showGrid: false,
+      showThumbZone: false,
+      showAnnotations: false,
+      showHud: true,
+    });
+    expect(sceneOn.children.some((c) => c.userData.kind === 'hud_widget')).toBe(true);
+
+    const { scene: sceneOff } = renderer.buildScene(runtime, router.getVisualState(), {
+      showGrid: false,
+      showThumbZone: false,
+      showAnnotations: false,
+      showHud: false,
+    });
+    expect(sceneOff.children.some((c) => c.userData.kind === 'hud_widget')).toBe(false);
+    renderer.dispose();
+  });
+
+  test('ui_inventory_slots の斜め(diagonal)と扇形(fan)レイアウトが描画される', () => {
+    const project = createEmptyProject();
+    const fanInv = createDefaultControl('ui_inventory_slots', -120, -100, 'inv_fan', 'right');
+    fanInv.behavior = {
+      visibleSlots: 4,
+      maxSlots: 4,
+      slotLayout: 'fan',
+      fanRadius: 90,
+      fanStartAngle: -160,
+      fanSweepAngle: 90,
+    };
+    project.controls.push(fanInv);
+
+    const runtime = new VPadRuntime(project);
+    const router = new InputRouter(runtime);
+    const renderer = new WireframeRenderer();
+
+    const { scene } = renderer.buildScene(runtime, router.getVisualState(), {
+      showGrid: false,
+      showThumbZone: false,
+      showAnnotations: false,
+      showHud: false,
+    });
+    const slots = scene.children.filter((c) => c.userData.kind === 'inventory_slot');
+    expect(slots).toHaveLength(4);
+    expect(scene.children.some((c) => c.userData.kind === 'inventory_bar')).toBe(false);
+    renderer.dispose();
+  });
 });

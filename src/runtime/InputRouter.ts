@@ -1,4 +1,4 @@
-import { computeInventorySlotLayout } from '../schema/layout.ts';
+import { computeInventorySlotPositions } from '../schema/layout.ts';
 import type { ActionBinding } from '../schema/types.ts';
 import { type ActionPayload, computeOptionsMenuLayout, type ResolvedControl, type VPadRuntime } from './VPadRuntime.ts';
 
@@ -85,17 +85,28 @@ const TOUCH_SLOP = 6;
  * @returns ヒットしていれば true
  */
 function hitTestControl(ctrl: ResolvedControl, x: number, y: number): boolean {
-  if (ctrl.type === 'ui_cancel_zone') return false;
+  if (ctrl.type === 'ui_cancel_zone' || ctrl.type === 'ui_hud') return false;
   if (ctrl.type === 'ui_inventory_slots') {
-    const layout = computeInventorySlotLayout(
-      ctrl.behavior?.visibleSlots,
-      ctrl.behavior?.maxSlots,
+    const geom = computeInventorySlotPositions(
+      ctrl.behavior,
+      ctrl.transform.x,
+      ctrl.transform.y,
+      0,
       ctrl.transform.w,
       ctrl.transform.h,
     );
-    return (
-      Math.abs(x - ctrl.transform.x) <= layout.barWidth / 2 + TOUCH_SLOP &&
-      Math.abs(y - ctrl.transform.y) <= layout.barHeight / 2 + TOUCH_SLOP
+    if (geom.layoutMode === 'horizontal') {
+      return (
+        Math.abs(x - ctrl.transform.x) <= geom.layout.barWidth / 2 + TOUCH_SLOP &&
+        Math.abs(y - ctrl.transform.y) <= geom.layout.barHeight / 2 + TOUCH_SLOP
+      );
+    }
+    return geom.slots.some(
+      (slot) =>
+        x >= slot.left - TOUCH_SLOP &&
+        x <= slot.left + slot.size + TOUCH_SLOP &&
+        y >= slot.top - TOUCH_SLOP &&
+        y <= slot.top + slot.size + TOUCH_SLOP,
     );
   }
   if (ctrl.type === 'ui_move_stick' && ctrl.behavior?.floating && ctrl.behavior.touchArea) {
@@ -516,22 +527,24 @@ export class InputRouter {
    */
   private applyInventoryScroll(session: PointerSession): void {
     const ctrl = session.control;
-    const layout = computeInventorySlotLayout(
-      ctrl.behavior?.visibleSlots,
-      ctrl.behavior?.maxSlots,
+    const geom = computeInventorySlotPositions(
+      ctrl.behavior,
+      ctrl.transform.x,
+      ctrl.transform.y,
+      0,
       ctrl.transform.w,
       ctrl.transform.h,
     );
-    if (layout.maxScrollX <= 0) return;
+    if (geom.layoutMode !== 'horizontal' || geom.layout.maxScrollX <= 0) return;
     const dx = session.startX - session.currentX;
-    const nextScroll = Math.max(0, Math.min(layout.maxScrollX, (session.initialScrollX ?? 0) + dx));
+    const nextScroll = Math.max(0, Math.min(geom.layout.maxScrollX, (session.initialScrollX ?? 0) + dx));
     this.inventoryScrollX.set(ctrl.id, nextScroll);
   }
 
   /**
    * 1. 処理名: インベントリスロットタップ判定
    * 2. 処理概要: 移動量が12px以内のタップ離上時に該当スロット番号を算出し onTap アクションを発火する
-   * 3. 実装理由: 横スクロール操作とタップ選択操作が競合しないようにするため
+   * 3. 実装理由: 水平・斜め・扇形いずれの配置でもタップしたスロットを正確に選択させるため
    *
    * @param session ポインターセッション
    * @param x 離上時論理X座標
@@ -541,18 +554,35 @@ export class InputRouter {
   private handleInventoryTap(session: PointerSession, x: number, y: number): void {
     if (Math.hypot(x - session.startX, y - session.startY) > 12) return;
     const ctrl = session.control;
-    const layout = computeInventorySlotLayout(
-      ctrl.behavior?.visibleSlots,
-      ctrl.behavior?.maxSlots,
+    const scrollX = this.inventoryScrollX.get(ctrl.id) ?? 0;
+    const geom = computeInventorySlotPositions(
+      ctrl.behavior,
+      ctrl.transform.x,
+      ctrl.transform.y,
+      scrollX,
       ctrl.transform.w,
       ctrl.transform.h,
     );
-    const scrollX = this.inventoryScrollX.get(ctrl.id) ?? 0;
-    const barLeft = ctrl.transform.x - layout.barWidth / 2;
-    const relX = x - (barLeft + layout.padding) + scrollX;
-    const step = layout.slotSize + layout.slotGap;
-    const slotIndex = Math.max(0, Math.min(layout.maxSlots - 1, Math.floor(relX / step)));
-    this.dispatchIfBound(ctrl.actions.onTap, { slotIndex });
+    if (geom.layoutMode === 'horizontal') {
+      const barLeft = ctrl.transform.x - geom.layout.barWidth / 2;
+      const relX = x - (barLeft + geom.layout.padding) + scrollX;
+      const step = geom.layout.slotSize + geom.layout.slotGap;
+      const slotIndex = Math.max(0, Math.min(geom.layout.maxSlots - 1, Math.floor(relX / step)));
+      this.dispatchIfBound(ctrl.actions.onTap, { slotIndex });
+      return;
+    }
+    let bestIdx = -1;
+    let bestDist = Number.POSITIVE_INFINITY;
+    for (const slot of geom.slots) {
+      const dist = Math.hypot(x - slot.centerX, y - slot.centerY);
+      if (dist <= slot.size * 0.75 && dist < bestDist) {
+        bestDist = dist;
+        bestIdx = slot.index;
+      }
+    }
+    if (bestIdx >= 0) {
+      this.dispatchIfBound(ctrl.actions.onTap, { slotIndex: bestIdx });
+    }
   }
 
   /**

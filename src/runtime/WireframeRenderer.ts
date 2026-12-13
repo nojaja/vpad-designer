@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { computeInventorySlotLayout } from '../schema/layout.ts';
+import { computeInventorySlotPositions } from '../schema/layout.ts';
 import type { ActiveGestureVisual, ActiveStickVisual, InputVisualState } from './InputRouter.ts';
 import {
   addCircleFill,
@@ -45,6 +45,7 @@ export interface RenderOptions {
   showThumbZone: boolean;
   showAnnotations: boolean;
   showHud: boolean;
+  showNotch?: boolean;
   editOverlay?: EditOverlayData;
 }
 
@@ -235,6 +236,165 @@ function buildHudAndSafeArea(scene: THREE.Scene, runtime: VPadRuntime, cache: Te
     },
     cache,
   );
+}
+
+/**
+ * 1. 処理名: ノッチ領域オーバーレイ構築
+ * 2. 処理概要: 端末の向き（縦/横）に応じてiPhone等スマホのノッチ/Dynamic Island領域を描画する
+ * 3. 実装理由: 画面上端中央（縦持ち）または左端中央（横持ち）の切り欠き領域とUIの干渉を確認できるようにするため
+ *
+ * @param scene 追加先シーン
+ * @param w キャンバス論理幅
+ * @param h キャンバス論理高さ
+ * @param orientation 画面向き
+ * @param cache テキストキャッシュ
+ * @returns なし
+ */
+function buildNotchOverlay(
+  scene: THREE.Scene,
+  w: number,
+  h: number,
+  orientation: 'portrait' | 'landscape',
+  cache: TextTextureCache,
+): void {
+  const isPortrait = orientation === 'portrait';
+  const notchW = isPortrait ? Math.min(126, w * 0.34) : Math.min(34, w * 0.065);
+  const notchH = isPortrait ? Math.min(34, h * 0.065) : Math.min(126, h * 0.34);
+  const left = isPortrait ? (w - notchW) / 2 : 8;
+  const top = isPortrait ? 8 : (h - notchH) / 2;
+  const centerX = left + notchW / 2;
+  const centerY = top + notchH / 2;
+  const radius = Math.min(notchW, notchH) / 2;
+
+  // 外側セーフエリア干渉警戒ガイド
+  addRoundRectLine(scene, left - 4, top - 4, notchW + 8, notchH + 8, radius + 3, 19.2, '#ef4444', 0.65, true);
+  // ノッチ／Dynamic Island シルエット本体
+  addRoundRectFill(scene, left, top, notchW, notchH, radius, 19.4, '#0f172a', 0.88, {
+    kind: 'notch_overlay',
+    orientation,
+    centerX,
+    centerY,
+    width: notchW,
+    height: notchH,
+  });
+  addRoundRectLine(scene, left, top, notchW, notchH, radius, 19.5, '#334155', 0.9);
+  addTextMesh(
+    scene,
+    isPortrait ? 'NOTCH' : 'N',
+    centerX,
+    centerY,
+    19.6,
+    { font: FONT_MONO_8, color: '#94a3b8' },
+    cache,
+  );
+}
+
+/**
+ * 1. 処理名: HUD部品描画
+ * 2. 処理概要: HUDレイヤー等に配置された ui_hud 部品を種別（status_bar / minimap / ammo_counter / timer / custom）に応じて描画する
+ * 3. 実装理由: HUDを他の部品と同様に自由配置・編集・表示切替できるようにするため
+ *
+ * @param scene 追加先シーン
+ * @param ctrl 解決済みコントロール
+ * @param runtime ランタイムインスタンス
+ * @param cache テキストキャッシュ
+ * @returns なし
+ */
+function buildHudWidgetControl(
+  scene: THREE.Scene,
+  ctrl: ResolvedControl,
+  runtime: VPadRuntime,
+  cache: TextTextureCache,
+): void {
+  const w = ctrl.transform.w ?? 164;
+  const h = ctrl.transform.h ?? 38;
+  const cx = ctrl.transform.x;
+  const cy = ctrl.transform.y;
+  const left = cx - w / 2;
+  const top = cy - h / 2;
+  const hudKind = ctrl.behavior?.hudKind ?? 'status_bar';
+  const accent = ctrl.appearance.color ?? COLORS.ink;
+
+  addRoundRectFill(scene, left, top, w, h, 6, 2.0, '#ffffff', 0.9, {
+    kind: 'hud_widget',
+    hudKind,
+    controlId: ctrl.id,
+  });
+  addThickRoundRectLine(scene, left, top, w, h, 6, 2.1, accent, 1.3);
+
+  if (hudKind === 'status_bar') {
+    const p = runtime.player;
+    const hpRatio = Math.max(0, Math.min(1, p.hp / Math.max(1, p.maxHp)));
+    const barW = Math.max(24, w - 16);
+    addRoundRectFill(scene, left + 8, top + h - 10, barW, 4, 2, 2.2, '#e2e8f0', 1);
+    addRoundRectFill(scene, left + 8, top + h - 10, barW * hpRatio, 4, 2, 2.3, COLORS.success, 0.9);
+    addTextMesh(
+      scene,
+      `HP ${p.hp}  ULT ${Math.floor(p.ultCharge)}%`,
+      cx,
+      top + Math.max(11, h * 0.38),
+      2.4,
+      { font: FONT_MONO_9, color: COLORS.ink },
+      cache,
+    );
+    return;
+  }
+
+  if (hudKind === 'minimap') {
+    const r = Math.max(10, Math.min(w, h) * 0.36);
+    addCircleLine(scene, cx, cy, r, 2.2, COLORS.muted, 0.55);
+    addPolyline(
+      scene,
+      [
+        [cx - r, cy],
+        [cx + r, cy],
+      ],
+      2.2,
+      COLORS.muted,
+      0.35,
+    );
+    addPolyline(
+      scene,
+      [
+        [cx, cy - r],
+        [cx, cy + r],
+      ],
+      2.2,
+      COLORS.muted,
+      0.35,
+    );
+    addCircleFill(scene, cx, cy, 3, 2.3, COLORS.primary, 0.9);
+    addTextMesh(
+      scene,
+      ctrl.appearance.label || 'MAP',
+      left + 18,
+      top + 10,
+      2.4,
+      { font: FONT_MONO_8, color: COLORS.muted },
+      cache,
+    );
+    return;
+  }
+
+  if (hudKind === 'ammo_counter') {
+    const wep = runtime.player.weapons[runtime.player.weaponIdx] ?? 'MAIN';
+    addTextMesh(scene, `${wep}  ${runtime.player.ammo}`, cx, cy, 2.4, { font: FONT_MONO_10, color: COLORS.ink }, cache);
+    return;
+  }
+
+  const mainText = hudKind === 'timer' ? `${ctrl.appearance.label || 'TIME'} 02:45` : ctrl.appearance.label || 'HUD';
+  addTextMesh(
+    scene,
+    mainText,
+    cx,
+    cy - (ctrl.appearance.subLabel ? 5 : 0),
+    2.4,
+    { font: FONT_MONO_10, color: COLORS.ink },
+    cache,
+  );
+  if (ctrl.appearance.subLabel) {
+    addTextMesh(scene, ctrl.appearance.subLabel, cx, cy + 8, 2.4, { font: FONT_MONO_8, color: COLORS.muted }, cache);
+  }
 }
 
 /**
@@ -1014,9 +1174,105 @@ function buildSingleInventorySlot(scene: THREE.Scene, params: InventorySlotDrawP
 }
 
 /**
+ * 1. 処理名: インベントリスロット群描画ヘルパー
+ * 2. 処理概要: 算出済みスロット配列をクリップ範囲付きで順番に描画する
+ * 3. 実装理由: 水平・斜め・扇形の各配置でスロット描画ループの重複をなくすため
+ *
+ * @param scene 追加先シーン
+ * @param slots スロット座標配列
+ * @param playerInfo プレイヤー武器・残弾情報
+ * @param selectedIdx 選択中インデックス
+ * @param accentColor アクセント色
+ * @param innerLeft クリップ左端
+ * @param innerRight クリップ右端
+ * @param cache テキストキャッシュ
+ * @returns なし
+ */
+function buildInventorySlotList(
+  scene: THREE.Scene,
+  slots: ReturnType<typeof computeInventorySlotPositions>['slots'],
+  playerInfo: InventoryPlayerInfo,
+  selectedIdx: number,
+  accentColor: string,
+  innerLeft: number,
+  innerRight: number,
+  cache: TextTextureCache,
+): void {
+  for (const slot of slots) {
+    const wepName = playerInfo.weapons[slot.index];
+    const topLabel = wepName ? wepName.slice(0, 4) : `#${slot.index + 1}`;
+    const subLabel = slot.index === selectedIdx ? String(playerInfo.ammo) : `${slot.index + 1}`;
+    buildSingleInventorySlot(scene, {
+      slotIndex: slot.index,
+      slotLeft: slot.left,
+      slotTop: slot.top,
+      slotSize: slot.size,
+      innerLeft,
+      innerRight,
+      selected: slot.index === selectedIdx,
+      accentColor,
+      topLabel,
+      subLabel,
+      cache,
+    });
+  }
+}
+
+/**
+ * 1. 処理名: 非水平インベントリガイド描画ヘルパー
+ * 2. 処理概要: 扇形・斜め配置時の中心ピボットとガイド線を描画する
+ * 3. 実装理由: buildInventorySlotsControl の認知的複雑度を10以下に保つため
+ *
+ * @param scene 追加先シーン
+ * @param layoutMode 配置モード
+ * @param centerX 中心X
+ * @param centerY 中心Y
+ * @param slots スロット座標配列
+ * @returns なし
+ */
+function buildNonHorizontalInventoryGuides(
+  scene: THREE.Scene,
+  layoutMode: 'diagonal' | 'fan',
+  centerX: number,
+  centerY: number,
+  slots: ReturnType<typeof computeInventorySlotPositions>['slots'],
+): void {
+  if (layoutMode === 'fan') {
+    addCircleFill(scene, centerX, centerY, 4, 7.9, COLORS.muted, 0.45);
+    for (const slot of slots) {
+      addPolyline(
+        scene,
+        [
+          [centerX, centerY],
+          [slot.centerX, slot.centerY],
+        ],
+        7.8,
+        COLORS.muted,
+        0.28,
+      );
+    }
+    return;
+  }
+  if (slots.length >= 2) {
+    const first = slots[0];
+    const last = slots[slots.length - 1];
+    addPolyline(
+      scene,
+      [
+        [first.centerX, first.centerY],
+        [last.centerX, last.centerY],
+      ],
+      7.8,
+      COLORS.muted,
+      0.28,
+    );
+  }
+}
+
+/**
  * 1. 処理名: インベントリスロット部品構築
- * 2. 処理概要: 表示スロット数・最大スロット数に応じたバー枠・各スロット・スクロールインジケータを構築する
- * 3. 実装理由: 横スクロール対応インベントリスロットUIを3画面共通で描画するため
+ * 2. 処理概要: 表示スロット数・最大スロット数・配置モード（水平/斜め/扇形）に応じてスロット群を構築する
+ * 3. 実装理由: 横スクロールおよび斜め・扇形配置インベントリUIを3画面共通で描画するため
  *
  * @param scene 追加先シーン
  * @param ctrl 解決済みコントロール
@@ -1032,55 +1288,46 @@ function buildInventorySlotsControl(
   playerInfo: InventoryPlayerInfo,
   cache: TextTextureCache,
 ): void {
-  const layout = computeInventorySlotLayout(
-    ctrl.behavior?.visibleSlots,
-    ctrl.behavior?.maxSlots,
+  const geom = computeInventorySlotPositions(
+    ctrl.behavior,
+    ctrl.transform.x,
+    ctrl.transform.y,
+    scrollX,
     ctrl.transform.w,
     ctrl.transform.h,
   );
-  const left = ctrl.transform.x - layout.barWidth / 2;
-  const top = ctrl.transform.y - layout.barHeight / 2;
-  const innerLeft = left + layout.padding;
-  const innerRight = left + layout.barWidth - layout.padding;
+  const { layout, layoutMode, slots } = geom;
   const accentColor = ctrl.appearance.color ?? COLORS.primary;
-  const clampedScroll = Math.max(0, Math.min(layout.maxScrollX, scrollX));
   const selectedIdx = Math.max(0, Math.min(layout.maxSlots - 1, playerInfo.weaponIdx));
 
-  addRoundRectFill(scene, left, top, layout.barWidth, layout.barHeight, 10, 8, COLORS.bg, 0.9, {
-    kind: 'inventory_bar',
-  });
-  addThickRoundRectLine(scene, left, top, layout.barWidth, layout.barHeight, 10, 8.1, COLORS.inkSub, 1.5, {
-    kind: 'inventory_bar_outline',
-  });
+  if (layoutMode === 'horizontal') {
+    const left = ctrl.transform.x - layout.barWidth / 2;
+    const top = ctrl.transform.y - layout.barHeight / 2;
+    const innerLeft = left + layout.padding;
+    const innerRight = left + layout.barWidth - layout.padding;
+    const clampedScroll = Math.max(0, Math.min(layout.maxScrollX, scrollX));
 
-  for (let i = 0; i < layout.maxSlots; i += 1) {
-    const slotLeft = innerLeft + i * (layout.slotSize + layout.slotGap) - clampedScroll;
-    const wepName = playerInfo.weapons[i];
-    const topLabel = wepName ? wepName.slice(0, 4) : `#${i + 1}`;
-    const subLabel = i === selectedIdx ? String(playerInfo.ammo) : `${i + 1}`;
-    buildSingleInventorySlot(scene, {
-      slotIndex: i,
-      slotLeft,
-      slotTop: top + layout.padding,
-      slotSize: layout.slotSize,
-      innerLeft,
-      innerRight,
-      selected: i === selectedIdx,
-      accentColor,
-      topLabel,
-      subLabel,
-      cache,
+    addRoundRectFill(scene, left, top, layout.barWidth, layout.barHeight, 10, 8, COLORS.bg, 0.9, {
+      kind: 'inventory_bar',
     });
+    addThickRoundRectLine(scene, left, top, layout.barWidth, layout.barHeight, 10, 8.1, COLORS.inkSub, 1.5, {
+      kind: 'inventory_bar_outline',
+    });
+    buildInventorySlotList(scene, slots, playerInfo, selectedIdx, accentColor, innerLeft, innerRight, cache);
+
+    if (layout.maxScrollX > 0) {
+      const trackW = Math.max(12, innerRight - innerLeft);
+      const thumbW = Math.max(10, trackW * (layout.barWidth / layout.contentWidth));
+      const thumbX = innerLeft + (clampedScroll / layout.maxScrollX) * (trackW - thumbW);
+      addRoundRectFill(scene, thumbX, top + layout.barHeight - 3, thumbW, 2, 1, 8.6, accentColor, 0.85, {
+        kind: 'inventory_scroll_thumb',
+      });
+    }
+    return;
   }
 
-  if (layout.maxScrollX > 0) {
-    const trackW = Math.max(12, innerRight - innerLeft);
-    const thumbW = Math.max(10, trackW * (layout.barWidth / layout.contentWidth));
-    const thumbX = innerLeft + (clampedScroll / layout.maxScrollX) * (trackW - thumbW);
-    addRoundRectFill(scene, thumbX, top + layout.barHeight - 3, thumbW, 2, 1, 8.6, accentColor, 0.85, {
-      kind: 'inventory_scroll_thumb',
-    });
-  }
+  buildNonHorizontalInventoryGuides(scene, layoutMode, ctrl.transform.x, ctrl.transform.y, slots);
+  buildInventorySlotList(scene, slots, playerInfo, selectedIdx, accentColor, -10000, 10000, cache);
 }
 
 /**
@@ -1396,6 +1643,7 @@ export class WireframeRenderer {
     if (options.showGrid) buildBlueprintGrid(scene, w, h);
     if (options.showThumbZone) buildThumbZoneOverlay(scene, w, h, runtime.project.canvas.orientation === 'portrait');
     if (options.showHud) buildHudAndSafeArea(scene, runtime, this.textCache);
+    if (options.showNotch) buildNotchOverlay(scene, w, h, runtime.project.canvas.orientation, this.textCache);
 
     buildActorEntities(scene, runtime, this.textCache);
     buildPlayerAndWorldEffects(scene, runtime, this.textCache);
@@ -1408,7 +1656,8 @@ export class WireframeRenderer {
       ammo: runtime.player.ammo,
     };
     for (const ctrl of resolved) {
-      this.buildSingleControl(scene, ctrl, visual, options.showAnnotations, w, playerInfo);
+      if (ctrl.type === 'ui_hud' && !options.showHud) continue;
+      this.buildSingleControl(scene, ctrl, visual, options.showAnnotations, w, playerInfo, runtime);
     }
     if (runtime.state.menuOpen) {
       buildOptionsMenuOverlay(scene, resolved, runtime, this.textCache);
@@ -1497,6 +1746,7 @@ export class WireframeRenderer {
    * @param showAnnotations 設計注釈表示フラグ
    * @param viewportWidth キャンバス論理幅（注釈タグの左右クランプ用）
    * @param playerInfo プレイヤー武器・残弾情報
+   * @param runtime ランタイムインスタンス
    * @returns なし
    */
   private buildSingleControl(
@@ -1506,8 +1756,9 @@ export class WireframeRenderer {
     showAnnotations: boolean,
     viewportWidth: number,
     playerInfo: InventoryPlayerInfo,
+    runtime: VPadRuntime,
   ): void {
-    this.dispatchControlBuilder(scene, ctrl, visual, showAnnotations, playerInfo);
+    this.dispatchControlBuilder(scene, ctrl, visual, showAnnotations, playerInfo, runtime);
     if (showAnnotations && ctrl.appearance.annotation) {
       const { x, y, r, h } = ctrl.transform;
       // スライダーはリファレンス drawWireframeSlider 準拠で上端から 11px 上、その他は従来どおり 14px 上
@@ -1526,6 +1777,7 @@ export class WireframeRenderer {
    * @param visual 入力視覚状態
    * @param showAnnotations 設計注釈表示フラグ
    * @param playerInfo プレイヤー武器・残弾情報
+   * @param runtime ランタイムインスタンス
    * @returns なし
    */
   private dispatchControlBuilder(
@@ -1534,7 +1786,12 @@ export class WireframeRenderer {
     visual: InputVisualState,
     showAnnotations: boolean,
     playerInfo: InventoryPlayerInfo,
+    runtime: VPadRuntime,
   ): void {
+    if (ctrl.type === 'ui_hud') {
+      buildHudWidgetControl(scene, ctrl, runtime, this.textCache);
+      return;
+    }
     if (ctrl.type === 'ui_move_stick') {
       buildStickControl(scene, ctrl, visual.activeMoveStick, showAnnotations, this.textCache);
       return;

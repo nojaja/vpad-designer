@@ -30,6 +30,7 @@ const CONTROL_PALETTE: Array<{ type: ControlType; label: string }> = [
   { type: 'ui_cancel_zone', label: 'キャンセル領域' },
   { type: 'ui_menu_button', label: 'オプションメニュー' },
   { type: 'ui_inventory_slots', label: 'インベントリスロット' },
+  { type: 'ui_hud', label: 'HUD' },
 ];
 
 /**

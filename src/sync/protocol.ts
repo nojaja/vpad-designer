@@ -69,6 +69,7 @@ export interface SyncDisplayOptions {
   showThumbZone: boolean;
   showAnnotations: boolean;
   showHud: boolean;
+  showNotch?: boolean;
 }
 
 /**

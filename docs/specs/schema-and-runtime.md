@@ -93,7 +93,8 @@ export type ControlType =
   | 'ui_gesture_zone'
   | 'ui_cancel_zone'
   | 'ui_menu_button'
-  | 'ui_inventory_slots';
+  | 'ui_inventory_slots'
+  | 'ui_hud';
 
 export type ControlLayer = 'left' | 'right' | 'center' | 'top-left' | 'top-center' | 'top-right';
 
@@ -157,6 +158,13 @@ export interface ControlNode {
     // Inventory Slots
     visibleSlots?: number;
     maxSlots?: number;
+    slotLayout?: 'horizontal' | 'diagonal' | 'fan';
+    slotAngle?: number;
+    fanRadius?: number;
+    fanStartAngle?: number;
+    fanSweepAngle?: number;
+    // HUD
+    hudKind?: 'status_bar' | 'minimap' | 'ammo_counter' | 'timer' | 'custom';
   };
   actions: Partial<Record<
     'onPress' | 'onHold' | 'onRelease' | 'onTap' | 'onMove' | 'onAimRelease' | 'onOuterHold' | 'onFlick' | 'onLongHoldRelease' | 'onValueChange',

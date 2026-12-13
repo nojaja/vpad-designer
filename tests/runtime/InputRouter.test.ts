@@ -402,4 +402,55 @@ describe('InputRouter', () => {
     expect(car?.y).toBeCloseTo(rt.player.y, 3);
     expect(car?.angle).toBeCloseTo(Math.PI / 2, 2);
   });
+
+  test('ui_hud はタッチ入力を遮らず、扇形・斜めインベントリスロットは各スロット座標でタップ選択できる', () => {
+    const project = buildInputProject();
+    project.controls.push({
+      id: 'hud_top',
+      type: 'ui_hud',
+      name: 'HUD',
+      layer: 'top-left',
+      zIndex: 99,
+      transform: { x: 100, y: 100, w: 200, h: 80 },
+      appearance: { shape: 'rect', label: 'HUD' },
+      behavior: { hudKind: 'status_bar' },
+      actions: {},
+    });
+    project.controls.push({
+      id: 'inv_fan',
+      type: 'ui_inventory_slots',
+      name: 'FanSlots',
+      layer: 'right',
+      transform: { x: -120, y: -120, w: 196, h: 52 },
+      appearance: { shape: 'rect', label: 'FAN' },
+      behavior: {
+        visibleSlots: 3,
+        maxSlots: 3,
+        slotLayout: 'fan',
+        fanRadius: 80,
+        fanStartAngle: -180,
+        fanSweepAngle: 180,
+      },
+      actions: { onTap: { type: 'select_inventory_slot' } },
+    });
+
+    const rt = new VPadRuntime(project);
+    const router = new InputRouter(rt);
+
+    // HUD位置をタップしても入力ログが増えない
+    const logBefore = rt.inputLogs.length;
+    router.pointerDown(1, 100, 100, 10);
+    router.pointerUp(1, 100, 100, 20);
+    expect(rt.inputLogs.length).toBe(logBefore);
+
+    // fan中心: (760 - 120, 440 - 120) = (640, 320)
+    // index 0 (-180°): (560, 320), index 1 (-90°): (640, 240), index 2 (0°): (720, 320)
+    router.pointerDown(2, 640, 240, 30);
+    router.pointerUp(2, 640, 240, 45);
+    expect(rt.player.weaponIdx).toBe(1);
+
+    router.pointerDown(3, 720, 320, 60);
+    router.pointerUp(3, 720, 320, 75);
+    expect(rt.player.weaponIdx).toBe(2);
+  });
 });

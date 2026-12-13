@@ -1,4 +1,4 @@
-import { toAbsolutePosition } from '../schema/layout.ts';
+import { computeInventorySlotPositions, toAbsolutePosition } from '../schema/layout.ts';
 import type { ActorNode, ControlNode } from '../schema/types.ts';
 
 /**
@@ -34,10 +34,14 @@ export type CanvasHitResult = { kind: 'control'; id: string } | { kind: 'actor';
 export function getControlBox(ctrl: ControlNode, canvasWidth = 760, canvasHeight = 440): SelectionBox {
   const { r = 34, w, h } = ctrl.transform;
   const abs = toAbsolutePosition(ctrl.transform.x, ctrl.transform.y, ctrl.layer, canvasWidth, canvasHeight);
+  if (ctrl.type === 'ui_inventory_slots') {
+    const geom = computeInventorySlotPositions(ctrl.behavior, abs.x, abs.y, 0, w, h);
+    return { x: geom.bounds.x, y: geom.bounds.y, w: geom.bounds.w, h: geom.bounds.h, isCircle: false };
+  }
   const isRect =
     ctrl.type === 'ui_slider' ||
     ctrl.type === 'ui_gesture_zone' ||
-    ctrl.type === 'ui_inventory_slots' ||
+    ctrl.type === 'ui_hud' ||
     ctrl.appearance.shape === 'rect' ||
     ctrl.appearance.shape === 'pill' ||
     Boolean(w && h);

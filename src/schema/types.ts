@@ -141,7 +141,22 @@ export type ControlType =
   | 'ui_gesture_zone'
   | 'ui_cancel_zone'
   | 'ui_menu_button'
-  | 'ui_inventory_slots';
+  | 'ui_inventory_slots'
+  | 'ui_hud';
+
+/**
+ * 1. 処理名: インベントリスロット配置方式型
+ * 2. 処理概要: インベントリスロットの水平・斜め・扇形配置モードを定義する
+ * 3. 実装理由: 水平バーに加えて斜め・扇形の自由なスロット配置をデータ駆動で表現するため
+ */
+export type InventorySlotLayoutMode = 'horizontal' | 'diagonal' | 'fan';
+
+/**
+ * 1. 処理名: HUDウィジェット種別型
+ * 2. 処理概要: HUD部品（ui_hud）の表示スタイルを定義する
+ * 3. 実装理由: ステータスバー・ミニマップ・残弾表示・タイマー・カスタムHUDを部品として配置可能にするため
+ */
+export type HudWidgetKind = 'status_bar' | 'minimap' | 'ammo_counter' | 'timer' | 'custom';
 
 /**
  * 1. 処理名: 組み込みアクション種別型
@@ -287,6 +302,12 @@ export interface ControlBehavior {
   menuItems?: MenuButtonItem[];
   visibleSlots?: number;
   maxSlots?: number;
+  slotLayout?: InventorySlotLayoutMode;
+  slotAngle?: number;
+  fanRadius?: number;
+  fanStartAngle?: number;
+  fanSweepAngle?: number;
+  hudKind?: HudWidgetKind;
 }
 
 /**

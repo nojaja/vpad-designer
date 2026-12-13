@@ -1,4 +1,4 @@
-import type { ControlLayer, RectBounds } from './types.ts';
+import type { ControlBehavior, ControlLayer, InventorySlotLayoutMode, RectBounds } from './types.ts';
 
 /**
  * 1. 処理名: 2D座標点型
@@ -213,5 +213,218 @@ export function computeInventorySlotLayout(
     barHeight,
     contentWidth,
     maxScrollX,
+  };
+}
+
+/**
+ * 1. 処理名: 個別インベントリスロット座標型
+ * 2. 処理概要: 水平・斜め・扇形の各スロットの描画・判定用絶対座標を表す
+ * 3. 実装理由: WireframeRenderer・InputRouter・canvasGeometry でスロット配置を共有するため
+ */
+export interface InventorySlotItemPosition {
+  index: number;
+  centerX: number;
+  centerY: number;
+  left: number;
+  top: number;
+  size: number;
+}
+
+/**
+ * 1. 処理名: インベントリスロット幾何情報型
+ * 2. 処理概要: レイアウト種別・基本寸法・全スロット位置・包含矩形を保持する
+ * 3. 実装理由: 配置モードごとの描画・ヒットテスト・編集選択枠を一元化するため
+ */
+export interface InventorySlotsGeometry {
+  layoutMode: InventorySlotLayoutMode;
+  layout: InventorySlotLayout;
+  slots: InventorySlotItemPosition[];
+  bounds: RectBounds;
+}
+
+/**
+ * 1. 処理名: スロット配列包含矩形計算ヘルパー
+ * 2. 処理概要: スロット群の最小包含矩形 (x, y, w, h) を算出する
+ * 3. 実装理由: 斜め・扇形配置でも編集選択枠とクリック判定が正確に機能するようにするため
+ *
+ * @param slots スロット位置配列
+ * @param padding 外周余白
+ * @returns 包含矩形
+ */
+function computeBoundsFromSlots(slots: InventorySlotItemPosition[], padding: number): RectBounds {
+  if (slots.length === 0) return { x: 0, y: 0, w: 48, h: 48 };
+  let minX = Number.POSITIVE_INFINITY;
+  let minY = Number.POSITIVE_INFINITY;
+  let maxX = Number.NEGATIVE_INFINITY;
+  let maxY = Number.NEGATIVE_INFINITY;
+  for (const s of slots) {
+    minX = Math.min(minX, s.left);
+    minY = Math.min(minY, s.top);
+    maxX = Math.max(maxX, s.left + s.size);
+    maxY = Math.max(maxY, s.top + s.size);
+  }
+  return {
+    x: minX - padding,
+    y: minY - padding,
+    w: maxX - minX + padding * 2,
+    h: maxY - minY + padding * 2,
+  };
+}
+
+/**
+ * 1. 処理名: 斜め配置スロット座標算出ヘルパー
+ * 2. 処理概要: 中心 (absX, absY) を基準に指定角度方向へ均等間隔でスロットを配置する
+ * 3. 実装理由: computeInventorySlotPositions の複雑度を抑え斜め配置を純粋計算するため
+ *
+ * @param count 表示スロット数
+ * @param slotSize スロット1辺サイズ
+ * @param slotGap スロット間隔
+ * @param angleDeg 配置角度（度）
+ * @param absX 中心X座標
+ * @param absY 中心Y座標
+ * @returns スロット位置配列
+ */
+function buildDiagonalSlotPositions(
+  count: number,
+  slotSize: number,
+  slotGap: number,
+  angleDeg: number,
+  absX: number,
+  absY: number,
+): InventorySlotItemPosition[] {
+  const step = slotSize + slotGap;
+  const rad = (angleDeg * Math.PI) / 180;
+  const cosA = Math.cos(rad);
+  const sinA = Math.sin(rad);
+  const slots: InventorySlotItemPosition[] = [];
+  for (let i = 0; i < count; i += 1) {
+    const offset = (i - (count - 1) / 2) * step;
+    const centerX = absX + cosA * offset;
+    const centerY = absY + sinA * offset;
+    slots.push({
+      index: i,
+      centerX,
+      centerY,
+      left: centerX - slotSize / 2,
+      top: centerY - slotSize / 2,
+      size: slotSize,
+    });
+  }
+  return slots;
+}
+
+/**
+ * 1. 処理名: 扇形配置スロット座標算出ヘルパー
+ * 2. 処理概要: 中心 (absX, absY) から半径 fanRadius・開始角・展開角の円弧上にスロットを配置する
+ * 3. 実装理由: 親指周りのラジアル/扇形インベントリUIを直感的に配置できるようにするため
+ *
+ * @param count 表示スロット数
+ * @param slotSize スロット1辺サイズ
+ * @param radius 扇の半径
+ * @param startDeg 開始角度（度）
+ * @param sweepDeg 展開角度（度）
+ * @param absX 中心X座標
+ * @param absY 中心Y座標
+ * @returns スロット位置配列
+ */
+function buildFanSlotPositions(
+  count: number,
+  slotSize: number,
+  radius: number,
+  startDeg: number,
+  sweepDeg: number,
+  absX: number,
+  absY: number,
+): InventorySlotItemPosition[] {
+  const slots: InventorySlotItemPosition[] = [];
+  for (let i = 0; i < count; i += 1) {
+    const deg = count === 1 ? startDeg + sweepDeg / 2 : startDeg + (sweepDeg * i) / (count - 1);
+    const rad = (deg * Math.PI) / 180;
+    const centerX = absX + Math.cos(rad) * radius;
+    const centerY = absY + Math.sin(rad) * radius;
+    slots.push({
+      index: i,
+      centerX,
+      centerY,
+      left: centerX - slotSize / 2,
+      top: centerY - slotSize / 2,
+      size: slotSize,
+    });
+  }
+  return slots;
+}
+
+/**
+ * 1. 処理名: インベントリスロット配置座標統合算出
+ * 2. 処理概要: horizontal / diagonal / fan の各レイアウトに応じたスロット座標と包含矩形を算出する
+ * 3. 実装理由: 描画・入力判定・編集選択枠の3箇所で同一の配置座標系を保証するため
+ *
+ * @param behavior コントロール挙動設定
+ * @param absX 中心絶対X座標
+ * @param absY 中心絶対Y座標
+ * @param scrollX 横スクロール量（horizontal時のみ使用）
+ * @param widthProp コントロール幅設定値
+ * @param heightProp コントロール高さ設定値
+ * @returns 算出済みインベントリ幾何情報
+ */
+export function computeInventorySlotPositions(
+  behavior: ControlBehavior | undefined,
+  absX: number,
+  absY: number,
+  scrollX = 0,
+  widthProp?: number,
+  heightProp?: number,
+): InventorySlotsGeometry {
+  const layoutMode: InventorySlotLayoutMode = behavior?.slotLayout ?? 'horizontal';
+  const layout = computeInventorySlotLayout(behavior?.visibleSlots, behavior?.maxSlots, widthProp, heightProp);
+
+  if (layoutMode === 'diagonal') {
+    const slots = buildDiagonalSlotPositions(
+      layout.visibleSlots,
+      layout.slotSize,
+      layout.slotGap,
+      behavior?.slotAngle ?? -30,
+      absX,
+      absY,
+    );
+    return { layoutMode, layout, slots, bounds: computeBoundsFromSlots(slots, layout.padding) };
+  }
+
+  if (layoutMode === 'fan') {
+    const radius = Math.max(24, behavior?.fanRadius ?? 92);
+    const slots = buildFanSlotPositions(
+      layout.visibleSlots,
+      layout.slotSize,
+      radius,
+      behavior?.fanStartAngle ?? -150,
+      behavior?.fanSweepAngle ?? 90,
+      absX,
+      absY,
+    );
+    return { layoutMode, layout, slots, bounds: computeBoundsFromSlots(slots, layout.padding) };
+  }
+
+  const left = absX - layout.barWidth / 2;
+  const top = absY - layout.barHeight / 2;
+  const innerLeft = left + layout.padding;
+  const clampedScroll = Math.max(0, Math.min(layout.maxScrollX, scrollX));
+  const slots: InventorySlotItemPosition[] = [];
+  for (let i = 0; i < layout.maxSlots; i += 1) {
+    const slotLeft = innerLeft + i * (layout.slotSize + layout.slotGap) - clampedScroll;
+    const slotTop = top + layout.padding;
+    slots.push({
+      index: i,
+      centerX: slotLeft + layout.slotSize / 2,
+      centerY: slotTop + layout.slotSize / 2,
+      left: slotLeft,
+      top: slotTop,
+      size: layout.slotSize,
+    });
+  }
+  return {
+    layoutMode,
+    layout,
+    slots,
+    bounds: { x: left, y: top, w: layout.barWidth, h: layout.barHeight },
   };
 }
