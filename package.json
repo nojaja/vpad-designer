@@ -18,12 +18,13 @@
     "test:dedup": "vitest-dedup . --threshold 0 --rule parameterization-candidate=error",
     "test:mutation": "mutator --since HEAD",
     "audit:deps": "npm audit --audit-level=moderate",
-    "docs": "typedoc",
+    "docs": "node scripts/run_typedoc.mjs",
     "qa": "node scripts/qa_runner.mjs",
     "qa:ci": "node scripts/qa_runner.mjs --ci"
   },
   "dependencies": {
     "immer": "^10.1.1",
+    "jsqr": "^1.4.0",
     "qrcode": "^1.5.4",
     "react": "^19.0.0",
     "react-dom": "^19.0.0",

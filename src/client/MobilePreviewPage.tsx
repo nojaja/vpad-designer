@@ -5,14 +5,32 @@ import { VPadRuntime } from '../runtime/VPadRuntime.ts';
 import type { VPadProject } from '../schema/types.ts';
 import type { SyncDisplayOptions } from '../sync/protocol.ts';
 import { type ClientConnectionStatus, TrysteroClientSession } from '../sync/trysteroClient.ts';
+import { resolveInitialReconnectRoomId, saveLastRoomId } from './clientConnection.ts';
+import { QrScannerPanel } from './QrScannerPanel.tsx';
 
 /**
  * 1. 処理名: MobilePreviewPage プロパティ型
- * 2. 処理概要: 接続先の WebRTC ルームIDを受け取る
- * 3. 実装理由: URL クエリ ?mode=client&room=... から渡されたルームへ接続するため
+ * 2. 処理概要: URL クエリから渡された初期ルームID（省略時は null）を受け取る
+ * 3. 実装理由: 待機画面に入る前に「再接続」「新規接続」を選択できるようにするため
  */
 export interface MobilePreviewPageProps {
-  roomId: string;
+  initialRoomId: string | null;
+}
+
+/**
+ * 1. 処理名: クライアントURL履歴同期ヘルパー
+ * 2. 処理概要: ブラウザのURLクエリを現在の接続先ルームIDへ置き換える
+ * 3. 実装理由: QRスキャンで新規接続した後にページリロードしても同じルームを保持するため
+ *
+ * @param roomId ルームID
+ * @returns なし
+ */
+function syncClientRoomUrl(roomId: string): void {
+  if (typeof window === 'undefined') return;
+  const url = new URL(window.location.href);
+  url.searchParams.set('mode', 'client');
+  url.searchParams.set('room', roomId);
+  window.history.replaceState(null, '', url.toString());
 }
 
 /**
@@ -107,6 +125,121 @@ function toClientLogicalCoords(
 }
 
 /**
+ * 1. 処理名: ConnectionSelectCard プロパティ型
+ * 2. 処理概要: 接続選択カードに必要な前回ルームIDと操作コールバックを定義する
+ * 3. 実装理由: JSDoc 規約と型安全性を満たすため
+ */
+interface ConnectionSelectCardProps {
+  reconnectRoomId: string | null;
+  onReconnect: (roomId: string) => void;
+  onStartScan: () => void;
+}
+
+/**
+ * 1. 処理名: 接続方法選択カードコンポーネント
+ * 2. 処理概要: スナップショット受信待機前に「再接続」と「新規接続」ボタンを表示する
+ * 3. 実装理由: MobilePreviewPage 本体の認知的複雑度を下げ接続選択UIを分離するため
+ *
+ * @param props ConnectionSelectCardProps
+ * @returns JSX要素
+ */
+function ConnectionSelectCard(props: ConnectionSelectCardProps) {
+  const { reconnectRoomId, onReconnect, onStartScan } = props;
+  return (
+    <div className="mx-4 w-full max-w-xs rounded-xl border border-slate-800 bg-slate-900 p-5 text-center text-xs text-slate-300 shadow-xl">
+      <div className="text-sm font-semibold text-slate-100">VPad 実機クライアント</div>
+      <div className="mt-1 text-slate-400">PCホストへの接続方法を選択してください</div>
+      <div className="mt-4 flex flex-col gap-2.5">
+        <button
+          type="button"
+          disabled={!reconnectRoomId}
+          onClick={() => reconnectRoomId && onReconnect(reconnectRoomId)}
+          className="w-full rounded-lg bg-emerald-600 px-4 py-2.5 font-semibold text-white hover:bg-emerald-500 disabled:cursor-not-allowed disabled:bg-slate-800 disabled:text-slate-500"
+        >
+          {reconnectRoomId ? `再接続 (Room: ${reconnectRoomId})` : '再接続（履歴なし）'}
+        </button>
+        <button
+          type="button"
+          onClick={onStartScan}
+          className="w-full rounded-lg border border-sky-600/70 bg-sky-950/60 px-4 py-2.5 font-semibold text-sky-200 hover:bg-sky-900/70"
+        >
+          新規接続（QR読み込み）
+        </button>
+      </div>
+    </div>
+  );
+}
+
+/**
+ * 1. 処理名: WaitingSnapshotCard プロパティ型
+ * 2. 処理概要: 待機カードに必要な接続中ルームIDと戻るコールバックを定義する
+ * 3. 実装理由: JSDoc 規約と型安全性を満たすため
+ */
+interface WaitingSnapshotCardProps {
+  roomId: string;
+  onBack: () => void;
+}
+
+/**
+ * 1. 処理名: スナップショット待機カードコンポーネント
+ * 2. 処理概要: ルーム参加後にPCホストからの初回スナップショット受信を待機する表示を出す
+ * 3. 実装理由: MobilePreviewPage 本体の認知的複雑度を下げ待機表示と接続変更導線を分離するため
+ *
+ * @param props WaitingSnapshotCardProps
+ * @returns JSX要素
+ */
+function WaitingSnapshotCard(props: WaitingSnapshotCardProps) {
+  const { roomId, onBack } = props;
+  return (
+    <div className="mx-4 w-full max-w-xs rounded-xl border border-slate-800 bg-slate-900 px-5 py-4 text-center text-xs text-slate-300 shadow-xl">
+      <div className="font-mono text-slate-200">Room: {roomId}</div>
+      <div className="mt-1.5 text-slate-400">PCホストからのスナップショット受信を待機中...</div>
+      <button
+        type="button"
+        onClick={onBack}
+        className="mt-4 w-full rounded-lg border border-slate-700 bg-slate-800 py-2 text-slate-200 hover:bg-slate-700"
+      >
+        接続先を変更
+      </button>
+    </div>
+  );
+}
+
+/**
+ * 1. 処理名: クライアント接続フェーズビュープロパティ型
+ * 2. 処理概要: 未受信時の画面分岐（接続選択 / QRスキャン / 待機中）に必要な状態を定義する
+ * 3. 実装理由: MobilePreviewPage 本体の分岐を整理し認知的複雑度を抑えるため
+ */
+interface ClientPreSnapshotViewProps {
+  activeRoomId: string | null;
+  isScanning: boolean;
+  reconnectRoomId: string | null;
+  onConnect: (roomId: string) => void;
+  onStartScan: () => void;
+  onCancelScan: () => void;
+  onBackToSelect: () => void;
+}
+
+/**
+ * 1. 処理名: クライアント接続フェーズビュー
+ * 2. 処理概要: スナップショット未受信時の状態に応じて接続選択・QRスキャン・待機カードを描画する
+ * 3. 実装理由: MobilePreviewPage の認知的複雑度を10以下に保つため
+ *
+ * @param props ClientPreSnapshotViewProps
+ * @returns JSX要素
+ */
+function ClientPreSnapshotView(props: ClientPreSnapshotViewProps) {
+  const { activeRoomId, isScanning, reconnectRoomId, onConnect, onStartScan, onCancelScan, onBackToSelect } = props;
+  if (activeRoomId) {
+    return <WaitingSnapshotCard roomId={activeRoomId} onBack={onBackToSelect} />;
+  }
+  if (isScanning) {
+    return <QrScannerPanel onDetected={onConnect} onCancel={onCancelScan} />;
+  }
+  return <ConnectionSelectCard reconnectRoomId={reconnectRoomId} onReconnect={onConnect} onStartScan={onStartScan} />;
+}
+
+/**
  * 1. 処理名: スマホ実機全画面検証クライアントページ
  * 2. 処理概要: 起動時全画面 + 100dvh + 実機サイズ適応レイヤー配置で WebRTC 同期実行する
  * 3. 実装理由: docs/specs/live-mobile-sync.md のスマホ実機UI仕様を完全再現するため
@@ -115,7 +248,7 @@ function toClientLogicalCoords(
  * @returns JSX要素
  */
 export function MobilePreviewPage(props: MobilePreviewPageProps) {
-  const { roomId } = props;
+  const { initialRoomId } = props;
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const runtimeRef = useRef<VPadRuntime | null>(null);
   const routerRef = useRef<InputRouter | null>(null);
@@ -126,7 +259,12 @@ export function MobilePreviewPage(props: MobilePreviewPageProps) {
     showHud: true,
   });
 
-  const [status, setStatus] = useState<ClientConnectionStatus>('connecting');
+  const [reconnectRoomId, setReconnectRoomId] = useState<string | null>(() =>
+    resolveInitialReconnectRoomId(initialRoomId),
+  );
+  const [activeRoomId, setActiveRoomId] = useState<string | null>(null);
+  const [isScanning, setIsScanning] = useState(false);
+  const [status, setStatus] = useState<ClientConnectionStatus>('disconnected');
   const [rev, setRev] = useState<number | null>(null);
   const [project, setProject] = useState<VPadProject | null>(null);
   const [displayOpts, setDisplayOpts] = useState<SyncDisplayOptions>(displayOptsRef.current);
@@ -152,7 +290,11 @@ export function MobilePreviewPage(props: MobilePreviewPageProps) {
   }, [displayOpts]);
 
   useEffect(() => {
-    const session = new TrysteroClientSession(roomId, {
+    if (!activeRoomId) {
+      setStatus('disconnected');
+      return;
+    }
+    const session = new TrysteroClientSession(activeRoomId, {
       onSnapshot: (payload) => {
         setProject(payload.project);
         setRev(payload.rev);
@@ -163,7 +305,7 @@ export function MobilePreviewPage(props: MobilePreviewPageProps) {
       onStatusChange: (nextStatus) => setStatus(nextStatus),
     });
     return () => session.destroy();
-  }, [roomId]);
+  }, [activeRoomId]);
 
   useEffect(() => {
     if (!toast) return;
@@ -212,6 +354,23 @@ export function MobilePreviewPage(props: MobilePreviewPageProps) {
     runtimeRef.current = rt;
     routerRef.current = new InputRouter(rt);
     setToast('Runtime reset');
+  };
+
+  const connectToRoom = (targetRoomId: string) => {
+    saveLastRoomId(targetRoomId);
+    syncClientRoomUrl(targetRoomId);
+    setReconnectRoomId(targetRoomId);
+    setProject(null);
+    setRev(null);
+    setIsScanning(false);
+    setActiveRoomId(targetRoomId);
+  };
+
+  const handleBackToSelect = () => {
+    setActiveRoomId(null);
+    setIsScanning(false);
+    setProject(null);
+    setRev(null);
   };
 
   const handleFullscreen = () => {
@@ -290,10 +449,15 @@ export function MobilePreviewPage(props: MobilePreviewPageProps) {
           }}
         />
       ) : (
-        <div className="rounded-lg border border-slate-800 bg-slate-900 px-5 py-4 text-center text-xs text-slate-300">
-          <div>Room: {roomId}</div>
-          <div className="mt-1 text-slate-400">PCホストからのスナップショット受信を待機中...</div>
-        </div>
+        <ClientPreSnapshotView
+          activeRoomId={activeRoomId}
+          isScanning={isScanning}
+          reconnectRoomId={reconnectRoomId}
+          onConnect={connectToRoom}
+          onStartScan={() => setIsScanning(true)}
+          onCancelScan={() => setIsScanning(false)}
+          onBackToSelect={handleBackToSelect}
+        />
       )}
     </div>
   );

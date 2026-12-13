@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { parseClientModeFromSearch } from './client/clientConnection.ts';
 import { MobilePreviewPage } from './client/MobilePreviewPage.tsx';
 import { CanvasViewport } from './editor/CanvasViewport.tsx';
 import { LayerPanel } from './editor/LayerPanel.tsx';
@@ -8,23 +9,6 @@ import { useEditorStore } from './editor/store/editorStore.ts';
 import { Toolbar } from './editor/Toolbar.tsx';
 import { type ConnectedPeerInfo, generateRoomId } from './sync/protocol.ts';
 import { TrysteroHostSession } from './sync/trysteroHost.ts';
-
-/**
- * 1. 処理名: クライアントモードURL判定ヘルパー
- * 2. 処理概要: URLクエリ ?mode=client&room=... を解析しクライアントモードのルームIDを返す
- * 3. 実装理由: 単一SPA内でPCエディタ（Host）とスマホ検証画面（Client）を安全に分岐するため
- *
- * @returns ルームID（エディタモードの場合は null）
- */
-function parseClientRoomId(): string | null {
-  if (typeof window === 'undefined') return null;
-  const params = new URLSearchParams(window.location.search);
-  if (params.get('mode') === 'client') {
-    const room = params.get('room');
-    return room && room.trim().length > 0 ? room.trim() : 'default';
-  }
-  return null;
-}
 
 /**
  * 1. 処理名: PCエディタホストシェルコンポーネント
@@ -137,9 +121,10 @@ function EditorHostApp() {
  * @returns JSX要素
  */
 export function App() {
-  const clientRoomId = parseClientRoomId();
-  if (clientRoomId) {
-    return <MobilePreviewPage roomId={clientRoomId} />;
+  const search = typeof window !== 'undefined' ? window.location.search : '';
+  const clientRoute = parseClientModeFromSearch(search);
+  if (clientRoute.isClient) {
+    return <MobilePreviewPage initialRoomId={clientRoute.roomId} />;
   }
   return <EditorHostApp />;
 }
