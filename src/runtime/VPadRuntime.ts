@@ -256,7 +256,7 @@ function buildActionHandlers(): Record<ActionType, ActionHandler> {
   return {
     move: (rt, _b, p) => rt.setMoveVector(p.dx ?? 0, p.dy ?? 0, p.moveMode),
     move_or_steer: (rt, _b, p) => {
-      if (rt.player.inVehicle) {
+      if (rt.player.inVehicle && !p.moveMode) {
         rt.steerInput = p.dx ?? 0;
       } else {
         rt.setMoveVector(p.dx ?? 0, p.dy ?? 0, p.moveMode);
@@ -850,14 +850,51 @@ export class VPadRuntime {
   }
 
   /**
+   * 1. 処理名: 車両アクター位置同期
+   * 2. 処理概要: プレイヤーの位置・向きを乗車中の車両アクターへ反映する
+   * 3. 実装理由: 直接移動モードと通常スロットル物理モードの同期処理を共通化するため
+   *
+   * @returns なし
+   */
+  private syncVehicleActor(): void {
+    const car = this.actors.find((a) => a.type === 'actor_vehicle');
+    if (car) {
+      car.x = this.player.x;
+      car.y = this.player.y;
+      car.angle = this.player.angle;
+    }
+  }
+
+  /**
+   * 1. 処理名: 移動スティックによる直接車両移動
+   * 2. 処理概要: スロットル/ブレーキ未入力かつ移動ベクトル入力がある場合に車両を直接移動させる
+   * 3. 実装理由: 車両乗車時の方向追随/移動のみモードを機能させつつ updateVehiclePhysics の複雑度を10以下に抑えるため
+   *
+   * @param dt 経過時間（秒）
+   * @returns 直接移動を適用した場合は true
+   */
+  private applyDirectVehicleMove(dt: number): boolean {
+    if (Math.hypot(this.player.moveX, this.player.moveY) <= 0.05) return false;
+    if (Math.abs(this.throttleInput) > 0.02 || this.brakeInput) return false;
+    const vx = this.player.moveX * this.player.vehicleMaxSpeed;
+    const vy = this.player.moveY * this.player.vehicleMaxSpeed;
+    this.player.x = this.clampX(this.player.x + vx * dt);
+    this.player.y = this.clampY(this.player.y + vy * dt);
+    this.syncVehicleActor();
+    return true;
+  }
+
+  /**
    * 1. 処理名: 車両物理更新
-   * 2. 処理概要: スロットル・操舵入力から車両の速度・向き・位置を更新し車両アクターへ同期する
-   * 3. 実装理由: パターン#11/#12の車両操作感を再現するため
+   * 2. 処理概要: スロットル・操舵入力または移動スティック入力から車両の速度・向き・位置を更新し車両アクターへ同期する
+   * 3. 実装理由: パターン#11/#12の車両操作感と移動スティックによる直接移動（moveMode設定時等）を両立するため
    *
    * @param dt 経過時間（秒）
    * @returns なし
    */
   private updateVehiclePhysics(dt: number): void {
+    if (this.applyDirectVehicleMove(dt)) return;
+
     if (this.throttleInput > 0.02) {
       this.player.vehicleSpeed += this.throttleInput * 340 * dt;
     } else if (this.throttleInput < -0.02) {
@@ -879,13 +916,7 @@ export class VPadRuntime {
     const vy = Math.sin(this.player.angle) * this.player.vehicleSpeed;
     this.player.x = this.clampX(this.player.x + vx * dt);
     this.player.y = this.clampY(this.player.y + vy * dt);
-
-    const car = this.actors.find((a) => a.type === 'actor_vehicle');
-    if (car) {
-      car.x = this.player.x;
-      car.y = this.player.y;
-      car.angle = this.player.angle;
-    }
+    this.syncVehicleActor();
   }
 
   /**
