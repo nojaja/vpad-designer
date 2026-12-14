@@ -239,9 +239,10 @@ function renderGestureZoneSvg(ctrl: ControlNode): string {
  * 3. 実装理由: maxSlots > visibleSlots 時にコンテナ幅や viewBox 外へはみ出さず配置形状を正確に示すため
  *
  * @param ctrl 解決済みコントロール
+ * @param idPrefix ステート別IDプレフィックス
  * @returns SVG要素文字列
  */
-function renderInventorySvg(ctrl: ControlNode): string {
+function renderInventorySvg(ctrl: ControlNode, idPrefix: string): string {
   const { x, y, w, h } = ctrl.transform;
   const geom = computeInventorySlotPositions(ctrl.behavior, x, y, 0, w, h);
   const { bounds: b, layout } = geom;
@@ -255,7 +256,7 @@ function renderInventorySvg(ctrl: ControlNode): string {
 
   const parts: string[] = [];
   if (geom.layoutMode === 'horizontal') {
-    const clipId = `clip-${escapeXml(ctrl.id)}`;
+    const clipId = `clip-${idPrefix}${escapeXml(ctrl.id)}`;
     parts.push(
       `<defs><clipPath id="${clipId}"><rect x="${b.x.toFixed(1)}" y="${b.y.toFixed(1)}" width="${b.w.toFixed(1)}" height="${b.h.toFixed(1)}" rx="8"/></clipPath></defs>`,
       `<rect x="${b.x.toFixed(1)}" y="${b.y.toFixed(1)}" width="${b.w.toFixed(1)}" height="${b.h.toFixed(1)}" rx="8" fill="#f8fafc" fill-opacity="0.72" stroke="#94a3b8" stroke-width="1.2"/>`,
@@ -282,14 +283,62 @@ function renderInventorySvg(ctrl: ControlNode): string {
  * 3. 実装理由: generateControlsSvg の認知的複雑度を低く保つため
  *
  * @param ctrl 解決済みコントロール
+ * @param idPrefix ステート別IDプレフィックス
  * @returns SVG要素文字列
  */
-function renderControlSvg(ctrl: ControlNode): string {
+function renderControlSvg(ctrl: ControlNode, idPrefix: string): string {
   if (ctrl.type === 'ui_move_stick' || ctrl.type === 'ui_aim_stick') return renderStickSvg(ctrl);
   if (ctrl.type === 'ui_slider') return renderSliderSvg(ctrl);
   if (ctrl.type === 'ui_gesture_zone') return renderGestureZoneSvg(ctrl);
-  if (ctrl.type === 'ui_inventory_slots') return renderInventorySvg(ctrl);
+  if (ctrl.type === 'ui_inventory_slots') return renderInventorySvg(ctrl, idPrefix);
   return renderButtonSvg(ctrl);
+}
+
+/**
+ * 1. 処理名: 単一コントロール初期非表示条件判定ヘルパー
+ * 2. 処理概要: 指定ステートでレイヤー上は有効だが visibleWhen が偽となる条件付き部品かを判定する
+ * 3. 実装理由: collectHiddenConditionalControlIds の認知的複雑度を10以下に抑えるため
+ *
+ * @param ctrl 対象コントロール
+ * @param layerMap レイヤーIDマップ
+ * @param activeStateId 評価対象ステートID
+ * @param stateEnv 評価対象ステート環境マップ
+ * @returns 初期非表示の条件付き部品であれば true
+ */
+function isHiddenConditionalControl(
+  ctrl: ControlNode,
+  layerMap: Map<string, UILayer>,
+  activeStateId: string | undefined,
+  stateEnv: Record<string, StatePrimitive>,
+): boolean {
+  if (ctrl.visible === false || ctrl.type === 'ui_hud' || !ctrl.visibleWhen) return false;
+  const layer = ctrl.layerId ? layerMap.get(ctrl.layerId) : undefined;
+  const hiddenByLayer = Boolean(
+    layer?.visibleInStates?.length && activeStateId && !layer.visibleInStates.includes(activeStateId),
+  );
+  if (hiddenByLayer) return false;
+  return !evaluateExpression(ctrl.visibleWhen, { state: stateEnv, player: {}, nearChecker: () => false });
+}
+
+/**
+ * 1. 処理名: 初期非表示の条件付き部品ID抽出
+ * 2. 処理概要: 指定ステートでレイヤー上は有効だが visibleWhen により初期非表示となる部品ID配列を返す
+ * 3. 実装理由: 設計書のSVG直下へ初期非表示部品の除外注記を自動出力するため
+ *
+ * @param project 対象の VPadProject
+ * @param targetStateId 評価対象ステートID（省略時は stateMachine.initialStateId）
+ * @returns 初期非表示の条件付き部品ID配列
+ */
+export function collectHiddenConditionalControlIds(project: VPadProject, targetStateId?: string): string[] {
+  const layerMap = new Map<string, UILayer>((project.layers ?? []).map((l) => [l.id, l]));
+  const activeStateId = targetStateId ?? project.stateMachine?.initialStateId;
+  const stateEnv: Record<string, StatePrimitive> = {
+    ...project.initialState,
+    ...(activeStateId ? { currentState: activeStateId } : {}),
+  };
+  return project.controls
+    .filter((ctrl) => isHiddenConditionalControl(ctrl, layerMap, activeStateId, stateEnv))
+    .map((ctrl) => ctrl.id);
 }
 
 /**
@@ -305,13 +354,16 @@ export function generateControlsSvg(project: VPadProject, targetStateId?: string
   const { width, height } = project.canvas;
   const layerMap = new Map<string, UILayer>((project.layers ?? []).map((l) => [l.id, l]));
   const activeStateId = targetStateId ?? project.stateMachine?.initialStateId;
+  const idPrefix = activeStateId ? `${escapeXml(activeStateId)}-` : '';
 
   const resolved = project.controls
     .map((c) => resolveControlForSvg(c, layerMap, project, activeStateId))
     .filter((c): c is ControlNode => c !== null)
     .sort((a, b) => (a.zIndex ?? 0) - (b.zIndex ?? 0));
 
-  const body = resolved.map((ctrl) => `  <g id="${escapeXml(ctrl.id)}">${renderControlSvg(ctrl)}</g>`).join('\n');
+  const body = resolved
+    .map((ctrl) => `  <g id="${idPrefix}${escapeXml(ctrl.id)}">${renderControlSvg(ctrl, idPrefix)}</g>`)
+    .join('\n');
 
   return [
     `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${width} ${height}" width="${width}" height="${height}">`,

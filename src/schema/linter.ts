@@ -322,6 +322,9 @@ function scanControlExpressions(
   for (const item of ctrl.behavior?.menuItems ?? []) {
     scanActionValueHints(item.action, valueHints);
   }
+  if (ctrl.transform.mirrorOnLeftHanded) {
+    referencedKeys.add('leftHanded');
+  }
 }
 
 /**
@@ -599,9 +602,27 @@ function rectsOverlap(a: RectBounds, b: RectBounds): boolean {
 }
 
 /**
+ * 1. 処理名: 円と矩形の重なりピクセル量算出
+ * 2. 処理概要: 円の中心から矩形上の最近接点までの距離と半径の差から重複量（px）を算出する
+ * 3. 実装理由: 円形ボタンと矩形・インベントリスロット間の衝突をAABB角誤検知なしで正確に判定するため
+ *
+ * @param circle 円形幾何形状
+ * @param rect 矩形幾何形状
+ * @returns 重複量（px、重なっていない場合は 0）
+ */
+function computeCircleRectOverlapPx(circle: ControlGeometry, rect: ControlGeometry): number {
+  const cx = circle.x + circle.w / 2;
+  const cy = circle.y + circle.h / 2;
+  const closestX = Math.max(rect.x, Math.min(cx, rect.x + rect.w));
+  const closestY = Math.max(rect.y, Math.min(cy, rect.y + rect.h));
+  const diff = circle.r - Math.hypot(cx - closestX, cy - closestY);
+  return diff <= EPSILON ? 0 : Math.max(1, Math.round(diff));
+}
+
+/**
  * 1. 処理名: コントロール本体衝突量算出
  * 2. 処理概要: 2つの解決済みコントロール本体（円・矩形）が重なっている場合の重複量（px）を算出する
- * 3. 実装理由: 円形ボタン同士の角領域による誤検知を防ぎつつ重なり量を報告するため
+ * 3. 実装理由: 円形ボタン同士・円と矩形の角領域による誤検知を防ぎつつ重なり量を報告するため
  *
  * @param a 幾何形状A
  * @param b 幾何形状B
@@ -616,6 +637,8 @@ function computeBodyOverlapPx(a: ControlGeometry, b: ControlGeometry): number {
     const diff = a.r + b.r - Math.hypot(cxA - cxB, cyA - cyB);
     return diff <= EPSILON ? 0 : Math.max(1, Math.round(diff));
   }
+  if (a.isCircle) return computeCircleRectOverlapPx(a, b);
+  if (b.isCircle) return computeCircleRectOverlapPx(b, a);
   return computeRectOverlapPx(a, b);
 }
 

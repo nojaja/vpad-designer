@@ -370,4 +370,36 @@ describe('lintProject', () => {
     expect(issues.some((i) => i.layerId === 'l1')).toBe(true);
     expect(issues.some((i) => i.message.includes('a1'))).toBe(true);
   });
+
+  it('左利き反転時のみ発生する円形ボタンと非反転インベントリスロットの衝突を control-overlap として検知する', () => {
+    const project = createBaseProject();
+    project.controls = [
+      makeButton('ui_button_mxlyi7v4_0', {
+        layer: 'left',
+        transform: { x: 72, y: -176, r: 22, mirrorOnLeftHanded: true },
+      }),
+      {
+        id: 'ui_inventory_slots_mxlz7spv',
+        type: 'ui_inventory_slots',
+        name: 'インベントリ',
+        layer: 'right',
+        transform: { x: -148, y: -212, w: 148, h: 52, mirrorOnLeftHanded: false },
+        appearance: { shape: 'rect', label: 'INV' },
+        behavior: { visibleSlots: 3, maxSlots: 6, slotLayout: 'horizontal' },
+        actions: { onTap: { type: 'select_inventory_slot' } },
+      },
+    ];
+
+    const report = lintProject(project);
+    const overlap = report.issues.find(
+      (i) =>
+        i.ruleId === RULE_CONTROL_OVERLAP &&
+        i.controlId === 'ui_button_mxlyi7v4_0' &&
+        i.message.includes('ui_inventory_slots_mxlz7spv'),
+    );
+    expect(overlap).toBeDefined();
+    expect(overlap?.severity).toBe('warning');
+    expect(overlap?.condition).toContain('leftHanded=true');
+    expect(overlap?.message).toContain('約12px重なっています');
+  });
 });

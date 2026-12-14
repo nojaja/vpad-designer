@@ -218,7 +218,8 @@ describe('specExporter', () => {
     expect(md).toContain('短辺基準スケール');
     expect(md).toContain('safeArea');
     expect(md).toContain('縦専用レイアウト');
-    expect(md).toContain('値域: `"tablet"` | `"phone"`');
+    expect(md).toContain('値域: `"tablet"` / `"phone"`');
+    expect(md).not.toContain('値域: `"tablet"` | `"phone"`');
 
     // 8. 第4章の使用中ウィジェット標準挙動リファレンス（ui_move_stick, ui_aim_stick, ui_button, ui_slider, ui_menu_button）が出力され、未使用種別は含まれないこと
     expect(md).toContain('### 使用中ウィジェット標準挙動リファレンス');
@@ -290,17 +291,27 @@ describe('specExporter', () => {
 
     // 14. 第2章に操作対象ダミーアクター列がなく付録Aへ分離され、第4章単位規約・DSL優先順位・第6章全ステートレイヤー文言が正しいこと
     const ch2 = md.split('## 2. 状態モデル・遷移')[1]?.split('## 3. ')[0] ?? '';
+    const ch3 = md.split('## 3. UI部品インベントリ')[1]?.split(CH4_HEADING)[0] ?? '';
     expect(ch2).not.toContain('操作対象ダミーアクター');
     expect(ch2).not.toContain('`player_1`');
+    expect(ch3).toContain('id="on_foot-gp_enter"');
+    expect(ch3).toContain('id="in_vehicle-gp_enter"');
+    expect(ch3).toContain('※初期非表示の条件付き部品（`gp_sub_aim`）は図から除外しています。');
     expect(ch4).toContain('ヒット判定拡張量・スワイプ／ドラッグ閾値の単位規約');
     expect(ch4).toContain('基準論理解像度上の論理px');
+    expect(ch4).not.toContain('ジェスチャー閾値（`18px`, `34px`）');
+    expect(ch4).not.toContain('キャンセル領域拡張（`r + 12px`）');
+    expect(ch4).toContain('3. `state.leftHanded === true`');
+    expect(ch4).toContain('4. 短辺基準スケール');
+    expect(ch4).toContain('大きさ `mag` を含むベクトル');
     expect(ch4).toContain('`!` > 比較 > `&&` > `||`');
     expect(ch4).toContain('所属レイヤーの `visibleInStates`（設定時）に `state.currentState` が含まれ');
+    expect(ch5AndCh6).toContain('ゲーム側インタラクション距離定数へマッピング');
     expect(ch6).toContain(
       'レイヤー `layer_default` (基本レイヤー): 全ステート（`on_foot`, `in_vehicle`）を通じて表示および入力可能状態を維持すること。',
     );
     expect(ch6).toContain(
-      'レイヤー `layer_aim_sub` (サブスティックUI): 全ステート（`on_foot`, `in_vehicle`）を通じて表示および入力可能状態を維持すること。',
+      'レイヤー `layer_aim_sub` (サブスティックUI): 全ステート（`on_foot`, `in_vehicle`）を通じてレイヤー有効状態を維持すること（各部品の表示可否は部品固有の `visibleWhen` に従う）。',
     );
     expect(ch6).toContain('ステート遷移（`state.currentState` の変化）により所属レイヤーが非表示になった際');
     const appendixA = md.split(APPENDIX_ACTORS_HEADING)[1]?.split(APPENDIX_JSON_HEADING_WITH_ACTORS)[0] ?? '';
@@ -356,7 +367,7 @@ describe('specExporter', () => {
       ],
     };
 
-    const md = generateDesignSpecMarkdown(cleanProject);
+    const md = generateDesignSpecMarkdown(cleanProject, { includeLintReport: false });
     expect(md).toContain('## 0. 静的バリデーション結果サマリー');
     expect(md).toContain('`PASS`（Error: 0件 / Warning: 0件 / Info: 0件）');
   });

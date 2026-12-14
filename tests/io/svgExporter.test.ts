@@ -65,7 +65,7 @@ describe('svgExporter', () => {
 
     const svgOnFoot = generateControlsSvg(project);
     expect(svgOnFoot).toContain('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 440"');
-    expect(svgOnFoot).toContain('id="ctrl_move"');
+    expect(svgOnFoot).toContain('id="on_foot-ctrl_move"');
     expect(svgOnFoot).toContain('MOVE');
     expect(svgOnFoot).not.toContain('ANNOTATION_MUST_NOT_APPEAR');
     expect(svgOnFoot).not.toContain('HUD_MUST_NOT_APPEAR');
@@ -74,7 +74,8 @@ describe('svgExporter', () => {
     expect(svgOnFoot).not.toContain('ctrl_gas');
 
     const svgVehicle = generateControlsSvg(project, 'in_vehicle');
-    expect(svgVehicle).toContain('id="ctrl_gas"');
+    expect(svgVehicle).toContain('id="in_vehicle-ctrl_move"');
+    expect(svgVehicle).toContain('id="in_vehicle-ctrl_gas"');
     expect(svgVehicle).toContain('GAS');
   });
 
@@ -97,8 +98,8 @@ describe('svgExporter', () => {
     };
 
     const svg = generateControlsSvg(project);
-    expect(svg).toContain('<clipPath id="clip-inv_clip">');
-    expect(svg).toContain('clip-path="url(#clip-inv_clip)"');
+    expect(svg).toContain('<clipPath id="clip-on_foot-inv_clip">');
+    expect(svg).toContain('clip-path="url(#clip-on_foot-inv_clip)"');
     expect(svg).toContain('width="148.0" height="52.0"');
     expect(svg).toContain('3/6 ›');
   });

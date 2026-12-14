@@ -11,7 +11,7 @@ import type {
   VPadProject,
 } from '../schema/types.ts';
 import { ACTION_IO_SPECS, WIDGET_BEHAVIOR_SPECS } from './specDictionaries.ts';
-import { generateControlsSvg } from './svgExporter.ts';
+import { collectHiddenConditionalControlIds, generateControlsSvg } from './svgExporter.ts';
 
 const SECTION_NONE = '（なし）';
 const TABLE_SEP_3COLS = '| :--- | :--- | :--- |';
@@ -62,9 +62,7 @@ export interface GenerateDesignSpecOptions {
 export function generateDesignSpecMarkdown(project: VPadProject, options: GenerateDesignSpecOptions = {}): string {
   const report = options.lintReport ?? lintProject(project);
   const sections = [`# VPad UI 設計書: ${project.meta.name}`, ''];
-  if (options.includeLintReport !== false) {
-    sections.push(buildLintSummarySection(report));
-  }
+  sections.push(buildLintSummarySection(report, options.includeLintReport !== false));
   sections.push(
     buildOverviewSection(project),
     buildStateModelSection(project),
@@ -86,9 +84,10 @@ export function generateDesignSpecMarkdown(project: VPadProject, options: Genera
  * 3. 実装理由: 設計書レビュー時に残存警告や強制出力時のエラー有無を即座に把握できるようにするため
  *
  * @param report 静的バリデーションレポート
+ * @param includeDetails 指摘一覧テーブルを含めるかどうか
  * @returns サマリーMarkdown文字列
  */
-function buildLintSummarySection(report: LintReport): string {
+function buildLintSummarySection(report: LintReport, includeDetails: boolean): string {
   const { summary, issues } = report;
   const status = summary.passed ? 'PASS' : 'FAIL';
   const lines: string[] = [
@@ -96,7 +95,7 @@ function buildLintSummarySection(report: LintReport): string {
     '',
     `- **判定:** \`${status}\`（Error: ${summary.errorCount}件 / Warning: ${summary.warningCount}件 / Info: ${summary.infoCount}件）`,
   ];
-  if (issues.length > 0) {
+  if (includeDetails && issues.length > 0) {
     lines.push('', '| 重要度 | ルール | 対象 | 内容 |', TABLE_SEP_4COLS);
     for (const issue of issues) {
       const target = issue.controlId ?? issue.layerId ?? '-';
@@ -448,7 +447,7 @@ function formatStateTypeWithDomain(project: VPadProject, key: string, val: unkno
   const baseType = `\`${typeof val}\``;
   const metaAllowed = project.stateMeta?.[key]?.allowedValues;
   if (metaAllowed && metaAllowed.length > 0) {
-    return `${baseType} (値域: ${metaAllowed.map((v) => `\`${JSON.stringify(v)}\``).join(' | ')})`;
+    return `${baseType} (値域: ${metaAllowed.map((v) => `\`${JSON.stringify(v)}\``).join(' / ')})`;
   }
   if (typeof val !== 'string') return baseType;
 
@@ -459,7 +458,7 @@ function formatStateTypeWithDomain(project: VPadProject, key: string, val: unkno
   if (values.size <= 1) return baseType;
   return `${baseType} (値域: ${Array.from(values)
     .map((v) => `\`"${v}"\``)
-    .join(' | ')})`;
+    .join(' / ')})`;
 }
 
 /**
@@ -689,15 +688,43 @@ function buildLayersTableLines(project: VPadProject): string[] {
  * @param project プロジェクトデータ
  * @returns SVGセクション行配列
  */
+/**
+ * 1. 処理名: 単一ステートSVGワイヤーフレームブロック生成ヘルパー
+ * 2. 処理概要: 指定ステートのSVG文字列と初期非表示の条件付き部品注記を生成する
+ * 3. 実装理由: buildStateWireframeLines の複雑度を抑え、除外部品の注記漏れを防ぐため
+ *
+ * @param project プロジェクトデータ
+ * @param stateId 表示対象ステートID
+ * @returns SVGブロック行配列
+ */
+function buildSingleStateWireframeBlock(project: VPadProject, stateId?: string): string[] {
+  const lines = [generateControlsSvg(project, stateId)];
+  const hiddenIds = collectHiddenConditionalControlIds(project, stateId);
+  if (hiddenIds.length > 0) {
+    const idList = hiddenIds.map((id) => `\`${id}\``).join(', ');
+    lines.push('', `> ※初期非表示の条件付き部品（${idList}）は図から除外しています。`);
+  }
+  lines.push('');
+  return lines;
+}
+
+/**
+ * 1. 処理名: ステート別SVGワイヤーフレーム行生成ヘルパー
+ * 2. 処理概要: stateMachine.states の全ステート（未定義時は単一図）ごとのSVGブロック行を生成する
+ * 3. 実装理由: buildControlsSection の認知的複雑度を抑えつつ全ステートの配置を視覚化するため
+ *
+ * @param project プロジェクトデータ
+ * @returns SVGセクション行配列
+ */
 function buildStateWireframeLines(project: VPadProject): string[] {
   const sm = project.stateMachine;
   if (!sm || sm.states.length === 0) {
-    return [generateControlsSvg(project), ''];
+    return buildSingleStateWireframeBlock(project);
   }
   const lines: string[] = [];
   for (const st of sm.states) {
     const suffix = st.id === sm.initialStateId ? ' (初期)' : '';
-    lines.push(`#### ${st.name} (\`${st.id}\`)${suffix}`, '', generateControlsSvg(project, st.id), '');
+    lines.push(`#### ${st.name} (\`${st.id}\`)${suffix}`, '', ...buildSingleStateWireframeBlock(project, st.id));
   }
   return lines;
 }
@@ -827,8 +854,8 @@ function formatHitTestExceptionRule(flags: RuntimeFeatureFlags): string | undefi
     targets.push('全面ジェスチャー領域（`ui_gesture_zone`）');
   }
   if (targets.length === 0) return undefined;
-  const note = flags.hasFloatingMoveStick ? '（`touchArea` 内に個別ボタンがあっても押下可能とする）' : '';
-  return `   3. **例外規約:** ${targets.join('および')}は、個別ボタン等の通常部品よりヒットテスト優先度を下げる${note}。`;
+  const note = flags.hasFloatingMoveStick ? '（`touchArea` 内のすべての通常部品が優先される）' : '';
+  return `   3. **例外規約:** ${targets.join('および')}は、個別ボタン・インベントリスロット等の通常部品よりヒットテスト優先度を下げる${note}。`;
 }
 
 /**
@@ -869,17 +896,20 @@ function buildRuntimeRulesSection(project: VPadProject): string {
     '**毎フレーム／状態変更時の解決順序:**',
     '   1. 所属レイヤーの `visibleInStates`（設定時）に `state.currentState` が含まれ、かつ部品固有の `visibleWhen`（設定時）が真である場合のみ描画・ヒットテスト対象とする（いずれかを満たさない場合は除外する）。',
     '   2. 表示対象に対し `stateOverrides` を**ベース定義のコピーに対して非破壊で配列の上から順に適用**する（条件が偽に戻った属性は自動的にベース定義値へ戻る）。',
-    '   3. 短辺基準スケール（`scale = Math.min(realW / W, realH / H)`）および追加セーフエリア（`extraSafe = Math.max(0, osSafeArea - designSafeArea * scale)`）を用い、実機アンカー起点からスケーリング後の絶対座標（`absX = anchorX + x * scale`, `absY = anchorY + y * scale`）へ解決する。',
   ];
   if (flags.hasMirrorOnLeftHanded) {
     resolutionSteps.push(
-      "   4. `state.leftHanded === true` かつ `mirrorOnLeftHanded === true` なら、左右アンカー入替（`left⇔right`, `top-left⇔top-right`）＋ 相対X符号反転（中心基準の点: `x' = -x`、左上基準の矩形: `x' = -(x + w)`）を適用する。",
+      "   3. `state.leftHanded === true` かつ `mirrorOnLeftHanded === true` なら、左右アンカー入替（`left⇔right`, `top-left⇔top-right`、中央系 `center` / `top-center` は維持）＋ 相対X符号反転（中心基準の点: `x' = -x`、左上基準の矩形: `x' = -(x + w)`）を適用する。",
     );
   }
+  const scaleStepNum = flags.hasMirrorOnLeftHanded ? 4 : 3;
+  resolutionSteps.push(
+    `   ${scaleStepNum}. 短辺基準スケール（\`scale = Math.min(realW / W, realH / H)\`）および追加セーフエリア（\`extraSafe = Math.max(0, osSafeArea - designSafeArea * scale)\`）を用い、実機アンカー起点からスケーリング後の絶対座標（\`absX = anchorX + x * scale\`, \`absY = anchorY + y * scale\`）へ解決する。`,
+  );
   rules.push(resolutionSteps);
 
   rules.push([
-    '**ヒット判定拡張量・スワイプ／ドラッグ閾値の単位規約:** ボタンのヒット判定拡張（`r + 6px`, `w + 12px` × `h + 12px`）・キャンセル領域拡張（`r + 12px`）・ドラッグ閾値（`10px`）・インベントリスワイプ閾値（`12px`）・ジェスチャー閾値（`18px`, `34px`）等のピクセル閾値はすべて**基準論理解像度上の論理px**であり、実機実行時は `* scale` を乗じて判定する。',
+    '**ヒット判定拡張量・スワイプ／ドラッグ閾値の単位規約:** 各ウィジェット標準挙動リファレンスに記載するヒット判定拡張量・ドラッグ／スワイプ閾値等のピクセル値はすべて**基準論理解像度上の論理px**であり、実機実行時は `* scale` を乗じて判定する。',
   ]);
 
   rules.push([
@@ -1005,7 +1035,8 @@ function formatActionIOTableRow(actionType: string): string {
   if (!spec) {
     return `| \`${actionType}\` | 定義イベント発火時 | \`{}\` | カスタムアクション |`;
   }
-  return `| \`${actionType}\` | ${spec.timing} | ${spec.payload} | ${spec.notes} |`;
+  const safePayload = spec.payload.replaceAll('|', '\\|');
+  return `| \`${actionType}\` | ${spec.timing} | ${safePayload} | ${spec.notes} |`;
 }
 
 /**
@@ -1149,7 +1180,7 @@ function buildInterfaceRequirementsSection(project: VPadProject): string {
   lines.push('', '### 必要な近接センサー要件 (`near`)');
   if (nearReqs.length > 0) {
     lines.push(
-      `- **距離単位規約:** \`near(actorType, distance)\` の距離は**基準論理解像度（\`${project.canvas.width} x ${project.canvas.height}\`）上の論理px**におけるユークリッド距離とする（ワールド座標系を用いる場合は論理px相当へ換算して判定すること）。`,
+      `- **距離単位規約:** \`near(actorType, distance)\` の距離は**基準論理解像度（\`${project.canvas.width} x ${project.canvas.height}\`）上の論理px**におけるユークリッド距離とする（実ゲームのワールド座標系を用いる場合は、設計ツール基準の近接距離（例: \`105px\`）に対応するゲーム側インタラクション距離定数へマッピングして判定すること）。`,
       ...nearReqs.map(
         (r) => `- 対象 \`${r.actorType}\` との距離 \`${r.distancePx}px\` 以内判定（参照元: \`${r.controlId}\`）`,
       ),
@@ -1293,11 +1324,36 @@ function buildControlAcceptanceChecks(
 }
 
 /**
+ * 1. 処理名: 単一レイヤー受け入れ観点行生成ヘルパー
+ * 2. 処理概要: 全ステート有効レイヤー（部品固有 visibleWhen の有無を考慮）または部分ステート切替レイヤーのチェック項目を返す
+ * 3. 実装理由: appendLayerAcceptanceChecks の認知的複雑度を10以下に抑えるため
+ *
+ * @param layer 対象レイヤー
+ * @param controls コントロール定義配列
+ * @param allStateIds 全ステートID配列
+ * @returns 受け入れテスト観点行
+ */
+function formatLayerAcceptanceCheck(layer: UILayer, controls: ControlNode[], allStateIds: string[]): string {
+  const states = layer.visibleInStates ?? [];
+  const stateList = states.map((s) => `\`${s}\``).join(', ');
+  const coversAllStates = allStateIds.length > 0 && allStateIds.every((id) => states.includes(id));
+  if (!coversAllStates) {
+    return `- [ ] レイヤー \`${layer.id}\` (${layer.name}): ステート [${stateList}] の切替に応じて所属部品の表示・非表示および入力可否が切り替わること。`;
+  }
+  const hasConditionalChild = controls.some((c) => c.layerId === layer.id && Boolean(c.visibleWhen));
+  const detail = hasConditionalChild
+    ? 'レイヤー有効状態を維持すること（各部品の表示可否は部品固有の `visibleWhen` に従う）。'
+    : '表示および入力可能状態を維持すること。';
+  return `- [ ] レイヤー \`${layer.id}\` (${layer.name}): 全ステート（${stateList}）を通じて${detail}`;
+}
+
+/**
  * 1. 処理名: レイヤー受け入れ観点追記ヘルパー
  * 2. 処理概要: 表示条件付きレイヤーのチェック項目（全ステート常時表示と部分ステート切替を区別）と到達不能レイヤーの分離出力を行う
  * 3. 実装理由: 全ステート表示レイヤーに対して誤った切替観点を出さないようにするため
  *
  * @param layers レイヤー定義配列
+ * @param controls コントロール定義配列
  * @param allStateIds ステートマシン定義の全ステートID配列
  * @param unreachableLayers 到達不能レイヤーID集合
  * @param checks 通常チェック追記先
@@ -1306,6 +1362,7 @@ function buildControlAcceptanceChecks(
  */
 function appendLayerAcceptanceChecks(
   layers: UILayer[],
+  controls: ControlNode[],
   allStateIds: string[],
   unreachableLayers: Set<string>,
   checks: string[],
@@ -1319,17 +1376,7 @@ function appendLayerAcceptanceChecks(
       );
       continue;
     }
-    const stateList = layer.visibleInStates.map((s) => `\`${s}\``).join(', ');
-    const coversAllStates = allStateIds.length > 0 && allStateIds.every((id) => layer.visibleInStates?.includes(id));
-    if (coversAllStates) {
-      checks.push(
-        `- [ ] レイヤー \`${layer.id}\` (${layer.name}): 全ステート（${stateList}）を通じて表示および入力可能状態を維持すること。`,
-      );
-    } else {
-      checks.push(
-        `- [ ] レイヤー \`${layer.id}\` (${layer.name}): ステート [${stateList}] の切替に応じて所属部品の表示・非表示および入力可否が切り替わること。`,
-      );
-    }
+    checks.push(formatLayerAcceptanceCheck(layer, controls, allStateIds));
   }
 }
 
@@ -1360,7 +1407,14 @@ function buildAcceptanceCriteriaSection(project: VPadProject, lintReport: LintRe
   }
 
   const allStateIds = (project.stateMachine?.states ?? []).map((s) => s.id);
-  appendLayerAcceptanceChecks(project.layers ?? [], allStateIds, unreachableLayers, checks, untestable);
+  appendLayerAcceptanceChecks(
+    project.layers ?? [],
+    project.controls,
+    allStateIds,
+    unreachableLayers,
+    checks,
+    untestable,
+  );
   checks.push(...project.controls.flatMap((c) => buildControlAcceptanceChecks(c, unreachableOverrides, untestable)));
 
   if (project.controls.some((c) => c.transform.mirrorOnLeftHanded)) {

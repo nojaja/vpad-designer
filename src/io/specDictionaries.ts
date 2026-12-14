@@ -30,7 +30,7 @@ const TIMING_STATE_CHANGE = '押下／項目選択時1回';
 
 const PAYLOAD_NONE = '`なし` (`{}`)';
 const PAYLOAD_STICK_VEC =
-  '`{ dx: number, dy: number, mag: number }` (`dx, dy ∈ [-1.0, 1.0]`, `mag ∈ [0.0, 1.0]`, Y軸下向き正)';
+  '`{ dx: number, dy: number, mag: number }` (`dx, dy ∈ [-1.0, 1.0]`, `mag ∈ [0.0, 1.0]`, Y軸下向き正。`(dx, dy)` は大きさ `mag` を含むベクトル: `dx = mag * cos(angle)`, `dy = mag * sin(angle)`, `sqrt(dx^2 + dy^2) = mag`)';
 const PAYLOAD_AIM_OPT = '`{ dx?: number, dy?: number, mag?: number }` (未指定時は現在の照準/移動向きを使用)';
 const PAYLOAD_STATE_KEY = '`params.key: string`';
 
@@ -46,13 +46,14 @@ export const WIDGET_BEHAVIOR_SPECS: Record<ControlType, WidgetBehaviorSpec> = {
       '`floating: true` 時: `behavior.touchArea` 内のタッチ開始座標をスティック中心（原点）として動的に配置し、**スティック中心点（原点）**を `touchArea` 内にクランプする（外周円 `r` 全体ではなく中心点基準）。ドラッグ距離が `r` を超えても原点はタッチ開始位置に固定し（指を追ってスライドするリーシュ追従は行わない）、離上時はニュートラル値（`dx=0, dy=0, mag=0`）を1回通知して初期配置位置へ復帰する。',
       '`floating: false` 時: 初期配置位置を固定原点として中心からの相対ベクトルで入力を算出する。',
       '`deadzone` 既定値: `0.14`（スティック半径 `r` に対する正規化大きさ `mag < deadzone` は無入力 `{ dx: 0, dy: 0, mag: 0 }` とする）。`mag >= deadzone` 時は連続リマップを行わず生の `[deadzone, 1.0]` をそのまま通知する（`0.0` 起点が必要な場合はゲーム側で `(mag - deadzone) / (1 - deadzone)` を適用する）。',
+      '**出力ベクトル定義:** `(dx, dy)` は大きさ `mag` を含むベクトル（`dx = mag * cos(angle)`, `dy = mag * sin(angle)`, `sqrt(dx^2 + dy^2) = mag`）とする（単位方向ベクトルではない）。',
       '`moveMode`: `"follow_direction"`（移動と向きを同期・既定）、`"move_only"`（移動のみ行い向きを変更しない）、`"direction_only"`（移動せず向きのみ変更）。',
     ],
   },
   ui_aim_stick: {
     title: '照準スティック (`ui_aim_stick`)',
     rules: [
-      'ドラッグ中の方向ベクトルで照準向き（`aimAngle`）を更新し、`onMove` を発火する（`deadzone` 既定値 `0.14`、`mag >= deadzone` 時は連続リマップせず生の `[deadzone, 1.0]` を通知）。',
+      'ドラッグ中の方向ベクトルで照準向き（`aimAngle`）を更新し、`onMove` を発火する（`deadzone` 既定値 `0.14`、`mag >= deadzone` 時は連続リマップせず生の `[deadzone, 1.0]` を通知）。`(dx, dy)` は大きさ `mag` を含むベクトル（`dx = mag * cos(angle)`, `dy = mag * sin(angle)`, `sqrt(dx^2 + dy^2) = mag`）とする。',
       '**離上・デッドゾーン時の向き保持:** `mag == 0`（デッドゾーン内および離上時）は `aimAngle` を更新せず、直前の向きを保持する（`0 rad` へリセットしない）。',
       '`outerFireThreshold`（既定 `0.62`）以上倒している間（`mag >= outerFireThreshold`）は、`onOuterHold` を毎フレーム継続発火する。',
       '`tapAutoAim: true` 時: 短時間かつ微小移動（`< 240ms` かつ `mag < 0.24`）の離上で `onTap`（オートエイム）を発火する。',
@@ -104,6 +105,7 @@ export const WIDGET_BEHAVIOR_SPECS: Record<ControlType, WidgetBehaviorSpec> = {
       '並び方向: `slotLayout`（`"horizontal"` 水平 / `"diagonal"` 斜め / `"fan"` 扇形、既定 `"horizontal"`）に従いスロットを配置する。',
       '内部スロット配置・`maxScrollX` 算出規約（水平配置・すべて基準論理px、`padding = 4`, `slotGap = 4`）: `barHeight = Math.max(32, Math.round(h ?? 52))`、`slotSize = Math.max(24, barHeight - 8)`、`barWidth = Math.max(slotSize + 8, Math.round(w ?? 8 + visibleSlots * slotSize + (visibleSlots - 1) * 4))`、`contentWidth = 8 + maxSlots * slotSize + (maxSlots - 1) * 4`、`maxScrollX = Math.max(0, contentWidth - barWidth)`。各スロット `i`（`0 .. maxSlots - 1`）の左上座標は `(barLeft + 4 + i * (slotSize + 4) - clampedScrollX, barTop + 4)`、サイズは `slotSize × slotSize` とする（`barLeft = absX - barWidth / 2`, `barTop = absY - barHeight / 2`）。',
       '`visibleSlots < maxSlots` 時: 水平ドラッグ（横スワイプ、移動量 `> 12px`）で連続ピクセルスクロール（`[0, maxScrollX]` クランプ、離上時スナップは任意）を行い、移動量 `<= 12px` の短タップ離上で該当 `slotIndex`（0始まり）の `onTap` を発火する。',
+      '各スロットのタップ判定はコンテナ矩形（`barWidth × barHeight`）内にクリップされた可視領域のみ有効とする。',
       '空スロットのタップ: アイテム未格納の空スロットタップ時は `onTap` を発火しない（またはゲーム側で無操作として無視する）。',
     ],
   },
@@ -213,7 +215,7 @@ export const ACTION_IO_SPECS: Record<ActionType, ActionIOSpec> = {
   rotate_vision: {
     timing: TIMING_STICK_FRAME,
     payload:
-      '`{ dx: number, dy: number, mag: number }` (`angle = atan2(dy, dx)`, 単位: ラジアン `[-π, π]`, `0 rad` = 右向き `+X`, 画面座標系時計回り正)',
+      '`{ dx: number, dy: number, mag: number }` (`(dx, dy)` は大きさ `mag` を含むベクトル: `dx = mag * cos(angle)`, `dy = mag * sin(angle)`, `sqrt(dx^2 + dy^2) = mag` / `angle = atan2(dy, dx)`, 単位: ラジアン `[-π, π]`, `0 rad` = 右向き `+X`, 画面座標系時計回り正)',
     notes:
       '視界コーンおよび照準向き `aimAngle` を回転更新（`mag == 0` のデッドゾーン内・離上時は更新せず直前の `aimAngle` を保持）',
   },
