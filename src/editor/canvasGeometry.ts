@@ -205,3 +205,32 @@ export function computeFittedCanvasSize(
     height: Math.round(safeH * scale * 100) / 100,
   };
 }
+
+/**
+ * 1. 処理名: 向き固定制約付きキャンバス寸法解決
+ * 2. 処理概要: 縦横切り替え禁止時に固定向き（縦のみ/横のみ）に合わせて幅・高さを回転正規化する
+ * 3. 実装理由: 固定向き設定時に逆向きの端末プリセットを選んだ場合でも端末を回転させた正しい画面比率で表示するため
+ *
+ * @param width 選択された幅
+ * @param height 選択された高さ
+ * @param presetOrientation 選択元の向き
+ * @param allowOrientationSwitch クライアント側での縦横切り替え許可フラグ
+ * @param fixedOrientation 固定対象の向き
+ * @returns 正規化後の幅・高さ・向き
+ */
+export function resolveOrientedCanvasSize(
+  width: number,
+  height: number,
+  presetOrientation: 'portrait' | 'landscape',
+  allowOrientationSwitch: boolean,
+  fixedOrientation: 'portrait' | 'landscape',
+): { width: number; height: number; orientation: 'portrait' | 'landscape' } {
+  if (allowOrientationSwitch) {
+    return { width, height, orientation: presetOrientation };
+  }
+  const shortSide = Math.min(width, height);
+  const longSide = Math.max(width, height);
+  return fixedOrientation === 'landscape'
+    ? { width: longSide, height: shortSide, orientation: 'landscape' }
+    : { width: shortSide, height: longSide, orientation: 'portrait' };
+}

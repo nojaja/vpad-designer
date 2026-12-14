@@ -14,6 +14,7 @@ import type {
   MoveStickMode,
   UILayer,
 } from '../schema/types.ts';
+import { resolveOrientedCanvasSize } from './canvasGeometry.ts';
 import { useEditorStore } from './store/editorStore.ts';
 
 const ACTOR_TYPE_LABELS: Record<ActorType, string> = {
@@ -131,32 +132,82 @@ function CanvasInspector() {
   const initialState = useEditorStore((s) => s.draftDocument.initialState);
   const updateCanvas = useEditorStore((s) => s.updateCanvas);
   const updateInitialState = useEditorStore((s) => s.updateInitialState);
+  const allowSwitch = canvas.allowOrientationSwitch !== false;
 
   const toggleOrientation = () => {
     const nextOrientation = canvas.orientation === 'portrait' ? 'landscape' : 'portrait';
     updateCanvas({ orientation: nextOrientation, width: canvas.height, height: canvas.width });
   };
 
+  const selectFixedOrientation = (target: 'portrait' | 'landscape') => {
+    const resolved = resolveOrientedCanvasSize(canvas.width, canvas.height, target, false, target);
+    updateCanvas(resolved);
+  };
+
+  const handleToggleAllowSwitch = (checked: boolean) => {
+    if (checked) {
+      updateCanvas({ allowOrientationSwitch: true });
+      return;
+    }
+    const resolved = resolveOrientedCanvasSize(
+      canvas.width,
+      canvas.height,
+      canvas.orientation,
+      false,
+      canvas.orientation,
+    );
+    updateCanvas({ allowOrientationSwitch: false, ...resolved });
+  };
+
+  const applyCanvasDimensions = (nextW: number, nextH: number) => {
+    const resolved = resolveOrientedCanvasSize(nextW, nextH, canvas.orientation, allowSwitch, canvas.orientation);
+    updateCanvas(resolved);
+  };
+
   return (
     <div className="space-y-4">
       <div>
         <h3 className="mb-2 text-xs font-semibold text-slate-200">Canvas / Device Frame</h3>
-        <button
-          type="button"
-          onClick={toggleOrientation}
-          className="mb-2 w-full rounded border border-slate-700 bg-slate-800 py-1.5 text-xs font-medium text-sky-300 hover:bg-slate-700"
-        >
-          向き切替: {canvas.orientation === 'portrait' ? '縦持ち (Portrait)' : '横持ち (Landscape)'}
-        </button>
 
         <label className="mb-2 flex items-center gap-2 text-xs text-slate-300">
-          <input
-            type="checkbox"
-            checked={canvas.allowOrientationSwitch !== false}
-            onChange={(e) => updateCanvas({ allowOrientationSwitch: e.target.checked })}
-          />
+          <input type="checkbox" checked={allowSwitch} onChange={(e) => handleToggleAllowSwitch(e.target.checked)} />
           <span>クライアント側での縦横切り替えを許可</span>
         </label>
+
+        {allowSwitch ? (
+          <button
+            type="button"
+            onClick={toggleOrientation}
+            className="mb-2 w-full rounded border border-slate-700 bg-slate-800 py-1.5 text-xs font-medium text-sky-300 hover:bg-slate-700"
+          >
+            向き切替: {canvas.orientation === 'portrait' ? '縦持ち (Portrait)' : '横持ち (Landscape)'}
+          </button>
+        ) : (
+          <div className="mb-2 grid grid-cols-2 gap-1.5">
+            <button
+              type="button"
+              onClick={() => selectFixedOrientation('portrait')}
+              className={`rounded border py-1.5 text-xs font-medium transition-colors ${
+                canvas.orientation === 'portrait'
+                  ? 'border-sky-500 bg-sky-600/30 text-sky-200'
+                  : 'border-slate-700 bg-slate-800 text-slate-400 hover:bg-slate-700'
+              }`}
+            >
+              縦のみ
+            </button>
+            <button
+              type="button"
+              onClick={() => selectFixedOrientation('landscape')}
+              className={`rounded border py-1.5 text-xs font-medium transition-colors ${
+                canvas.orientation === 'landscape'
+                  ? 'border-sky-500 bg-sky-600/30 text-sky-200'
+                  : 'border-slate-700 bg-slate-800 text-slate-400 hover:bg-slate-700'
+              }`}
+            >
+              横のみ
+            </button>
+          </div>
+        )}
 
         <Field label="端末プリセット">
           <select
@@ -164,7 +215,16 @@ function CanvasInspector() {
             value=""
             onChange={(e) => {
               const preset = DEVICE_PRESETS.find((p) => p.id === e.target.value);
-              if (preset) updateCanvas({ orientation: preset.orientation, width: preset.width, height: preset.height });
+              if (preset) {
+                const resolved = resolveOrientedCanvasSize(
+                  preset.width,
+                  preset.height,
+                  preset.orientation,
+                  allowSwitch,
+                  canvas.orientation,
+                );
+                updateCanvas(resolved);
+              }
             }}
           >
             <option value="" disabled>
@@ -185,7 +245,7 @@ function CanvasInspector() {
             type="number"
             className={INPUT_CLS}
             value={canvas.width}
-            onChange={(e) => updateCanvas({ width: Math.max(200, Number(e.target.value) || 390) })}
+            onChange={(e) => applyCanvasDimensions(Math.max(200, Number(e.target.value) || 390), canvas.height)}
           />
         </Field>
         <Field label="Height (px)">
@@ -193,7 +253,7 @@ function CanvasInspector() {
             type="number"
             className={INPUT_CLS}
             value={canvas.height}
-            onChange={(e) => updateCanvas({ height: Math.max(200, Number(e.target.value) || 440) })}
+            onChange={(e) => applyCanvasDimensions(canvas.width, Math.max(200, Number(e.target.value) || 440))}
           />
         </Field>
       </div>
@@ -558,6 +618,14 @@ function ControlInspector(props: ControlInspectorProps) {
             onChange={(e) => patchTransform({ mirrorOnLeftHanded: e.target.checked })}
           />
           Mirror on Left-Handed (左利き反転)
+        </label>
+        <label className="flex items-center gap-2 text-xs text-slate-300">
+          <input
+            type="checkbox"
+            checked={Boolean(control.ignoreHudClearance)}
+            onChange={(e) => updateControl(control.id, { ignoreHudClearance: e.target.checked })}
+          />
+          HUD非干渉チェックを除外 (ignoreHudClearance)
         </label>
       </section>
 

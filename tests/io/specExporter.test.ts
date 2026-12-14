@@ -269,4 +269,13 @@ describe('specExporter', () => {
       expect(md).toContain(APPENDIX_HEADING);
     }
   });
+
+  test('ignoreHudClearance: true の部品を第6章受け入れ観点の例外に反映し、includeLintReport でサマリーを付記する', () => {
+    const project = createRichTestProject();
+    project.controls[1].ignoreHudClearance = true;
+
+    const md = generateDesignSpecMarkdown(project, { includeLintReport: true });
+    expect(md).toContain('## 0. 静的バリデーション結果サマリー');
+    expect(md).toContain('`btn_action` を除く全部品が `hudClearanceZones` と重ならないこと。');
+  });
 });

@@ -108,6 +108,7 @@ export interface ControlNode {
   zIndex?: number;
   visible?: boolean;
   locked?: boolean;
+  ignoreHudClearance?: boolean; // true の場合、HUD非干渉領域との重なりLintチェック対象外
   visibleWhen?: string; // 省略時は常時表示
   transform: {
     x: number; // 所属レイヤー起点からのオフセットX（left/top-left: 0, center/top-center: W/2, right/top-right: W）

@@ -1,4 +1,5 @@
 import { getLayerAnchor, toAbsolutePosition } from '../schema/layout.ts';
+import { type LintReport, lintProject } from '../schema/linter.ts';
 import type {
   ActionBinding,
   ActionType,
@@ -37,17 +38,31 @@ interface NearRequirement {
 }
 
 /**
+ * 1. 処理名: 設計書出力オプション型
+ * 2. 処理概要: バリデーション結果サマリーの付記有無と事前実行済みレポートを指定する
+ * 3. 実装理由: レビュー時の確認コスト削減と再計算回避を両立するため
+ */
+export interface GenerateDesignSpecOptions {
+  includeLintReport?: boolean;
+  lintReport?: LintReport;
+}
+
+/**
  * 1. 処理名: 設計書Markdown生成
  * 2. 処理概要: VPadProject から他の開発エージェントが認識相違なく実装できる7セクション構成の設計書Markdownを生成する
  * 3. 実装理由: .vpad.json だけでは伝わりにくい座標規約・評価順序・境界条件・テスト観点を明文化するため
  *
  * @param project 出力対象の VPadProject
+ * @param options 設計書生成オプション
  * @returns 生成された Markdown 文字列
  */
-export function generateDesignSpecMarkdown(project: VPadProject): string {
-  const sections = [
-    `# VPad UI 設計書: ${project.meta.name}`,
-    '',
+export function generateDesignSpecMarkdown(project: VPadProject, options: GenerateDesignSpecOptions = {}): string {
+  const sections = [`# VPad UI 設計書: ${project.meta.name}`, ''];
+  if (options.includeLintReport) {
+    const report = options.lintReport ?? lintProject(project);
+    sections.push(buildLintSummarySection(report));
+  }
+  sections.push(
     buildOverviewSection(project),
     buildStateModelSection(project),
     buildControlsSection(project),
@@ -55,8 +70,35 @@ export function generateDesignSpecMarkdown(project: VPadProject): string {
     buildActorsAndInterfaceSection(project),
     buildAcceptanceCriteriaSection(project),
     buildAppendixSection(project),
-  ];
+  );
   return sections.join('\n');
+}
+
+/**
+ * 1. 処理名: バリデーション結果サマリー生成
+ * 2. 処理概要: 静的バリデーション結果（Pass/Fail、件数、指摘一覧）を設計書冒頭向けの Markdown に整形する
+ * 3. 実装理由: 設計書レビュー時に残存警告や強制出力時のエラー有無を即座に把握できるようにするため
+ *
+ * @param report 静的バリデーションレポート
+ * @returns サマリーMarkdown文字列
+ */
+function buildLintSummarySection(report: LintReport): string {
+  const { summary, issues } = report;
+  const status = summary.passed ? 'PASS' : 'FAIL';
+  const lines: string[] = [
+    '## 0. 静的バリデーション結果サマリー',
+    '',
+    `- **判定:** \`${status}\`（Error: ${summary.errorCount}件 / Warning: ${summary.warningCount}件 / Info: ${summary.infoCount}件）`,
+  ];
+  if (issues.length > 0) {
+    lines.push('', '| 重要度 | ルール | 対象 | 内容 |', TABLE_SEP_4COLS);
+    for (const issue of issues) {
+      const target = issue.controlId ?? issue.layerId ?? '-';
+      lines.push(`| \`${issue.severity}\` | \`${issue.ruleId}\` | \`${target}\` | ${issue.message} |`);
+    }
+  }
+  lines.push('');
+  return lines.join('\n');
 }
 
 /**
@@ -778,10 +820,13 @@ function buildControlAcceptanceChecks(ctrl: ControlNode): string[] {
  * @returns セクションMarkdown文字列
  */
 function buildAcceptanceCriteriaSection(project: VPadProject): string {
-  const checks: string[] = [
-    `- [ ] 基準解像度 \`${project.canvas.width}x${project.canvas.height}\` で全部品がアンカー起点規約通りに配置され、\`hudClearanceZones\` と重ならないこと。`,
-    ...project.controls.flatMap(buildControlAcceptanceChecks),
-  ];
+  const ignoredIds = project.controls.filter((c) => c.ignoreHudClearance).map((c) => `\`${c.id}\``);
+  const hudCheckLine =
+    ignoredIds.length > 0
+      ? `- [ ] 基準解像度 \`${project.canvas.width}x${project.canvas.height}\` で全部品がアンカー起点規約通りに配置され、${ignoredIds.join('、')} を除く全部品が \`hudClearanceZones\` と重ならないこと。`
+      : `- [ ] 基準解像度 \`${project.canvas.width}x${project.canvas.height}\` で全部品がアンカー起点規約通りに配置され、\`hudClearanceZones\` と重ならないこと。`;
+
+  const checks: string[] = [hudCheckLine, ...project.controls.flatMap(buildControlAcceptanceChecks)];
 
   if (project.controls.some((c) => c.transform.mirrorOnLeftHanded)) {
     checks.push(

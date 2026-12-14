@@ -1,7 +1,9 @@
 import { useState } from 'react';
 import { exportDesignSpecToFile, openProjectFromFile, resetFileHandle, saveProjectToFile } from '../io/fileAccess.ts';
 import { generateDesignSpecMarkdown } from '../io/specExporter.ts';
+import { type LintReport, lintProject } from '../schema/linter.ts';
 import { validateProject } from '../schema/validator.ts';
+import { LintModal } from './LintModal.tsx';
 import { SAMPLE_CATALOG } from './samplesCatalog.ts';
 import { type EditorDisplayOptions, useEditorStore } from './store/editorStore.ts';
 
@@ -35,6 +37,9 @@ const DISPLAY_TOGGLES: Array<{ key: keyof EditorDisplayOptions; label: string }>
 export function Toolbar(props: ToolbarProps) {
   const { connectedPeerCount, isRoomActive, onOpenShareModal } = props;
   const [openMenuVisible, setOpenMenuVisible] = useState(false);
+  const [lintModal, setLintModal] = useState<{ open: boolean; mode: 'inspect' | 'export'; report: LintReport } | null>(
+    null,
+  );
 
   const isRunning = useEditorStore((s) => s.isRunning);
   const displayOptions = useEditorStore((s) => s.displayOptions);
@@ -45,6 +50,7 @@ export function Toolbar(props: ToolbarProps) {
   const stopRun = useEditorStore((s) => s.stopRun);
   const setToast = useEditorStore((s) => s.setToast);
   const selectCanvas = useEditorStore((s) => s.selectCanvas);
+  const selectItem = useEditorStore((s) => s.selectItem);
   const canUndo = useEditorStore((s) => s.past.length > 0);
   const canRedo = useEditorStore((s) => s.future.length > 0);
   const undo = useEditorStore((s) => s.undo);
@@ -55,10 +61,25 @@ export function Toolbar(props: ToolbarProps) {
     setToast(res.ok ? `保存完了: ${res.fileName ?? 'project.vpad.json'}` : `保存中断: ${res.error ?? ''}`);
   };
 
-  const handleExportSpec = async () => {
-    const markdown = generateDesignSpecMarkdown(draftDocument);
+  const performExportSpec = async (includeLintReport: boolean, report: LintReport) => {
+    const markdown = generateDesignSpecMarkdown(draftDocument, { includeLintReport, lintReport: report });
     const res = await exportDesignSpecToFile(draftDocument, markdown);
+    setLintModal(null);
     setToast(res.ok ? `設計書出力完了: ${res.fileName ?? 'vpad-spec.md'}` : `設計書出力中断: ${res.error ?? ''}`);
+  };
+
+  const handleInspectLint = () => {
+    const report = lintProject(draftDocument);
+    setLintModal({ open: true, mode: 'inspect', report });
+  };
+
+  const handleExportSpec = async () => {
+    const report = lintProject(draftDocument);
+    if (report.issues.length > 0) {
+      setLintModal({ open: true, mode: 'export', report });
+      return;
+    }
+    await performExportSpec(true, report);
   };
 
   const handleOpenLocal = async () => {
@@ -157,6 +178,15 @@ export function Toolbar(props: ToolbarProps) {
 
         <button
           type="button"
+          onClick={handleInspectLint}
+          title="設計データの静的バリデーション (Lint) を実行"
+          className={`${btnBase} ${btnDefault}`}
+        >
+          検証
+        </button>
+
+        <button
+          type="button"
           onClick={() => void handleExportSpec()}
           title="開発エージェント向け設計書を出力 (.md)"
           className={`${btnBase} ${btnDefault}`}
@@ -220,6 +250,17 @@ export function Toolbar(props: ToolbarProps) {
           <span>共有{connectedPeerCount > 0 ? ` (${connectedPeerCount})` : ''}</span>
         </button>
       </div>
+
+      {lintModal && (
+        <LintModal
+          open={lintModal.open}
+          mode={lintModal.mode}
+          report={lintModal.report}
+          onClose={() => setLintModal(null)}
+          onSelectControl={(id) => selectItem('control', id)}
+          onExportSpec={(includeLintReport) => void performExportSpec(includeLintReport, lintModal.report)}
+        />
+      )}
     </header>
   );
 }

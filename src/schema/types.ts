@@ -335,6 +335,7 @@ export interface ControlNode {
   zIndex?: number;
   visible?: boolean;
   locked?: boolean;
+  ignoreHudClearance?: boolean;
   visibleWhen?: string;
   transform: ControlTransform;
   appearance: ControlAppearance;

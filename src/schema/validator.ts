@@ -146,12 +146,7 @@ function validateControl(control: unknown, index: number, errors: string[]): voi
   if (!VALID_CONTROL_TYPES.has(control.type as ControlType)) {
     errors.push(`controls[${index}].type is invalid: ${String(control.type)}`);
   }
-  if (control.layer !== undefined && !VALID_LAYERS.has(control.layer as ControlLayer)) {
-    errors.push(`controls[${index}].layer is invalid: ${String(control.layer)}`);
-  }
-  if (control.layerId !== undefined && (typeof control.layerId !== 'string' || control.layerId.trim().length === 0)) {
-    errors.push(`controls[${index}].layerId must be a non-empty string`);
-  }
+  validateControlLayerFields(control, index, errors);
   if (
     !isRecord(control.transform) ||
     typeof control.transform.x !== 'number' ||
@@ -161,6 +156,28 @@ function validateControl(control: unknown, index: number, errors: string[]): voi
   }
   if (!isRecord(control.appearance) || typeof control.appearance.label !== 'string') {
     errors.push(`controls[${index}].appearance.label must be a string`);
+  }
+}
+
+/**
+ * 1. 処理名: コントロールレイヤー関連属性検証
+ * 2. 処理概要: layer・layerId・ignoreHudClearance の型妥当性を検証する
+ * 3. 実装理由: validateControl の認知的複雑度を10以下に抑えるため
+ *
+ * @param control 検証対象のコントロールオブジェクト
+ * @param index 配列インデックス
+ * @param errors エラーメッセージ格納先配列
+ * @returns なし
+ */
+function validateControlLayerFields(control: Record<string, unknown>, index: number, errors: string[]): void {
+  if (control.layer !== undefined && !VALID_LAYERS.has(control.layer as ControlLayer)) {
+    errors.push(`controls[${index}].layer is invalid: ${String(control.layer)}`);
+  }
+  if (control.layerId !== undefined && (typeof control.layerId !== 'string' || control.layerId.trim().length === 0)) {
+    errors.push(`controls[${index}].layerId must be a non-empty string`);
+  }
+  if (control.ignoreHudClearance !== undefined && typeof control.ignoreHudClearance !== 'boolean') {
+    errors.push(`controls[${index}].ignoreHudClearance must be a boolean`);
   }
 }
 

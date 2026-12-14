@@ -12,6 +12,7 @@ import {
   computeSmartSnap,
   getControlBox,
   hitTestEditorElements,
+  resolveOrientedCanvasSize,
   snapValue,
 } from './canvasGeometry.ts';
 import {
@@ -408,6 +409,7 @@ interface DeviceToolbarProps {
   width: number;
   height: number;
   orientation: 'portrait' | 'landscape';
+  allowOrientationSwitch: boolean;
   zoom: number;
   isRunning: boolean;
   onSelectPreset: (w: number, h: number, orientation: 'portrait' | 'landscape') => void;
@@ -429,6 +431,7 @@ function DeviceToolbar(props: DeviceToolbarProps) {
     width,
     height,
     orientation,
+    allowOrientationSwitch,
     zoom,
     isRunning,
     onSelectPreset,
@@ -436,7 +439,11 @@ function DeviceToolbar(props: DeviceToolbarProps) {
     onToggleOrientation,
     onChangeZoom,
   } = props;
-  const matchedPreset = DEVICE_PRESETS.find((p) => p.width === width && p.height === height)?.id ?? 'custom';
+  const matchedPreset =
+    DEVICE_PRESETS.find((p) => {
+      const resolved = resolveOrientedCanvasSize(p.width, p.height, p.orientation, allowOrientationSwitch, orientation);
+      return resolved.width === width && resolved.height === height;
+    })?.id ?? 'custom';
 
   return (
     <div className="flex w-full shrink-0 items-center justify-center gap-2 border-b border-slate-800 bg-slate-900 px-3 py-1.5 text-xs text-slate-200">
@@ -484,12 +491,16 @@ function DeviceToolbar(props: DeviceToolbarProps) {
 
       <button
         type="button"
-        disabled={isRunning}
+        disabled={isRunning || !allowOrientationSwitch}
         onClick={onToggleOrientation}
         className="rounded border border-slate-700 bg-slate-800 px-2 py-0.5 text-xs text-sky-300 hover:bg-slate-700 disabled:opacity-50"
-        title="縦横切り替え (Rotate)"
+        title={allowOrientationSwitch ? '縦横切り替え (Rotate)' : '縦横切り替え禁止のため向き固定'}
       >
-        ↻ {orientation === 'portrait' ? '縦' : '横'}
+        {allowOrientationSwitch
+          ? `↻ ${orientation === 'portrait' ? '縦' : '横'}`
+          : orientation === 'portrait'
+            ? '縦固定'
+            : '横固定'}
       </button>
 
       <select
@@ -715,6 +726,7 @@ export function CanvasViewport() {
     setGuides({ x: null, y: null });
   };
 
+  const allowOrientationSwitch = draftDocument.canvas.allowOrientationSwitch !== false;
   const activeCanvasW = isRunning && lastRunSnapshot ? lastRunSnapshot.canvas.width : draftDocument.canvas.width;
   const activeCanvasH = isRunning && lastRunSnapshot ? lastRunSnapshot.canvas.height : draftDocument.canvas.height;
   const fittedSize = computeFittedCanvasSize(activeCanvasW, activeCanvasH, containerBounds.maxW, containerBounds.maxH);
@@ -725,11 +737,30 @@ export function CanvasViewport() {
         width={draftDocument.canvas.width}
         height={draftDocument.canvas.height}
         orientation={draftDocument.canvas.orientation}
+        allowOrientationSwitch={allowOrientationSwitch}
         zoom={zoom}
         isRunning={isRunning}
-        onSelectPreset={(width, height, orientation) => store.updateCanvas({ width, height, orientation })}
+        onSelectPreset={(width, height, orientation) =>
+          store.updateCanvas(
+            resolveOrientedCanvasSize(
+              width,
+              height,
+              orientation,
+              allowOrientationSwitch,
+              draftDocument.canvas.orientation,
+            ),
+          )
+        }
         onChangeSize={(width, height) =>
-          store.updateCanvas({ width, height, orientation: width >= height ? 'landscape' : 'portrait' })
+          store.updateCanvas(
+            resolveOrientedCanvasSize(
+              width,
+              height,
+              width >= height ? 'landscape' : 'portrait',
+              allowOrientationSwitch,
+              draftDocument.canvas.orientation,
+            ),
+          )
         }
         onToggleOrientation={() =>
           store.updateCanvas({

@@ -1,0 +1,1337 @@
+import { evaluateExpression } from './expressionEval.ts';
+import { computeInventorySlotPositions, resolveTouchArea, toAbsolutePosition } from './layout.ts';
+import type { ActionBinding, ControlNode, RectBounds, StatePrimitive, UILayer, VPadProject } from './types.ts';
+
+/**
+ * 1. 処理名: 静的バリデーション重要度型
+ * 2. 処理概要: Lint 指摘事項の重要度（error / warning / info）を定義する
+ * 3. 実装理由: ブロッキング対象のエラーと警告・参考情報を明確に区別するため
+ */
+export type LintSeverity = 'error' | 'warning' | 'info';
+
+/**
+ * 1. 処理名: 静的バリデーションルールID型
+ * 2. 処理概要: 実装されている6種類の静的チェックルール識別子を定義する
+ * 3. 実装理由: テストやUI上でルール単位のフィルタリング・識別を行うため
+ */
+export type LintRuleId =
+  | 'unreachable-state-override'
+  | 'out-of-bounds'
+  | 'hud-clearance-overlap'
+  | 'invalid-shape-dimensions'
+  | 'control-overlap'
+  | 'undefined-reference';
+
+/**
+ * 1. 処理名: 静的バリデーション指摘項目型
+ * 2. 処理概要: 検知された設計矛盾のルールID・重要度・対象部品・発生条件・修正ヒントを保持する
+ * 3. 実装理由: 設計者および実装エージェントが原因と対処法を即座に特定できるようにするため
+ */
+export interface LintIssue {
+  ruleId: LintRuleId;
+  severity: LintSeverity;
+  controlId?: string;
+  layerId?: string;
+  condition?: string;
+  message: string;
+  hint: string;
+}
+
+/**
+ * 1. 処理名: 静的バリデーション集計型
+ * 2. 処理概要: 重要度別の件数とパス可否（error 0件）を保持する
+ * 3. 実装理由: UIバッジ表示および設計書エクスポート時のブロック判定に利用するため
+ */
+export interface LintSummary {
+  errorCount: number;
+  warningCount: number;
+  infoCount: number;
+  passed: boolean;
+}
+
+/**
+ * 1. 処理名: 静的バリデーションレポート型
+ * 2. 処理概要: 指摘一覧と集計サマリーをまとめたバリデーション結果を表現する
+ * 3. 実装理由: エディタ・エクスポート・CLI/テスト間で統一された結果オブジェクトを扱うため
+ */
+export interface LintReport {
+  issues: LintIssue[];
+  summary: LintSummary;
+}
+
+/**
+ * 1. 処理名: 静的バリデーションオプション型
+ * 2. 処理概要: 浮遊スティック touchArea 重複時の重要度など、ルール挙動の調整オプションを保持する
+ * 3. 実装理由: ヒットテスト優先度規約に応じた柔軟な重要度設定を可能にするため
+ */
+export interface LintOptions {
+  touchAreaOverlapSeverity?: LintSeverity;
+}
+
+/**
+ * 1. 処理名: 状態評価環境型
+ * 2. 処理概要: 直積展開された1通りの state 変数マップと near() 判定結果マップを保持する
+ * 3. 実装理由: 任意の単一状態における可視性・オーバーライド・座標を再現するため
+ */
+interface StateEnv {
+  state: Record<string, StatePrimitive>;
+  nearValues: Record<string, boolean>;
+}
+
+/**
+ * 1. 処理名: 幾何形状付き矩形型
+ * 2. 処理概要: 部品の AABB（x, y, w, h）と円形判定・半径を保持する
+ * 3. 実装理由: 円同士の衝突判定と矩形ベースの境界判定を同一構造で扱うため
+ */
+interface ControlGeometry {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  isCircle: boolean;
+  r: number;
+}
+
+/**
+ * 1. 処理名: 解決済みコントロール情報型
+ * 2. 処理概要: ある状態環境下で表示される部品の最終形状・touchArea・zIndex を保持する
+ * 3. 実装理由: 全状態組み合わせでの境界チェックと衝突判定を共通化するため
+ */
+interface LintResolvedControl {
+  ctrl: ControlNode;
+  box: ControlGeometry;
+  touchArea?: RectBounds;
+  zIndex: number;
+}
+
+const MAX_COMBINATIONS = 2048;
+const EPSILON = 0.01;
+const STATE_MUTATING_ACTIONS = new Set(['set_state', 'toggle_state', 'cycle_state']);
+const RULE_UNREACHABLE: LintRuleId = 'unreachable-state-override';
+const RULE_OOB: LintRuleId = 'out-of-bounds';
+const RULE_HUD: LintRuleId = 'hud-clearance-overlap';
+const RULE_SHAPE: LintRuleId = 'invalid-shape-dimensions';
+const RULE_OVERLAP: LintRuleId = 'control-overlap';
+const RULE_UNDEF: LintRuleId = 'undefined-reference';
+
+const STATE_KEY_RE = /\bstate\.([a-zA-Z0-9_]+)/g;
+const NEAR_CALL_RE = /near\(\s*['"]([^'"]+)['"]\s*,\s*([0-9]+(?:\.[0-9]+)?)\s*\)/g;
+const STRING_CMP_RE = /\bstate\.([a-zA-Z0-9_]+)\s*(?:==|!=)\s*['"]([^'"]+)['"]/g;
+const NUM_CMP_RE = /\bstate\.([a-zA-Z0-9_]+)\s*(?:==|!=|>=|<=|>|<)\s*(-?[0-9]+(?:\.[0-9]+)?)/g;
+
+/**
+ * 1. 処理名: near 呼び出しキー生成
+ * 2. 処理概要: アクター種別と距離閾値から正規化キーを生成する
+ * 3. 実装理由: 同一の near() 呼び出しを状態空間の1軸として一意に扱うため
+ *
+ * @param actorType 対象アクター種別
+ * @param dist 距離閾値
+ * @returns 正規化キー文字列
+ */
+function nearKey(actorType: string, dist: number): string {
+  return `near:${actorType}:${dist}`;
+}
+
+/**
+ * 1. 処理名: 表現内状態キー・候補値抽出
+ * 2. 処理概要: 条件式文字列から state.* キー・比較リテラル・near() 呼び出しを収集する
+ * 3. 実装理由: 状態組み合わせ直積に必要なドメイン値を漏れなく抽出するため
+ *
+ * @param expr 条件式文字列
+ * @param stateKeys 状態キー収集先
+ * @param valueHints 状態キーごとの候補値マップ
+ * @param nearKeys near 呼び出しキー収集先
+ * @returns なし
+ */
+function scanExpressionHints(
+  expr: string | undefined,
+  stateKeys: Set<string>,
+  valueHints: Map<string, Set<StatePrimitive>>,
+  nearKeys: Set<string>,
+): void {
+  if (!expr) return;
+  for (const m of expr.matchAll(STATE_KEY_RE)) {
+    stateKeys.add(m[1]);
+  }
+  for (const m of expr.matchAll(STRING_CMP_RE)) {
+    addHintValue(valueHints, m[1], m[2]);
+  }
+  for (const m of expr.matchAll(NUM_CMP_RE)) {
+    const num = Number(m[2]);
+    addHintValue(valueHints, m[1], num);
+    addHintValue(valueHints, m[1], num - 1);
+    addHintValue(valueHints, m[1], num + 1);
+  }
+  for (const m of expr.matchAll(NEAR_CALL_RE)) {
+    nearKeys.add(nearKey(m[1], Number(m[2])));
+  }
+}
+
+/**
+ * 1. 処理名: 候補値追加ヘルパー
+ * 2. 処理概要: 指定キーの候補値セットへプリミティブ値を追加する
+ * 3. 実装理由: scanExpressionHints 等の記述を簡潔にし複雑度を抑えるため
+ *
+ * @param map 候補値マップ
+ * @param key 状態キー
+ * @param value 候補値
+ * @returns なし
+ */
+function addHintValue(map: Map<string, Set<StatePrimitive>>, key: string, value: StatePrimitive): void {
+  let set = map.get(key);
+  if (!set) {
+    set = new Set<StatePrimitive>();
+    map.set(key, set);
+  }
+  set.add(value);
+}
+
+/**
+ * 1. 処理名: プリミティブ値抽出・候補追加ヘルパー
+ * 2. 処理概要: 未知値がプリミティブ型であれば候補値マップへ追加する
+ * 3. 実装理由: scanActionValueHints の認知的複雑度を10以下に抑えるため
+ *
+ * @param map 候補値マップ
+ * @param key 状態キー
+ * @param val 未知値
+ * @returns なし
+ */
+function addPrimitiveHint(map: Map<string, Set<StatePrimitive>>, key: string, val: unknown): void {
+  if (typeof val === 'boolean' || typeof val === 'number' || typeof val === 'string') {
+    addHintValue(map, key, val);
+  }
+}
+
+/**
+ * 1. 処理名: アクション内候補値抽出
+ * 2. 処理概要: set_state / cycle_state のパラメータから取りうる状態値を収集する
+ * 3. 実装理由: 条件式に直接現れない選択肢も状態空間に含めるため
+ *
+ * @param binding アクション定義
+ * @param valueHints 候補値マップ
+ * @returns なし
+ */
+function scanActionValueHints(binding: ActionBinding | undefined, valueHints: Map<string, Set<StatePrimitive>>): void {
+  if (!binding || !STATE_MUTATING_ACTIONS.has(binding.type)) return;
+  const key = binding.params?.key;
+  if (typeof key !== 'string' || key.length === 0) return;
+
+  if (binding.type === 'set_state') {
+    addPrimitiveHint(valueHints, key, binding.params?.value);
+  } else if (binding.type === 'cycle_state' && Array.isArray(binding.params?.values)) {
+    for (const v of binding.params.values) {
+      addPrimitiveHint(valueHints, key, v);
+    }
+  }
+}
+
+/**
+ * 1. 処理名: プロジェクト全体状態軸収集
+ * 2. 処理概要: initialState・レイヤー・コントロールから全状態変数と候補値を収集する
+ * 3. 実装理由: 全状態組み合わせの直積生成と未定義参照チェックの基盤を作るため
+ *
+ * @param project 対象プロジェクト
+ * @returns 状態軸リストと near キー集合
+ */
+function collectProjectAxes(project: VPadProject): {
+  stateDomains: Array<{ key: string; values: StatePrimitive[] }>;
+  nearKeys: string[];
+} {
+  const referencedKeys = new Set<string>();
+  const valueHints = new Map<string, Set<StatePrimitive>>();
+  const nearKeys = new Set<string>();
+
+  for (const [k, v] of Object.entries(project.initialState)) {
+    addHintValue(valueHints, k, v);
+    if (typeof v === 'boolean') {
+      addHintValue(valueHints, k, !v);
+    }
+  }
+
+  for (const layer of project.layers ?? []) {
+    scanExpressionHints(layer.visibleWhen, referencedKeys, valueHints, nearKeys);
+  }
+  for (const ctrl of project.controls) {
+    scanControlExpressions(ctrl, referencedKeys, valueHints, nearKeys);
+  }
+
+  for (const key of referencedKeys) {
+    if (!valueHints.has(key)) {
+      addHintValue(valueHints, key, false);
+      addHintValue(valueHints, key, true);
+    }
+  }
+
+  const stateDomains = Array.from(valueHints.entries()).map(([key, set]) => ({
+    key,
+    values: Array.from(set),
+  }));
+  return { stateDomains, nearKeys: Array.from(nearKeys) };
+}
+
+/**
+ * 1. 処理名: 単一コントロール式・アクション走査
+ * 2. 処理概要: 1つの ControlNode 内の式とアクションから状態変数と候補値を抽出する
+ * 3. 実装理由: collectProjectAxes の認知的複雑度を10以下に保つため
+ *
+ * @param ctrl コントロールノード
+ * @param referencedKeys 参照キー収集先
+ * @param valueHints 候補値マップ
+ * @param nearKeys near キー収集先
+ * @returns なし
+ */
+function scanControlExpressions(
+  ctrl: ControlNode,
+  referencedKeys: Set<string>,
+  valueHints: Map<string, Set<StatePrimitive>>,
+  nearKeys: Set<string>,
+): void {
+  scanExpressionHints(ctrl.visibleWhen, referencedKeys, valueHints, nearKeys);
+  for (const rule of ctrl.stateOverrides ?? []) {
+    scanExpressionHints(rule.when, referencedKeys, valueHints, nearKeys);
+  }
+  for (const binding of Object.values(ctrl.actions ?? {})) {
+    scanActionValueHints(binding, valueHints);
+  }
+  for (const item of ctrl.behavior?.menuItems ?? []) {
+    scanActionValueHints(item.action, valueHints);
+  }
+}
+
+/**
+ * 1. 処理名: 単一状態軸直積展開ヘルパー
+ * 2. 処理概要: 既存の状態環境配列に1つの状態変数ドメインを掛け合わせる
+ * 3. 実装理由: expandStateEnvs の認知的複雑度を10以下に抑えるため
+ *
+ * @param envs 現在の状態環境配列
+ * @param key 状態キー
+ * @param values 取りうる値配列
+ * @returns 展開後の状態環境配列
+ */
+function expandSingleStateAxis(envs: StateEnv[], key: string, values: StatePrimitive[]): StateEnv[] {
+  if (values.length <= 1 && envs[0]?.state[key] === values[0]) {
+    return envs;
+  }
+  const next: StateEnv[] = [];
+  for (const env of envs) {
+    for (const val of values) {
+      next.push({ state: { ...env.state, [key]: val }, nearValues: env.nearValues });
+      if (next.length >= MAX_COMBINATIONS) return next;
+    }
+  }
+  return next;
+}
+
+/**
+ * 1. 処理名: 単一near軸直積展開ヘルパー
+ * 2. 処理概要: 既存の状態環境配列に1つの near() 真偽軸を掛け合わせる
+ * 3. 実装理由: expandStateEnvs の認知的複雑度を10以下に抑えるため
+ *
+ * @param envs 現在の状態環境配列
+ * @param nearAxisKey near 呼び出しキー
+ * @returns 展開後の状態環境配列
+ */
+function expandSingleNearAxis(envs: StateEnv[], nearAxisKey: string): StateEnv[] {
+  const next: StateEnv[] = [];
+  for (const env of envs) {
+    for (const flag of [false, true]) {
+      next.push({ state: env.state, nearValues: { ...env.nearValues, [nearAxisKey]: flag } });
+      if (next.length >= MAX_COMBINATIONS) return next;
+    }
+  }
+  return next;
+}
+
+/**
+ * 1. 処理名: 状態環境直積展開
+ * 2. 処理概要: 状態ドメイン配列と near 軸から全組み合わせ（上限 MAX_COMBINATIONS）を生成する
+ * 3. 実装理由: 初期状態以外の全バリエーションでの境界・重複・到達可能性を網羅検証するため
+ *
+ * @param stateDomains 状態変数ドメイン配列
+ * @param nearKeys near 呼び出しキー配列
+ * @param initialState 初期状態フォールバック
+ * @returns 展開された状態環境配列
+ */
+function expandStateEnvs(
+  stateDomains: Array<{ key: string; values: StatePrimitive[] }>,
+  nearKeys: string[],
+  initialState: Record<string, StatePrimitive>,
+): StateEnv[] {
+  let envs: StateEnv[] = [{ state: { ...initialState }, nearValues: {} }];
+  for (const domain of stateDomains) {
+    envs = expandSingleStateAxis(envs, domain.key, domain.values);
+  }
+  for (const nk of nearKeys) {
+    envs = expandSingleNearAxis(envs, nk);
+  }
+  return envs;
+}
+
+/**
+ * 1. 処理名: 安全条件式評価ヘルパー
+ * 2. 処理概要: StateEnv 上で条件式を評価し、構文エラー時は false を返す
+ * 3. 実装理由: 不正な式が混入してもバリデータ自体がクラッシュしないようにするため
+ *
+ * @param expr 条件式文字列
+ * @param env 状態環境
+ * @returns 評価結果
+ */
+function safeEvalExpr(expr: string, env: StateEnv): boolean {
+  try {
+    return evaluateExpression(expr, {
+      state: env.state,
+      player: {},
+      nearChecker: (actorType, dist) => Boolean(env.nearValues[nearKey(actorType, dist)]),
+    });
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * 1. 処理名: ドットパス上書きヘルパー
+ * 2. 処理概要: stateOverrides.patch のドット区切りキーをオブジェクトへ反映する
+ * 3. 実装理由: ランタイムの applyOverrides と同一のオーバーライド挙動を再現するため
+ *
+ * @param target 更新対象オブジェクト
+ * @param dotPath ドット区切りパス
+ * @param value 設定値
+ * @returns なし
+ */
+function applyDotPath(target: Record<string, unknown>, dotPath: string, value: unknown): void {
+  const parts = dotPath.split('.');
+  let current: Record<string, unknown> = target;
+  for (let i = 0; i < parts.length - 1; i += 1) {
+    const key = parts[i];
+    if (typeof current[key] !== 'object' || current[key] === null) {
+      current[key] = {};
+    }
+    current = current[key] as Record<string, unknown>;
+  }
+  current[parts[parts.length - 1]] = value;
+}
+
+/**
+ * 1. 処理名: コントロール幾何形状算出
+ * 2. 処理概要: 絶対座標解決済みの ControlNode からバウンディングボックスと円形情報を求める
+ * 3. 実装理由: 画面外判定・HUD重なり判定・部品重複判定を同一の幾何基準で行うため
+ *
+ * @param ctrl 絶対座標解決済みコントロール
+ * @returns 幾何形状
+ */
+function computeControlGeometry(ctrl: ControlNode): ControlGeometry {
+  const { x, y, r = 34, w, h } = ctrl.transform;
+  if (ctrl.type === 'ui_inventory_slots') {
+    const geom = computeInventorySlotPositions(ctrl.behavior, x, y, 0, w, h);
+    return { x: geom.bounds.x, y: geom.bounds.y, w: geom.bounds.w, h: geom.bounds.h, isCircle: false, r: 0 };
+  }
+  const isRect =
+    ctrl.type === 'ui_slider' ||
+    ctrl.type === 'ui_gesture_zone' ||
+    ctrl.type === 'ui_hud' ||
+    ctrl.appearance.shape === 'rect' ||
+    ctrl.appearance.shape === 'pill' ||
+    Boolean(w && h);
+  const bw = isRect ? (w ?? r * 2) : r * 2;
+  const bh = isRect ? (h ?? 32) : r * 2;
+  return { x: x - bw / 2, y: y - bh / 2, w: bw, h: bh, isCircle: !isRect, r };
+}
+
+/**
+ * 1. 処理名: コントロール上書き適用ヘルパー
+ * 2. 処理概要: 指定環境で条件を満たす stateOverrides を複製コントロールへ適用する
+ * 3. 実装理由: resolveControlInEnv の認知的複雑度を10以下に抑えるため
+ *
+ * @param ctrl 複製済みコントロール
+ * @param env 状態環境
+ * @returns なし
+ */
+function applyMatchingOverrides(ctrl: ControlNode, env: StateEnv): void {
+  for (const rule of ctrl.stateOverrides ?? []) {
+    if (!safeEvalExpr(rule.when, env)) continue;
+    for (const [dotPath, value] of Object.entries(rule.patch)) {
+      applyDotPath(ctrl as unknown as Record<string, unknown>, dotPath, value);
+    }
+  }
+}
+
+/**
+ * 1. 処理名: 状態環境下コントロール表示判定
+ * 2. 処理概要: 部品自身の visible / visibleWhen および所属レイヤーの visibleWhen を評価する
+ * 3. 実装理由: resolveControlInEnv の分岐を簡潔に保つため
+ *
+ * @param rawCtrl 元コントロール
+ * @param layerMap レイヤーIDマップ
+ * @param env 状態環境
+ * @returns 表示される場合 true
+ */
+function isVisibleInEnv(rawCtrl: ControlNode, layerMap: Map<string, UILayer>, env: StateEnv): boolean {
+  if (rawCtrl.visible === false) return false;
+  const layer = rawCtrl.layerId ? layerMap.get(rawCtrl.layerId) : undefined;
+  if (layer?.visibleWhen && !safeEvalExpr(layer.visibleWhen, env)) return false;
+  if (rawCtrl.visibleWhen && !safeEvalExpr(rawCtrl.visibleWhen, env)) return false;
+  return true;
+}
+
+/**
+ * 1. 処理名: 状態環境下コントロール解決
+ * 2. 処理概要: 指定された StateEnv における表示可否・オーバーライド・絶対座標・左利き反転を適用する
+ * 3. 実装理由: 全状態組み合わせでの配置シミュレーションを正確に行うため
+ *
+ * @param rawCtrl 元コントロール
+ * @param layerMap レイヤーIDマップ
+ * @param env 状態環境
+ * @param width キャンバス幅
+ * @param height キャンバス高さ
+ * @returns 解決済みコントロール情報（非表示時は null）
+ */
+function resolveControlInEnv(
+  rawCtrl: ControlNode,
+  layerMap: Map<string, UILayer>,
+  env: StateEnv,
+  width: number,
+  height: number,
+): LintResolvedControl | null {
+  if (!isVisibleInEnv(rawCtrl, layerMap, env)) return null;
+
+  const ctrl = JSON.parse(JSON.stringify(rawCtrl)) as ControlNode;
+  applyMatchingOverrides(ctrl, env);
+
+  const abs = toAbsolutePosition(ctrl.transform.x, ctrl.transform.y, ctrl.layer, width, height);
+  ctrl.transform.x = abs.x;
+  ctrl.transform.y = abs.y;
+  let touchArea = ctrl.behavior?.touchArea
+    ? resolveTouchArea(ctrl.behavior.touchArea, ctrl.layer, width, height)
+    : undefined;
+
+  if (env.state.leftHanded && ctrl.transform.mirrorOnLeftHanded) {
+    ctrl.transform.x = width - ctrl.transform.x;
+    if (touchArea) {
+      touchArea = { ...touchArea, x: width - (touchArea.x + touchArea.w) };
+    }
+  }
+
+  return {
+    ctrl,
+    box: computeControlGeometry(ctrl),
+    touchArea,
+    zIndex: ctrl.zIndex ?? 0,
+  };
+}
+
+/**
+ * 1. 処理名: 状態条件文字列表現生成
+ * 2. 処理概要: StateEnv の主要差分または状態値リストを読みやすい条件文字列へ整形する
+ * 3. 実装理由: エラー報告にどの状態組み合わせで発生したかを明示するため
+ *
+ * @param env 状態環境
+ * @param initialState 初期状態
+ * @returns 条件説明文字列
+ */
+function formatEnvCondition(env: StateEnv, initialState: Record<string, StatePrimitive>): string {
+  const diffs: string[] = [];
+  for (const [k, v] of Object.entries(env.state)) {
+    if (initialState[k] !== v) {
+      diffs.push(`state.${k}=${JSON.stringify(v)}`);
+    }
+  }
+  for (const [k, v] of Object.entries(env.nearValues)) {
+    if (v) diffs.push(`${k}=true`);
+  }
+  if (diffs.length > 0) return diffs.join(', ');
+  return '初期状態';
+}
+
+/**
+ * 1. 処理名: 矩形交差判定
+ * 2. 処理概要: 2つの矩形が面積を持って重なっているかを判定する
+ * 3. 実装理由: 境界接線のみのケースを誤検知せず、実際の重なりのみを検出するため
+ *
+ * @param a 矩形A
+ * @param b 矩形B
+ * @returns 重なっていれば true
+ */
+function rectsOverlap(a: RectBounds, b: RectBounds): boolean {
+  return (
+    a.x < b.x + b.w - EPSILON && a.x + a.w > b.x + EPSILON && a.y < b.y + b.h - EPSILON && a.y + a.h > b.y + EPSILON
+  );
+}
+
+/**
+ * 1. 処理名: コントロール本体衝突判定
+ * 2. 処理概要: 2つの解決済みコントロール本体（円・矩形）が重なっているか判定する
+ * 3. 実装理由: 円形ボタン同士の角領域による誤検知を防ぐため
+ *
+ * @param a 幾何形状A
+ * @param b 幾何形状B
+ * @returns 衝突していれば true
+ */
+function geometriesOverlap(a: ControlGeometry, b: ControlGeometry): boolean {
+  if (a.isCircle && b.isCircle) {
+    const cxA = a.x + a.w / 2;
+    const cyA = a.y + a.h / 2;
+    const cxB = b.x + b.w / 2;
+    const cyB = b.y + b.h / 2;
+    return Math.hypot(cxA - cxB, cyA - cyB) < a.r + b.r - EPSILON;
+  }
+  return rectsOverlap(a, b);
+}
+
+/**
+ * 1. 処理名: ルール到達可能性判定ヘルパー
+ * 2. 処理概要: 局所状態環境のいずれかで部品表示条件と上書き条件が同時に成立するか判定する
+ * 3. 実装理由: checkUnreachableOverrides の認知的複雑度を10以下に抑えるため
+ *
+ * @param ctrl 対象コントロール
+ * @param layer 所属レイヤー
+ * @param ruleWhen 上書き条件式
+ * @param localEnvs 局所状態環境配列
+ * @returns 到達可能であれば true
+ */
+function isRuleReachable(
+  ctrl: ControlNode,
+  layer: UILayer | undefined,
+  ruleWhen: string,
+  localEnvs: StateEnv[],
+): boolean {
+  return localEnvs.some((env) => {
+    if (layer?.visibleWhen && !safeEvalExpr(layer.visibleWhen, env)) return false;
+    if (ctrl.visibleWhen && !safeEvalExpr(ctrl.visibleWhen, env)) return false;
+    return safeEvalExpr(ruleWhen, env);
+  });
+}
+
+/**
+ * 1. 処理名: 単一部品到達不能オーバーライド検査
+ * 2. 処理概要: 1つの部品の stateOverrides を走査し到達不能なルールを指摘配列へ追加する
+ * 3. 実装理由: checkUnreachableOverrides の認知的複雑度を10以下に抑えるため
+ *
+ * @param ctrl 対象コントロール
+ * @param layer 所属レイヤー
+ * @param initialState 初期状態
+ * @param issues 指摘事項追加先配列
+ * @returns なし
+ */
+function checkSingleControlOverrides(
+  ctrl: ControlNode,
+  layer: UILayer | undefined,
+  initialState: Record<string, StatePrimitive>,
+  issues: LintIssue[],
+): void {
+  const localEnvs = buildLocalEnvsForControl(ctrl, layer, initialState);
+  const hint = layer?.visibleWhen
+    ? `所属レイヤー条件 "${layer.visibleWhen}" と両立するよう条件を見直すか、不要な上書きルールを削除してください。`
+    : '部品の visibleWhen 条件と矛盾しないよう見直すか、不要な上書きルールを削除してください。';
+
+  for (const rule of ctrl.stateOverrides ?? []) {
+    if (isRuleReachable(ctrl, layer, rule.when, localEnvs)) continue;
+    issues.push({
+      ruleId: RULE_UNREACHABLE,
+      severity: 'warning',
+      controlId: ctrl.id,
+      condition: rule.when,
+      message: `部品 "${ctrl.id}" の stateOverrides 条件 "${rule.when}" は表示条件と矛盾し到達不能です。`,
+      hint,
+    });
+  }
+}
+
+/**
+ * 1. 処理名: ルール1 到達不能な stateOverrides 検知
+ * 2. 処理概要: 部品および所属レイヤーの表示条件と矛盾し絶対に成立しない stateOverrides を抽出する
+ * 3. 実装理由: 発火し得ないデッドルールによる設計書とランタイムの齟齬を防ぐため
+ *
+ * @param project 対象プロジェクト
+ * @param layerMap レイヤーIDマップ
+ * @param issues 指摘事項追加先配列
+ * @returns なし
+ */
+function checkUnreachableOverrides(project: VPadProject, layerMap: Map<string, UILayer>, issues: LintIssue[]): void {
+  for (const ctrl of project.controls) {
+    if (ctrl.visible === false || !ctrl.stateOverrides?.length) continue;
+    const layer = ctrl.layerId ? layerMap.get(ctrl.layerId) : undefined;
+    checkSingleControlOverrides(ctrl, layer, project.initialState, issues);
+  }
+}
+
+/**
+ * 1. 処理名: 単一部品向け局所状態環境構築
+ * 2. 処理概要: 1つの部品とそのレイヤーが参照する変数のみに絞った直積環境を生成する
+ * 3. 実装理由: プロジェクト全体の変数数に左右されず正確に到達可能性を判定するため
+ *
+ * @param ctrl 対象コントロール
+ * @param layer 所属レイヤー
+ * @param initialState 初期状態
+ * @returns 局所状態環境配列
+ */
+function buildLocalEnvsForControl(
+  ctrl: ControlNode,
+  layer: UILayer | undefined,
+  initialState: Record<string, StatePrimitive>,
+): StateEnv[] {
+  const keys = new Set<string>();
+  const hints = new Map<string, Set<StatePrimitive>>();
+  const nearKeys = new Set<string>();
+
+  scanExpressionHints(layer?.visibleWhen, keys, hints, nearKeys);
+  scanExpressionHints(ctrl.visibleWhen, keys, hints, nearKeys);
+  for (const rule of ctrl.stateOverrides ?? []) {
+    scanExpressionHints(rule.when, keys, hints, nearKeys);
+  }
+
+  for (const key of keys) {
+    const initVal = initialState[key];
+    if (initVal !== undefined) {
+      addHintValue(hints, key, initVal);
+      if (typeof initVal === 'boolean') addHintValue(hints, key, !initVal);
+    } else if (!hints.has(key)) {
+      addHintValue(hints, key, false);
+      addHintValue(hints, key, true);
+    }
+  }
+
+  const domains = Array.from(hints.entries()).map(([key, set]) => ({ key, values: Array.from(set) }));
+  return expandStateEnvs(domains, Array.from(nearKeys), initialState);
+}
+
+/**
+ * 1. 処理名: 境界・HUD干渉収集結果型
+ * 2. 処理概要: 状態組み合わせ走査中に集約する境界外・HUD干渉マップ群をまとめる
+ * 3. 実装理由: checkBoundsAndHud から単一部品評価ヘルパーへ引数を簡潔に渡すため
+ */
+interface BoundsHudCollectors {
+  oobCanvasMap: Map<string, string[]>;
+  oobSafeMap: Map<string, string[]>;
+  hudMap: Map<string, { zoneIdx: number; conds: string[] }>;
+}
+
+/**
+ * 1. 処理名: 矩形領域はみ出し判定ヘルパー
+ * 2. 処理概要: 部品矩形が指定された境界（left/top/right/bottom）の外に出ていないか判定する
+ * 3. 実装理由: キャンバス外とセーフエリア外の判定ロジックを共通化し複雑度を下げるため
+ *
+ * @param box 部品矩形
+ * @param minX 左端許容値
+ * @param minY 上端許容値
+ * @param maxX 右端許容値
+ * @param maxY 下端許容値
+ * @returns はみ出していれば true
+ */
+function isOutsideRect(box: RectBounds, minX: number, minY: number, maxX: number, maxY: number): boolean {
+  return (
+    box.x < minX - EPSILON || box.y < minY - EPSILON || box.x + box.w > maxX + EPSILON || box.y + box.h > maxY + EPSILON
+  );
+}
+
+/**
+ * 1. 処理名: 単一部品境界・HUD評価ヘルパー
+ * 2. 処理概要: 1つの環境・1つのコントロールに対してキャンバス外・セーフエリア外・HUD干渉を判定する
+ * 3. 実装理由: checkBoundsAndHud の認知的複雑度を10以下に抑えるため
+ *
+ * @param rawCtrl 対象コントロール
+ * @param env 状態環境
+ * @param cond 発生条件文字列
+ * @param project プロジェクト設定
+ * @param layerMap レイヤーIDマップ
+ * @param collectors 収集先マップ群
+ * @returns なし
+ */
+/**
+ * 1. 処理名: 単一部品HUD干渉判定ヘルパー
+ * 2. 処理概要: ignoreHudClearance 未設定の部品が hudClearanceZones と重なっているか判定する
+ * 3. 実装理由: evaluateControlBoundsInEnv の認知的複雑度を10以下に抑えるため
+ *
+ * @param rawCtrl 対象コントロール
+ * @param box 解決済み矩形
+ * @param hudClearanceZones HUD非干渉領域配列
+ * @param cond 発生条件文字列
+ * @param hudMap HUD干渉記録マップ
+ * @returns なし
+ */
+function checkHudOverlapInEnv(
+  rawCtrl: ControlNode,
+  box: RectBounds,
+  hudClearanceZones: RectBounds[],
+  cond: string,
+  hudMap: Map<string, { zoneIdx: number; conds: string[] }>,
+): void {
+  if (rawCtrl.ignoreHudClearance || rawCtrl.type === 'ui_hud') return;
+  const hitIdx = hudClearanceZones.findIndex((z) => rectsOverlap(box, z));
+  if (hitIdx >= 0) {
+    recordHudHit(hudMap, rawCtrl.id, hitIdx, cond);
+  }
+}
+
+/**
+ * 1. 処理名: 単一部品境界・HUD評価ヘルパー
+ * 2. 処理概要: 1つの環境・1つのコントロールに対してキャンバス外・セーフエリア外・HUD干渉を判定する
+ * 3. 実装理由: checkBoundsAndHud の認知的複雑度を10以下に抑えるため
+ *
+ * @param rawCtrl 対象コントロール
+ * @param env 状態環境
+ * @param cond 発生条件文字列
+ * @param project プロジェクト設定
+ * @param layerMap レイヤーIDマップ
+ * @param collectors 収集先マップ群
+ * @returns なし
+ */
+function evaluateControlBoundsInEnv(
+  rawCtrl: ControlNode,
+  env: StateEnv,
+  cond: string,
+  project: VPadProject,
+  layerMap: Map<string, UILayer>,
+  collectors: BoundsHudCollectors,
+): void {
+  const { width: w, height: h, safeArea, hudClearanceZones } = project.canvas;
+  const resolved = resolveControlInEnv(rawCtrl, layerMap, env, w, h);
+  if (!resolved) return;
+
+  const box = resolved.box;
+  if (isOutsideRect(box, 0, 0, w, h)) {
+    pushCondition(collectors.oobCanvasMap, rawCtrl.id, cond);
+  } else if (isOutsideRect(box, safeArea.left, safeArea.top, w - safeArea.right, h - safeArea.bottom)) {
+    pushCondition(collectors.oobSafeMap, rawCtrl.id, cond);
+  }
+
+  checkHudOverlapInEnv(rawCtrl, box, hudClearanceZones, cond, collectors.hudMap);
+}
+
+/**
+ * 1. 処理名: ルール2・3 画面外およびHUD領域干渉検知
+ * 2. 処理概要: 全状態組み合わせにおいてキャンバス外・セーフエリア外・HUD禁止領域への侵入を集約検知する
+ * 3. 実装理由: layoutVariant や左利き反転時のみ発生するレイアウト破綻を網羅検知するため
+ *
+ * @param project 対象プロジェクト
+ * @param envs 状態環境配列
+ * @param layerMap レイヤーIDマップ
+ * @param issues 指摘事項追加先配列
+ * @returns なし
+ */
+function checkBoundsAndHud(
+  project: VPadProject,
+  envs: StateEnv[],
+  layerMap: Map<string, UILayer>,
+  issues: LintIssue[],
+): void {
+  const collectors: BoundsHudCollectors = {
+    oobCanvasMap: new Map<string, string[]>(),
+    oobSafeMap: new Map<string, string[]>(),
+    hudMap: new Map<string, { zoneIdx: number; conds: string[] }>(),
+  };
+
+  for (const env of envs) {
+    const cond = formatEnvCondition(env, project.initialState);
+    for (const rawCtrl of project.controls) {
+      evaluateControlBoundsInEnv(rawCtrl, env, cond, project, layerMap, collectors);
+    }
+  }
+
+  emitBoundsIssues(
+    collectors.oobCanvasMap,
+    'error',
+    'キャンバス外',
+    'transform の座標または stateOverrides を画面内に収まるよう調整してください。',
+    issues,
+  );
+  emitBoundsIssues(
+    collectors.oobSafeMap,
+    'warning',
+    'セーフエリア外',
+    'safeArea 内側に収まるよう座標または余白を調整してください。',
+    issues,
+  );
+  emitHudIssues(collectors.hudMap, issues);
+}
+
+/**
+ * 1. 処理名: 条件文字列マップ追加ヘルパー
+ * 2. 処理概要: コントロールIDをキーに発生条件文字列を重複なく追加する
+ * 3. 実装理由: 同一原因の複数状態での重複指摘を1件に集約するため
+ *
+ * @param map 収集先マップ
+ * @param id コントロールID
+ * @param cond 発生条件文字列
+ * @returns なし
+ */
+function pushCondition(map: Map<string, string[]>, id: string, cond: string): void {
+  const list = map.get(id) ?? [];
+  if (!list.includes(cond)) list.push(cond);
+  map.set(id, list);
+}
+
+/**
+ * 1. 処理名: HUD干渉記録ヘルパー
+ * 2. 処理概要: HUD非干渉領域と重なった部品IDとゾーン番号・条件を記録する
+ * 3. 実装理由: checkBoundsAndHud の認知的複雑度を10以下に抑えるため
+ *
+ * @param map 記録先マップ
+ * @param id コントロールID
+ * @param zoneIdx 干渉したゾーンの0始まりインデックス
+ * @param cond 発生条件文字列
+ * @returns なし
+ */
+function recordHudHit(
+  map: Map<string, { zoneIdx: number; conds: string[] }>,
+  id: string,
+  zoneIdx: number,
+  cond: string,
+): void {
+  const existing = map.get(id);
+  if (!existing) {
+    map.set(id, { zoneIdx, conds: [cond] });
+    return;
+  }
+  if (!existing.conds.includes(cond)) existing.conds.push(cond);
+}
+
+/**
+ * 1. 処理名: 境界はみ出し指摘出力ヘルパー
+ * 2. 処理概要: 収集された境界外マップから LintIssue を生成して追加する
+ * 3. 実装理由: 画面外エラーとセーフエリア外警告の生成処理を共通化するため
+ *
+ * @param map 条件マップ
+ * @param severity 重要度
+ * @param label 領域ラベル
+ * @param hint 修正ヒント
+ * @param issues 出力先配列
+ * @returns なし
+ */
+function emitBoundsIssues(
+  map: Map<string, string[]>,
+  severity: LintSeverity,
+  label: string,
+  hint: string,
+  issues: LintIssue[],
+): void {
+  for (const [controlId, conds] of map.entries()) {
+    issues.push({
+      ruleId: RULE_OOB,
+      severity,
+      controlId,
+      condition: formatCondSummary(conds),
+      message: `部品 "${controlId}" が${label}にはみ出しています。`,
+      hint,
+    });
+  }
+}
+
+/**
+ * 1. 処理名: HUD干渉指摘出力ヘルパー
+ * 2. 処理概要: 収集された HUD 干渉マップから LintIssue を生成して追加する
+ * 3. 実装理由: checkBoundsAndHud の複雑度を低く保つため
+ *
+ * @param map HUD干渉マップ
+ * @param issues 出力先配列
+ * @returns なし
+ */
+function emitHudIssues(map: Map<string, { zoneIdx: number; conds: string[] }>, issues: LintIssue[]): void {
+  for (const [controlId, entry] of map.entries()) {
+    issues.push({
+      ruleId: RULE_HUD,
+      severity: 'warning',
+      controlId,
+      condition: formatCondSummary(entry.conds),
+      message: `部品 "${controlId}" が hudClearanceZones (Zone ${entry.zoneIdx + 1}) と重なっています。`,
+      hint: 'HUD領域外へ移動するか、意図的な配置の場合は ignoreHudClearance: true を設定してください。',
+    });
+  }
+}
+
+/**
+ * 1. 処理名: 発生条件サマリー整形
+ * 2. 処理概要: 複数の発生条件配列を代表的な条件と件数表記にまとめる
+ * 3. 実装理由: 状態数が多い場合に指摘一覧が冗長になるのを防ぐため
+ *
+ * @param conds 条件文字列配列
+ * @returns 整形済み条件文字列
+ */
+function formatCondSummary(conds: string[]): string {
+  if (conds.length <= 1) return conds[0] ?? '初期状態';
+  return `${conds[0]} (他${conds.length - 1}状態)`;
+}
+
+/**
+ * 1. 処理名: ルール4 shapeとサイズ属性不整合検知
+ * 2. 処理概要: shape (circle/rect/pill) に必要な r / knobR / w / h の欠損・矛盾を検証する
+ * 3. 実装理由: ランタイム描画時の意図しないフォールバックやサイズ破綻を防ぐため
+ *
+ * @param project 対象プロジェクト
+ * @param issues 指摘事項追加先配列
+ * @returns なし
+ */
+function checkShapeDimensions(project: VPadProject, issues: LintIssue[]): void {
+  for (const ctrl of project.controls) {
+    if (ctrl.type === 'ui_inventory_slots') continue;
+    const shape = ctrl.appearance.shape ?? 'circle';
+    const { r, knobR, w, h } = ctrl.transform;
+
+    if (shape === 'circle') {
+      checkCircleDimensions(ctrl, r, knobR, issues);
+    } else if (shape === 'rect' || shape === 'pill') {
+      if (typeof w !== 'number' || w <= 0 || typeof h !== 'number' || h <= 0) {
+        issues.push({
+          ruleId: RULE_SHAPE,
+          severity: 'error',
+          controlId: ctrl.id,
+          message: `部品 "${ctrl.id}" は shape="${shape}" ですが、有効な transform.w / h (> 0) が不足しています。`,
+          hint: 'transform.w と transform.h に正の数値を設定するか、shape を "circle" へ変更してください。',
+        });
+      }
+    }
+  }
+}
+
+/**
+ * 1. 処理名: 円形部品サイズ検証ヘルパー
+ * 2. 処理概要: shape="circle" の部品に対する r およびスティック系 knobR の妥当性を検証する
+ * 3. 実装理由: checkShapeDimensions の認知的複雑度を10以下に抑えるため
+ *
+ * @param ctrl 対象コントロール
+ * @param r 外周半径
+ * @param knobR ノブ半径
+ * @param issues 指摘事項追加先配列
+ * @returns なし
+ */
+function checkCircleDimensions(
+  ctrl: ControlNode,
+  r: number | undefined,
+  knobR: number | undefined,
+  issues: LintIssue[],
+): void {
+  if (typeof r !== 'number' || r <= 0) {
+    issues.push({
+      ruleId: RULE_SHAPE,
+      severity: 'error',
+      controlId: ctrl.id,
+      message: `部品 "${ctrl.id}" は shape="circle" ですが、有効な transform.r (> 0) が設定されていません。`,
+      hint: 'transform.r に正の数値を設定してください。',
+    });
+    return;
+  }
+  const isStick = ctrl.type === 'ui_move_stick' || ctrl.type === 'ui_aim_stick';
+  if (isStick && (typeof knobR !== 'number' || knobR <= 0 || knobR >= r)) {
+    issues.push({
+      ruleId: RULE_SHAPE,
+      severity: 'error',
+      controlId: ctrl.id,
+      message: `スティック部品 "${ctrl.id}" の knobR (${String(knobR)}) が 0 < knobR < r (${r}) を満たしていません。`,
+      hint: 'transform.knobR に 0 より大きく transform.r 未満の数値を設定してください。',
+    });
+  }
+}
+
+/**
+ * 1. 処理名: ルール5 部品・touchArea衝突検知
+ * 2. 処理概要: 同時表示されうる同一 zIndex の部品本体同士・touchArea との重なりを検知する
+ * 3. 実装理由: 誤タップや操作優先度の曖昧さを設計段階で検知するため
+ *
+ * @param project 対象プロジェクト
+ * @param envs 状態環境配列
+ * @param layerMap レイヤーIDマップ
+ * @param touchSeverity touchArea 重なり時の重要度
+ * @param issues 指摘事項追加先配列
+ * @returns なし
+ */
+function checkControlOverlaps(
+  project: VPadProject,
+  envs: StateEnv[],
+  layerMap: Map<string, UILayer>,
+  touchSeverity: LintSeverity,
+  issues: LintIssue[],
+): void {
+  const { width: w, height: h } = project.canvas;
+  const bodyPairs = new Map<string, { a: string; b: string; conds: string[] }>();
+  const touchPairs = new Map<string, { a: string; b: string; conds: string[] }>();
+
+  for (const env of envs) {
+    const cond = formatEnvCondition(env, project.initialState);
+    const resolvedList = project.controls
+      .map((c) => resolveControlInEnv(c, layerMap, env, w, h))
+      .filter((item): item is LintResolvedControl => item !== null);
+
+    scanEnvOverlaps(resolvedList, cond, bodyPairs, touchPairs);
+  }
+
+  emitOverlapIssues(
+    bodyPairs,
+    'warning',
+    '部品本体同士が重なっています',
+    '配置座標を離すか、zIndex・表示条件(visibleWhen)を分離してください。',
+    issues,
+  );
+  emitOverlapIssues(
+    touchPairs,
+    touchSeverity,
+    'の touchArea と重なっています',
+    '意図した優先度設計であれば zIndex を調整するか info として許容してください。',
+    issues,
+  );
+}
+
+/**
+ * 1. 処理名: ペア単位衝突判定ヘルパー
+ * 2. 処理概要: 2つの解決済みコントロール間の本体衝突および touchArea 衝突を判定して記録する
+ * 3. 実装理由: scanEnvOverlaps の認知的複雑度を10以下に抑えるため
+ *
+ * @param a コントロールA
+ * @param b コントロールB
+ * @param cond 発生条件文字列
+ * @param bodyPairs 本体衝突マップ
+ * @param touchPairs touchArea衝突マップ
+ * @returns なし
+ */
+function checkPairOverlap(
+  a: LintResolvedControl,
+  b: LintResolvedControl,
+  cond: string,
+  bodyPairs: Map<string, { a: string; b: string; conds: string[] }>,
+  touchPairs: Map<string, { a: string; b: string; conds: string[] }>,
+): void {
+  if (a.zIndex !== b.zIndex) return;
+  if (a.ctrl.type === 'ui_gesture_zone' || b.ctrl.type === 'ui_gesture_zone') return;
+
+  if (geometriesOverlap(a.box, b.box)) {
+    recordPairHit(bodyPairs, a.ctrl.id, b.ctrl.id, cond);
+  }
+  if (a.touchArea && rectsOverlap(a.touchArea, b.box)) {
+    recordPairHit(touchPairs, a.ctrl.id, b.ctrl.id, cond);
+  } else if (b.touchArea && rectsOverlap(b.touchArea, a.box)) {
+    recordPairHit(touchPairs, b.ctrl.id, a.ctrl.id, cond);
+  }
+}
+
+/**
+ * 1. 処理名: 単一状態環境内ペア衝突走査
+ * 2. 処理概要: 1つの StateEnv で表示されるコントロール全ペアの本体衝突・touchArea衝突を記録する
+ * 3. 実装理由: checkControlOverlaps のネストを浅くし複雑度を抑えるため
+ *
+ * @param items 解決済みコントロール配列
+ * @param cond 発生条件文字列
+ * @param bodyPairs 本体衝突マップ
+ * @param touchPairs touchArea衝突マップ
+ * @returns なし
+ */
+function scanEnvOverlaps(
+  items: LintResolvedControl[],
+  cond: string,
+  bodyPairs: Map<string, { a: string; b: string; conds: string[] }>,
+  touchPairs: Map<string, { a: string; b: string; conds: string[] }>,
+): void {
+  for (let i = 0; i < items.length; i += 1) {
+    for (let j = i + 1; j < items.length; j += 1) {
+      checkPairOverlap(items[i], items[j], cond, bodyPairs, touchPairs);
+    }
+  }
+}
+
+/**
+ * 1. 処理名: ペア衝突記録ヘルパー
+ * 2. 処理概要: 2部品のペアキーを生成して発生条件を蓄積する
+ * 3. 実装理由: 複数状態で同じペアが重複報告されないように集約するため
+ *
+ * @param map 記録先マップ
+ * @param idA 部品AのID
+ * @param idB 部品BのID
+ * @param cond 発生条件文字列
+ * @returns なし
+ */
+function recordPairHit(
+  map: Map<string, { a: string; b: string; conds: string[] }>,
+  idA: string,
+  idB: string,
+  cond: string,
+): void {
+  const key = `${idA}::${idB}`;
+  const entry = map.get(key);
+  if (!entry) {
+    map.set(key, { a: idA, b: idB, conds: [cond] });
+    return;
+  }
+  if (!entry.conds.includes(cond)) entry.conds.push(cond);
+}
+
+/**
+ * 1. 処理名: 衝突指摘出力ヘルパー
+ * 2. 処理概要: 集約された衝突ペアマップから LintIssue を生成する
+ * 3. 実装理由: 本体衝突と touchArea 衝突のメッセージ生成を共通化するため
+ *
+ * @param map ペアマップ
+ * @param severity 重要度
+ * @param detail 状況説明文
+ * @param hint 修正ヒント
+ * @param issues 出力先配列
+ * @returns なし
+ */
+function emitOverlapIssues(
+  map: Map<string, { a: string; b: string; conds: string[] }>,
+  severity: LintSeverity,
+  detail: string,
+  hint: string,
+  issues: LintIssue[],
+): void {
+  for (const entry of map.values()) {
+    issues.push({
+      ruleId: RULE_OVERLAP,
+      severity,
+      controlId: entry.a,
+      condition: formatCondSummary(entry.conds),
+      message: `部品 "${entry.a}" と "${entry.b}" が同一 zIndex 上で${detail}。`,
+      hint,
+    });
+  }
+}
+
+/**
+ * 1. 処理名: ルール6 未定義参照・孤立定義検知
+ * 2. 処理概要: 存在しない layerId 参照および initialState 未定義の state.* キー参照を検知する
+ * 3. 実装理由: ランタイムや設計書での状態不整合・表示漏れを未然に防ぐため
+ *
+ * @param project 対象プロジェクト
+ * @param layerMap レイヤーIDマップ
+ * @param issues 指摘事項追加先配列
+ * @returns なし
+ */
+function checkUndefinedReferences(project: VPadProject, layerMap: Map<string, UILayer>, issues: LintIssue[]): void {
+  const stateKeys = new Set(Object.keys(project.initialState));
+
+  for (const layer of project.layers ?? []) {
+    checkExprStateKeys(layer.visibleWhen, stateKeys, { layerId: layer.id }, issues);
+  }
+
+  for (const ctrl of project.controls) {
+    if (ctrl.layerId && !layerMap.has(ctrl.layerId)) {
+      issues.push({
+        ruleId: RULE_UNDEF,
+        severity: 'error',
+        controlId: ctrl.id,
+        layerId: ctrl.layerId,
+        message: `部品 "${ctrl.id}" が参照する layerId "${ctrl.layerId}" が layers[] に存在しません。`,
+        hint: '存在するレイヤーIDへ変更するか、layers[] に該当レイヤーを追加してください。',
+      });
+    }
+    checkExprStateKeys(ctrl.visibleWhen, stateKeys, { controlId: ctrl.id }, issues);
+    for (const rule of ctrl.stateOverrides ?? []) {
+      checkExprStateKeys(rule.when, stateKeys, { controlId: ctrl.id }, issues);
+    }
+    checkControlActionKeys(ctrl, stateKeys, issues);
+  }
+}
+
+/**
+ * 1. 処理名: 式参照対象識別子型
+ * 2. 処理概要: 条件式が紐づくコントロールIDまたはレイヤーIDを保持する
+ * 3. 実装理由: JSDoc パラメータ定義を単一オブジェクト型として簡潔に保つため
+ */
+interface ExprTargetRef {
+  controlId?: string;
+  layerId?: string;
+}
+
+/**
+ * 1. 処理名: 式内未定義状態キー検証
+ * 2. 処理概要: 条件式中の state.<key> が initialState に存在するか検証する
+ * 3. 実装理由: タイポ等による常に false 評価となるバグを防止するため
+ *
+ * @param expr 条件式文字列
+ * @param stateKeys 定義済み状態キーセット
+ * @param target 対象要素ID情報
+ * @param issues 指摘事項追加先配列
+ * @returns なし
+ */
+function checkExprStateKeys(
+  expr: string | undefined,
+  stateKeys: Set<string>,
+  target: ExprTargetRef,
+  issues: LintIssue[],
+): void {
+  if (!expr) return;
+  for (const match of expr.matchAll(STATE_KEY_RE)) {
+    const key = match[1];
+    if (!stateKeys.has(key)) {
+      issues.push({
+        ruleId: RULE_UNDEF,
+        severity: 'error',
+        controlId: target.controlId,
+        layerId: target.layerId,
+        condition: expr,
+        message: `条件式 "${expr}" が参照する "state.${key}" は initialState に未定義です。`,
+        hint: `initialState に "${key}" の初期値を追加するか、正しい状態キー名に修正してください。`,
+      });
+    }
+  }
+}
+
+/**
+ * 1. 処理名: アクション内未定義状態キー検証
+ * 2. 処理概要: コントロールの actions および menuItems 内の状態操作キーが initialState に存在するか検証する
+ * 3. 実装理由: メニュー操作やボタン押下で未定義キーを書き換えてしまう不整合を防ぐため
+ *
+ * @param ctrl 対象コントロール
+ * @param stateKeys 定義済み状態キーセット
+ * @param issues 指摘事項追加先配列
+ * @returns なし
+ */
+function checkControlActionKeys(ctrl: ControlNode, stateKeys: Set<string>, issues: LintIssue[]): void {
+  const bindings: Array<{ label: string; binding: ActionBinding | undefined }> = Object.entries(ctrl.actions ?? {}).map(
+    ([trigger, binding]) => ({ label: `actions.${trigger}`, binding }),
+  );
+
+  for (const item of ctrl.behavior?.menuItems ?? []) {
+    bindings.push({ label: `menuItems.${item.id}`, binding: item.action });
+  }
+
+  for (const { label, binding } of bindings) {
+    if (!binding || !STATE_MUTATING_ACTIONS.has(binding.type)) continue;
+    const key = binding.params?.key;
+    if (typeof key !== 'string' || !stateKeys.has(key)) {
+      issues.push({
+        ruleId: RULE_UNDEF,
+        severity: 'error',
+        controlId: ctrl.id,
+        message: `部品 "${ctrl.id}" の ${label} (${binding.type}) が参照する状態キー "${String(key)}" が initialState に未定義です。`,
+        hint: 'initialState に対象キーを追加するか、params.key を正しい状態キーに修正してください。',
+      });
+    }
+  }
+}
+
+/**
+ * 1. 処理名: プロジェクト静的バリデーション実行
+ * 2. 処理概要: VPadProject に対して6種の静的チェックルールを実行しレポートを返す
+ * 3. 実装理由: 設計書出力前およびエディタ編集中にレイアウト・状態・参照の矛盾を自動検知するため
+ *
+ * @param project 検証対象の VPadProject
+ * @param options バリデーション調整オプション
+ * @returns 指摘事項一覧と集計サマリーを含む LintReport
+ */
+export function lintProject(project: VPadProject, options: LintOptions = {}): LintReport {
+  const issues: LintIssue[] = [];
+  const layerMap = new Map<string, UILayer>();
+  for (const layer of project.layers ?? []) {
+    layerMap.set(layer.id, layer);
+  }
+
+  const { stateDomains, nearKeys } = collectProjectAxes(project);
+  const envs = expandStateEnvs(stateDomains, nearKeys, project.initialState);
+
+  checkUndefinedReferences(project, layerMap, issues);
+  checkShapeDimensions(project, issues);
+  checkUnreachableOverrides(project, layerMap, issues);
+  checkBoundsAndHud(project, envs, layerMap, issues);
+  checkControlOverlaps(project, envs, layerMap, options.touchAreaOverlapSeverity ?? 'info', issues);
+
+  const errorCount = issues.filter((i) => i.severity === 'error').length;
+  const warningCount = issues.filter((i) => i.severity === 'warning').length;
+  const infoCount = issues.filter((i) => i.severity === 'info').length;
+
+  return {
+    issues,
+    summary: {
+      errorCount,
+      warningCount,
+      infoCount,
+      passed: errorCount === 0,
+    },
+  };
+}
