@@ -14,7 +14,7 @@ import type {
   MoveStickMode,
   UILayer,
 } from '../schema/types.ts';
-import { resolveOrientedCanvasSize } from './canvasGeometry.ts';
+import { computeSafeAreaFitTransform, resolveOrientedCanvasSize } from './canvasGeometry.ts';
 import { useEditorStore } from './store/editorStore.ts';
 
 const ACTOR_TYPE_LABELS: Record<ActorType, string> = {
@@ -440,6 +440,64 @@ function ActorInspector(props: ActorInspectorProps) {
   );
 }
 
+const ANCHOR_GRID_ITEMS: ReadonlyArray<{ value: ControlLayer; icon: string; label: string }> = [
+  { value: 'top-left', icon: '↖', label: '左上起点' },
+  { value: 'top-center', icon: '↑', label: '中央上起点' },
+  { value: 'top-right', icon: '↗', label: '右上起点' },
+  { value: 'middle-left', icon: '←', label: '左中央起点' },
+  { value: 'middle-center', icon: '•', label: '中心起点' },
+  { value: 'middle-right', icon: '→', label: '右中央起点' },
+  { value: 'left', icon: '↙', label: '左下起点' },
+  { value: 'center', icon: '↓', label: '中央下起点' },
+  { value: 'right', icon: '↘', label: '右下起点' },
+];
+
+/**
+ * 1. 処理名: 配置起点アンカー3×3選択パネルプロパティ型
+ * 2. 処理概要: 現在の配置起点と変更コールバックを受け取る
+ * 3. 実装理由: ControlInspector の複雑度を抑えつつ 3×3 パネルを独立させるため
+ */
+interface AnchorGridPickerProps {
+  value: ControlLayer;
+  onChange: (nextLayer: ControlLayer) => void;
+}
+
+/**
+ * 1. 処理名: 配置起点アンカー3×3選択パネル
+ * 2. 処理概要: 上中下×左中央右の9起点を 3×3 グリッドのボタンパネルとして表示・切替する
+ * 3. 実装理由: 配置起点の画面上での位置関係を直感的に選択できるようにするため
+ *
+ * @param props AnchorGridPickerProps
+ * @returns JSX要素
+ */
+function AnchorGridPicker(props: AnchorGridPickerProps) {
+  const { value, onChange } = props;
+  return (
+    <div className="grid grid-cols-3 gap-1">
+      {ANCHOR_GRID_ITEMS.map((item) => {
+        const active = value === item.value;
+        return (
+          <button
+            key={item.value}
+            type="button"
+            aria-pressed={active}
+            title={`${item.label} (${item.value})`}
+            onClick={() => onChange(item.value)}
+            className={`flex items-center justify-center gap-1 rounded border px-1.5 py-1 text-[10px] transition-colors ${
+              active
+                ? 'border-sky-400 bg-sky-600/35 font-semibold text-sky-100'
+                : 'border-slate-700 bg-slate-800/80 text-slate-300 hover:border-slate-500 hover:text-white'
+            }`}
+          >
+            <span>{item.icon}</span>
+            <span className="truncate">{item.label.replace('起点', '')}</span>
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
 /**
  * 1. 処理名: インベントリスロット詳細設定プロパティ型
  * 2. 処理概要: インベントリスロットの設定UIに必要なコントロールと更新関数を受け取る
@@ -504,6 +562,52 @@ function InventoryBehaviorEditor(props: InventoryBehaviorEditorProps) {
           />
         </Field>
       </div>
+
+      <div className="grid grid-cols-2 gap-2">
+        <Field label="全体幅 (W px)">
+          <input
+            type="number"
+            min={32}
+            max={760}
+            className={INPUT_CLS}
+            value={control.transform.w ?? computeInventoryBarWidth(beh.visibleSlots ?? 4, control.transform.h ?? 52)}
+            onChange={(e) => {
+              const nextW = Math.max(32, Math.round(Number(e.target.value) || 32));
+              onUpdateControl(control.id, {
+                transform: { ...control.transform, w: nextW },
+              });
+            }}
+          />
+        </Field>
+        <Field label="全体高さ / スロット基準 (H px)">
+          <input
+            type="number"
+            min={32}
+            max={140}
+            className={INPUT_CLS}
+            value={control.transform.h ?? 52}
+            onChange={(e) => {
+              const nextH = Math.max(32, Math.min(140, Math.round(Number(e.target.value) || 52)));
+              const nextW = computeInventoryBarWidth(beh.visibleSlots ?? 4, nextH);
+              onUpdateControl(control.id, {
+                transform: { ...control.transform, h: nextH, w: nextW },
+              });
+            }}
+          />
+        </Field>
+      </div>
+      <button
+        type="button"
+        onClick={() => {
+          const nextW = computeInventoryBarWidth(beh.visibleSlots ?? 4, control.transform.h ?? 52);
+          onUpdateControl(control.id, {
+            transform: { ...control.transform, w: nextW },
+          });
+        }}
+        className="w-full rounded border border-slate-700 bg-slate-800 px-2 py-1 text-[10px] text-slate-300 hover:border-sky-500 hover:text-white"
+      >
+        幅を表示スロット数に自動調整
+      </button>
 
       <Field label="配置形状 (slotLayout)">
         <select
@@ -662,6 +766,61 @@ function ControlActionFields(props: ControlActionFieldsProps) {
 }
 
 /**
+ * 1. 処理名: z-index・前後移動フィールドプロパティ型
+ * 2. 処理概要: コントロールの zIndex 数値変更と最前面・最背面移動のコールバックを定義する
+ * 3. 実装理由: ControlInspector の認知的複雑度を低く保つため
+ */
+interface ZIndexFieldProps {
+  zIndex: number;
+  onChangeZIndex: (next: number) => void;
+  onBringToFront: () => void;
+  onSendToBack: () => void;
+}
+
+/**
+ * 1. 処理名: z-index・前後移動フィールドコンポーネント
+ * 2. 処理概要: z-index の直接数値入力と「最前面へ」「最背面へ」ボタンを描画する
+ * 3. 実装理由: すべての部品で重なり順を数値とワンクリック操作の両方から調整できるようにするため
+ *
+ * @param props ZIndexFieldProps
+ * @returns JSX要素
+ */
+function ZIndexField(props: ZIndexFieldProps) {
+  const { zIndex, onChangeZIndex, onBringToFront, onSendToBack } = props;
+  return (
+    <Field label="z-index（重なり順）">
+      <div className="flex items-center gap-1">
+        <input
+          type="number"
+          className={INPUT_CLS}
+          value={zIndex}
+          onChange={(e) => {
+            const parsed = Number(e.target.value);
+            onChangeZIndex(Number.isFinite(parsed) ? Math.round(parsed) : 0);
+          }}
+        />
+        <button
+          type="button"
+          onClick={onBringToFront}
+          className="shrink-0 rounded border border-slate-700 bg-slate-800 px-2 py-1 text-[10px] text-slate-200 hover:border-sky-500 hover:text-white"
+          title="他のすべての部品より手前へ移動"
+        >
+          最前面へ
+        </button>
+        <button
+          type="button"
+          onClick={onSendToBack}
+          className="shrink-0 rounded border border-slate-700 bg-slate-800 px-2 py-1 text-[10px] text-slate-200 hover:border-sky-500 hover:text-white"
+          title="他のすべての部品より奥へ移動"
+        >
+          最背面へ
+        </button>
+      </div>
+    </Field>
+  );
+}
+
+/**
  * 1. 処理名: コントロールインスペクタ
  * 2. 処理概要: 選択中の ControlNode の配置アンカー・所属レイヤー・座標・外観・挙動・アクション・オーバーライドを編集する
  * 3. 実装理由: 部品の全プロパティを右ペインから型安全に編集できるようにするため
@@ -674,6 +833,9 @@ function ControlInspector(props: ControlInspectorProps) {
   const updateControl = useEditorStore((s) => s.updateControl);
   const changeControlLayer = useEditorStore((s) => s.changeControlLayer);
   const changeControlLayerId = useEditorStore((s) => s.changeControlLayerId);
+  const bringControlToFront = useEditorStore((s) => s.bringControlToFront);
+  const sendControlToBack = useEditorStore((s) => s.sendControlToBack);
+  const canvas = useEditorStore((s) => s.draftDocument.canvas);
   const t = control.transform;
   const app = control.appearance;
   const beh = control.behavior ?? {};
@@ -711,19 +873,17 @@ function ControlInspector(props: ControlInspectorProps) {
           </select>
         </Field>
         <Field label="配置起点アンカー">
-          <select
-            className={INPUT_CLS}
+          <AnchorGridPicker
             value={control.layer ?? 'left'}
-            onChange={(e) => changeControlLayer(control.id, e.target.value as ControlLayer)}
-          >
-            <option value="left">左側起点 (左下)</option>
-            <option value="center">中央起点 (中央下)</option>
-            <option value="right">右側起点 (右下)</option>
-            <option value="top-left">左上起点 (左上)</option>
-            <option value="top-center">中央上起点 (中央上)</option>
-            <option value="top-right">右上起点 (右上)</option>
-          </select>
+            onChange={(nextLayer) => changeControlLayer(control.id, nextLayer)}
+          />
         </Field>
+        <ZIndexField
+          zIndex={control.zIndex ?? 0}
+          onChangeZIndex={(nextZ) => updateControl(control.id, { zIndex: nextZ })}
+          onBringToFront={() => bringControlToFront(control.id)}
+          onSendToBack={() => sendControlToBack(control.id)}
+        />
         <div className="grid grid-cols-2 gap-2">
           <Field label="X (起点相対)">
             <input
@@ -766,6 +926,18 @@ function ControlInspector(props: ControlInspectorProps) {
                 onChange={(e) => patchTransform({ h: Number(e.target.value) || undefined })}
               />
             </div>
+            {control.type === 'ui_gesture_zone' && (
+              <button
+                type="button"
+                onClick={() => {
+                  patchTransform(computeSafeAreaFitTransform(canvas, control.layer));
+                  sendControlToBack(control.id);
+                }}
+                className="mt-1 w-full rounded border border-sky-700/60 bg-sky-900/30 px-2 py-1 text-[10px] text-sky-200 hover:border-sky-500 hover:bg-sky-800/40"
+              >
+                画面にフィット (SafeArea)
+              </button>
+            )}
           </Field>
         </div>
         <label className="flex items-center gap-2 text-xs text-slate-300">
@@ -966,7 +1138,7 @@ export function PropertyPanel() {
   const selectedControl = selection.kind === 'control' ? controls.find((c) => c.id === selection.ids[0]) : undefined;
 
   return (
-    <aside className="w-76 shrink-0 overflow-y-auto border-l border-slate-800 bg-slate-900/95 p-3 text-xs">
+    <aside className="w-76 shrink-0 overflow-y-auto border-l border-slate-800 bg-slate-900/95 p-3 pb-[50vh] text-xs">
       {isRunning ? (
         <div className="rounded border border-amber-500/40 bg-amber-500/10 p-3 text-amber-200">
           実行モード中です。「■ 停止」を押すと編集プロパティへ復帰します。

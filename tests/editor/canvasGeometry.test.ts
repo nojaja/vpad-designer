@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'vitest';
 import {
   computeFittedCanvasSize,
+  computeSafeAreaFitTransform,
   computeSmartSnap,
   getControlBox,
   hitTestEditorElements,
@@ -8,7 +9,8 @@ import {
   snapValue,
 } from '../../src/editor/canvasGeometry.ts';
 import { toAbsolutePosition } from '../../src/schema/layout.ts';
-import { createEmptyProject } from '../../src/schema/presets.ts';
+import { lintProject } from '../../src/schema/linter.ts';
+import { createDefaultControl, createEmptyProject } from '../../src/schema/presets.ts';
 
 describe('canvasGeometry', () => {
   test('コントロールのバウンディングボックスとヒット判定がレイヤー起点で動作する', () => {
@@ -103,4 +105,44 @@ describe('canvasGeometry', () => {
       );
     },
   );
+
+  test('zIndex 降順でヒット判定され、全面ジェスチャーがあっても手前の部品とアクターを選択できる', () => {
+    const project = createEmptyProject();
+    const { width, height } = project.canvas;
+    const ctrl = project.controls[0];
+    const absCtrl = toAbsolutePosition(ctrl.transform.x, ctrl.transform.y, ctrl.layer, width, height);
+    const actor = project.actors[0];
+
+    const gesture = createDefaultControl('ui_gesture_zone', 0, 0, 'gesture_full', 'middle-center');
+    gesture.transform.w = width;
+    gesture.transform.h = height;
+    gesture.zIndex = -1;
+
+    const controls = [...project.controls, gesture];
+    expect(hitTestEditorElements(absCtrl.x, absCtrl.y, controls, project.actors, width, height)).toEqual({
+      kind: 'control',
+      id: ctrl.id,
+    });
+    expect(hitTestEditorElements(actor.x, actor.y, controls, project.actors, width, height)).toEqual({
+      kind: 'actor',
+      id: actor.id,
+    });
+    expect(hitTestEditorElements(width / 2, 20, controls, project.actors, width, height)).toEqual({
+      kind: 'control',
+      id: 'gesture_full',
+    });
+  });
+
+  test('computeSafeAreaFitTransform で全面ジェスチャーをフィットさせてもキャンバス外・SafeArea外にならない', () => {
+    const project = createEmptyProject();
+    const gesture = createDefaultControl('ui_gesture_zone', 0, 0, 'gesture_safe', 'middle-center');
+    const fit = computeSafeAreaFitTransform(project.canvas, gesture.layer);
+    gesture.transform = { ...gesture.transform, ...fit };
+    gesture.ignoreHudClearance = true;
+    project.controls.push(gesture);
+
+    const report = lintProject(project);
+    const oobIssues = report.issues.filter((i) => i.controlId === 'gesture_safe');
+    expect(oobIssues).toHaveLength(0);
+  });
 });

@@ -82,9 +82,9 @@ describe('editorStore', () => {
     store.toggleDisplayOption('showGrid');
     expect(useEditorStore.getState().displayOptions.showGrid).toBe(false);
 
-    const initialNotch = useEditorStore.getState().displayOptions.showNotch;
-    store.toggleDisplayOption('showNotch');
-    expect(useEditorStore.getState().displayOptions.showNotch).toBe(!initialNotch);
+    const initialSafeArea = useEditorStore.getState().displayOptions.showSafeArea;
+    store.toggleDisplayOption('showSafeArea');
+    expect(useEditorStore.getState().displayOptions.showSafeArea).toBe(!initialSafeArea);
   });
 
   test('ui_hud を追加すると自動的に HUD レイヤーに配置される', () => {
@@ -202,5 +202,41 @@ describe('editorStore', () => {
     const updated = useEditorStore.getState().draftDocument;
     expect(updated.initialState).toEqual({ leftHanded: false });
     expect(updated.stateMeta).toEqual({ leftHanded: { owner: 'external' } });
+  });
+
+  test('最前面/最背面・ドラッグ並び替え・アクター一括表示切替が動作する', () => {
+    const store = useEditorStore.getState();
+    store.addControl('ui_gesture_zone', 380, 220);
+    const controls = useEditorStore.getState().draftDocument.controls;
+    const firstId = controls[0].id;
+    const gestureId = controls[controls.length - 1].id;
+
+    store.sendControlToBack(gestureId);
+    let current = useEditorStore.getState().draftDocument.controls;
+    expect(current[0].id).toBe(gestureId);
+    expect((current[0].zIndex ?? 0) < (current[1].zIndex ?? 0)).toBe(true);
+
+    store.bringControlToFront(firstId);
+    current = useEditorStore.getState().draftDocument.controls;
+    const last = current[current.length - 1];
+    expect(last.id).toBe(firstId);
+    expect((last.zIndex ?? 0) > (current[0].zIndex ?? 0)).toBe(true);
+
+    store.moveControlOrder(last.id, gestureId);
+    current = useEditorStore.getState().draftDocument.controls;
+    expect(current[0].id).toBe(firstId);
+
+    store.addActor('actor_enemy', 200, 200);
+    const actorsBefore = useEditorStore.getState().draftDocument.actors;
+    expect(actorsBefore.length).toBeGreaterThanOrEqual(2);
+    const a0 = actorsBefore[0].id;
+    const a1 = actorsBefore[1].id;
+    store.moveActorOrder(a1, a0);
+    expect(useEditorStore.getState().draftDocument.actors[0].id).toBe(a1);
+
+    store.toggleAllActorsVisible();
+    expect(useEditorStore.getState().draftDocument.actors.every((a) => a.visible === false)).toBe(true);
+    store.toggleAllActorsVisible();
+    expect(useEditorStore.getState().draftDocument.actors.every((a) => a.visible === true)).toBe(true);
   });
 });

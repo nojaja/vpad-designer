@@ -18,12 +18,12 @@ export interface ToolbarProps {
   onOpenShareModal: () => void;
 }
 
-const DISPLAY_TOGGLES: Array<{ key: keyof EditorDisplayOptions; label: string }> = [
+const DISPLAY_TOGGLES: Array<{ key: keyof EditorDisplayOptions; label: string; title?: string }> = [
   { key: 'showGrid', label: 'グリッド' },
   { key: 'showThumbZone', label: 'サムゾーン' },
   { key: 'showAnnotations', label: '設計注釈' },
-  { key: 'showHud', label: 'HUD' },
-  { key: 'showNotch', label: 'ノッチ' },
+  { key: 'showHud', label: 'HUD', title: 'Game HUD 表示切替' },
+  { key: 'showSafeArea', label: 'Safe Area', title: 'Safe Area / Safe Area Insets / ノッチ表示切替' },
 ];
 
 /**
@@ -158,6 +158,7 @@ export function Toolbar(props: ToolbarProps) {
               key={item.key}
               type="button"
               onClick={() => toggleDisplayOption(item.key)}
+              title={item.title ?? item.label}
               className={`${btnBase} ${active ? 'bg-slate-700 text-sky-300 ring-1 ring-sky-500/50' : 'bg-slate-800 text-slate-400 hover:text-slate-200'}`}
             >
               {item.label}
@@ -169,11 +170,20 @@ export function Toolbar(props: ToolbarProps) {
 
         <button
           type="button"
-          onClick={(e) => void handleSave(e.shiftKey)}
-          title="保存 (Ctrl+S) / Shift+クリックで別名保存"
+          onClick={() => void handleSave(false)}
+          title="上書き保存 (Ctrl+S)"
           className={`${btnBase} ${btnDefault}`}
         >
-          保存
+          上書き
+        </button>
+
+        <button
+          type="button"
+          onClick={() => void handleSave(true)}
+          title="名前を付けて保存"
+          className={`${btnBase} ${btnDefault}`}
+        >
+          別名保存
         </button>
 
         <button

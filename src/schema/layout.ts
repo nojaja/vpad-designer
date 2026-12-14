@@ -11,12 +11,15 @@ export interface Point2D {
 }
 
 const LAYER_ANCHOR_FACTORS: Record<ControlLayer, { xFactor: number; yFactor: number }> = {
-  left: { xFactor: 0, yFactor: 1 },
-  center: { xFactor: 0.5, yFactor: 1 },
-  right: { xFactor: 1, yFactor: 1 },
   'top-left': { xFactor: 0, yFactor: 0 },
   'top-center': { xFactor: 0.5, yFactor: 0 },
   'top-right': { xFactor: 1, yFactor: 0 },
+  'middle-left': { xFactor: 0, yFactor: 0.5 },
+  'middle-center': { xFactor: 0.5, yFactor: 0.5 },
+  'middle-right': { xFactor: 1, yFactor: 0.5 },
+  left: { xFactor: 0, yFactor: 1 },
+  center: { xFactor: 0.5, yFactor: 1 },
+  right: { xFactor: 1, yFactor: 1 },
 };
 
 /**
@@ -202,8 +205,8 @@ export function inferLayerFromX(absX: number, width: number): ControlLayer {
 
 /**
  * 1. 処理名: ドロップXY座標からのレイヤー推定
- * 2. 処理概要: キャンバス上のX/Y座標から上下6起点のいずれのレイヤーに属すべきかを判定する
- * 3. 実装理由: 上部HUD付近へのD&D追加時に上側アンカー（top-left/top-center/top-right）を自動割り当てするため
+ * 2. 処理概要: キャンバス上のX/Y座標から9起点（上中下×左中央右）のいずれのレイヤーに属すべきかを判定する
+ * 3. 実装理由: D&D追加時にドロップ位置に最も自然な配置起点アンカーを自動割り当てするため
  *
  * @param absX キャンバス絶対X座標
  * @param absY キャンバス絶対Y座標
@@ -213,10 +216,17 @@ export function inferLayerFromX(absX: number, width: number): ControlLayer {
  */
 export function inferLayerFromPoint(absX: number, absY: number, width: number, height: number): ControlLayer {
   const horiz = inferLayerFromX(absX, width);
-  if (absY >= height * 0.4) return horiz;
-  if (horiz === 'left') return 'top-left';
-  if (horiz === 'right') return 'top-right';
-  return 'top-center';
+  if (absY < height * 0.35) {
+    if (horiz === 'left') return 'top-left';
+    if (horiz === 'right') return 'top-right';
+    return 'top-center';
+  }
+  if (absY > height * 0.65) {
+    return horiz;
+  }
+  if (horiz === 'left') return 'middle-left';
+  if (horiz === 'right') return 'middle-right';
+  return 'middle-center';
 }
 
 /**
@@ -582,4 +592,60 @@ export function computeNotchRect(
   const x = isPortrait ? (width - w) / 2 : 8;
   const y = isPortrait ? 8 : (height - h) / 2;
   return { x, y, w, h, radius: Math.min(w, h) / 2 };
+}
+
+/**
+ * 1. 処理名: サムゾーン（親指可動域）仕様型
+ * 2. 処理概要: 親指付け根のピボット座標と快適・ストレッチ到達半径を保持する
+ * 3. 実装理由: 縦持ち（片手）・横持ち（両手）の人間工学モデルを純粋関数で算出・検証するため
+ */
+export interface ThumbZoneSpec {
+  originX: number;
+  originY: number;
+  comfortR: number;
+  stretchR: number;
+}
+
+/**
+ * 1. 処理名: サムゾーン（親指可動域）算出
+ * 2. 処理概要: 画面サイズと向き（縦/横）に応じた親指付け根ピボットと快適・ストレッチ到達半径を算出する
+ * 3. 実装理由: 端末の縦横やサイズ差に応じて、実際のグリップ位置と親指長の上限に即したサムゾーンを表示するため
+ *
+ * @param width キャンバス幅
+ * @param height キャンバス高さ
+ * @param isPortrait 縦持ちフラグ
+ * @returns サムゾーン定義配列（縦持ち=右手片手1基点、横持ち=左右両手2基点）
+ */
+export function computeThumbZoneSpecs(width: number, height: number, isPortrait: boolean): ThumbZoneSpec[] {
+  if (isPortrait) {
+    // 縦持ち片手操作: 右手親指の付け根（端末右下ベゼル付近）をピボットに、画面幅基準＋物理親指長上限で算出
+    const comfortR = Math.min(width * 0.68, 290);
+    const stretchR = Math.min(width * 0.98, 410);
+    return [
+      {
+        originX: width * 0.98,
+        originY: height * 0.91,
+        comfortR,
+        stretchR,
+      },
+    ];
+  }
+  // 横持ち両手操作: 左右端グリップ位置（下端から約14%上・ベゼル端）をピボットに、短辺基準＋上限クランプで算出
+  const comfortR = Math.min(height * 0.48, width * 0.28, 230);
+  const stretchR = Math.min(height * 0.68, width * 0.39, 320);
+  const originY = height * 0.86;
+  return [
+    {
+      originX: width * 0.015,
+      originY,
+      comfortR,
+      stretchR,
+    },
+    {
+      originX: width * 0.985,
+      originY,
+      comfortR,
+      stretchR,
+    },
+  ];
 }
