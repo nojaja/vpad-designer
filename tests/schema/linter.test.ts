@@ -309,6 +309,37 @@ describe('lintProject', () => {
         (i) => i.ruleId === 'always-true-state-override' && i.controlId === 'btn_test' && i.severity === 'info',
       ),
     ).toBe(true);
+    expect(
+      report.issues.some(
+        (i) => i.ruleId === 'redundant-state-condition' && i.controlId === 'btn_test' && i.severity === 'info',
+      ),
+    ).toBe(true);
+  });
+
+  it('新規ルール: holdable-action-mismatch と hitbox-overlap を検知する', () => {
+    const project = createBaseProject();
+    project.controls.push(
+      makeButton('btn_hold_no_flag', {
+        transform: { x: 100, y: -100, r: 24 },
+        actions: { onHold: { type: 'handbrake' } },
+      }),
+      makeButton('btn_flag_no_hold', {
+        transform: { x: 154, y: -100, r: 24 },
+        behavior: { holdable: true },
+        actions: { onPress: { type: 'jump' } },
+      }),
+    );
+
+    const report = lintProject(project);
+    const mismatches = report.issues.filter((i) => i.ruleId === 'holdable-action-mismatch');
+    expect(mismatches).toHaveLength(2);
+    expect(mismatches.every((i) => i.severity === 'warning')).toBe(true);
+
+    // 中心間距離 54px、半径24+24=48px なので本体は重ならないが、+6px拡張（30+30=60px）では重なる
+    const hitboxIssues = report.issues.filter((i) => i.ruleId === 'hitbox-overlap');
+    expect(hitboxIssues.length).toBeGreaterThanOrEqual(1);
+    expect(hitboxIssues[0]?.severity).toBe('info');
+    expect(report.issues.some((i) => i.ruleId === RULE_CONTROL_OVERLAP)).toBe(false);
   });
 
   it('12-gamepad-throttle.vpad.json の control-overlap 警告すべてに発生条件と重複量(px)が含まれる', () => {

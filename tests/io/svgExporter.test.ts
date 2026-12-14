@@ -77,4 +77,29 @@ describe('svgExporter', () => {
     expect(svgVehicle).toContain('id="ctrl_gas"');
     expect(svgVehicle).toContain('GAS');
   });
+
+  test('ui_inventory_slots の水平レイアウトでコンテナ外枠・clipPath・スクロールインジケータを出力する', () => {
+    const base = createEmptyProject();
+    const project: VPadProject = {
+      ...base,
+      controls: [
+        {
+          id: 'inv_clip',
+          type: 'ui_inventory_slots',
+          name: 'アイテム欄',
+          layer: 'right',
+          transform: { x: -90, y: -40, w: 148, h: 52 },
+          appearance: { shape: 'rect', label: 'INV' },
+          behavior: { visibleSlots: 3, maxSlots: 6, slotLayout: 'horizontal' },
+          actions: { onTap: { type: 'select_inventory_slot' } },
+        },
+      ],
+    };
+
+    const svg = generateControlsSvg(project);
+    expect(svg).toContain('<clipPath id="clip-inv_clip">');
+    expect(svg).toContain('clip-path="url(#clip-inv_clip)"');
+    expect(svg).toContain('width="148.0" height="52.0"');
+    expect(svg).toContain('3/6 ›');
+  });
 });

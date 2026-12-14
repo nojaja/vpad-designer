@@ -377,11 +377,12 @@ export type StateOwner = 'vpad' | 'game' | 'external';
 
 /**
  * 1. 処理名: 状態変数メタデータ型
- * 2. 処理概要: initialState 各キーの所有権（owner）および補足説明を保持する
- * 3. 実装理由: ゲーム側SSOT状態や外部設定画面からの注入状態をスキーマ上で宣言可能にするため
+ * 2. 処理概要: initialState 各キーの所有権（owner）・許容値域（allowedValues）・補足説明を保持する
+ * 3. 実装理由: ゲーム側SSOT状態や外部設定画面からの注入状態・値域をスキーマ上で宣言可能にするため
  */
 export interface StateVariableMeta {
   owner?: StateOwner;
+  allowedValues?: StatePrimitive[];
   description?: string;
 }
 

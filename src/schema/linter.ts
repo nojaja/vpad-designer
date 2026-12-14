@@ -17,6 +17,7 @@ export type LintSeverity = 'error' | 'warning' | 'info';
 export type LintRuleId =
   | 'unreachable-state-override'
   | 'always-true-state-override'
+  | 'redundant-state-condition'
   | 'unreachable-layer'
   | 'untriggered-state'
   | 'unused-state'
@@ -24,7 +25,9 @@ export type LintRuleId =
   | 'safe-area-breach'
   | 'hud-clearance-overlap'
   | 'invalid-shape-dimensions'
+  | 'holdable-action-mismatch'
   | 'control-overlap'
+  | 'hitbox-overlap'
   | 'undefined-reference';
 
 /**
@@ -114,6 +117,7 @@ const EPSILON = 0.01;
 const STATE_MUTATING_ACTIONS = new Set(['set_state', 'toggle_state', 'cycle_state']);
 const RULE_UNREACHABLE: LintRuleId = 'unreachable-state-override';
 const RULE_ALWAYS_TRUE_OVERRIDE: LintRuleId = 'always-true-state-override';
+const RULE_REDUNDANT_STATE: LintRuleId = 'redundant-state-condition';
 const RULE_UNREACHABLE_LAYER: LintRuleId = 'unreachable-layer';
 const RULE_UNTRIGGERED_STATE: LintRuleId = 'untriggered-state';
 const RULE_UNUSED_STATE: LintRuleId = 'unused-state';
@@ -121,7 +125,9 @@ const RULE_OOB: LintRuleId = 'out-of-bounds';
 const RULE_SAFE_AREA_BREACH: LintRuleId = 'safe-area-breach';
 const RULE_HUD: LintRuleId = 'hud-clearance-overlap';
 const RULE_SHAPE: LintRuleId = 'invalid-shape-dimensions';
+const RULE_HOLDABLE_MISMATCH: LintRuleId = 'holdable-action-mismatch';
 const RULE_OVERLAP: LintRuleId = 'control-overlap';
+const RULE_HITBOX_OVERLAP: LintRuleId = 'hitbox-overlap';
 const RULE_UNDEF: LintRuleId = 'undefined-reference';
 
 const BUILTIN_STATE_ACTIONS: Record<string, string> = {
@@ -691,8 +697,31 @@ function isRuleAlwaysTrue(
 }
 
 /**
+ * 1. 処理名: レイヤーステート制約下の恒真判定ヘルパー
+ * 2. 処理概要: 所属レイヤーの visibleInStates が限定されており、その下で条件式が常に真となるか判定する
+ * 3. 実装理由: レイヤーで既に絞られているステートを stateOverrides で重複判定する冗長ルールを検知するため
+ *
+ * @param layer 所属レイヤー
+ * @param ruleWhen 上書き条件式
+ * @param localEnvs 局所状態環境配列
+ * @returns レイヤー制約下で恒真であれば true
+ */
+function isRedundantStateCondition(layer: UILayer | undefined, ruleWhen: string, localEnvs: StateEnv[]): boolean {
+  if (!layer?.visibleInStates?.length || !/\bstate\.currentState\b/.test(ruleWhen)) {
+    return false;
+  }
+  let matchedCount = 0;
+  for (const env of localEnvs) {
+    if (!isLayerStateMatched(layer, env)) continue;
+    matchedCount += 1;
+    if (!safeEvalExpr(ruleWhen, env)) return false;
+  }
+  return matchedCount > 0;
+}
+
+/**
  * 1. 処理名: 単一部品到達不能オーバーライド検査
- * 2. 処理概要: 1つの部品の stateOverrides を走査し到達不能ルール・恒真ルールを指摘配列へ追加する
+ * 2. 処理概要: 1つの部品の stateOverrides を走査し到達不能ルール・恒真ルール・冗長ステート条件を指摘配列へ追加する
  * 3. 実装理由: checkUnreachableOverrides の認知的複雑度を10以下に抑えるため
  *
  * @param ctrl 対象コントロール
@@ -723,6 +752,16 @@ function checkSingleControlOverrides(
         hint,
       });
       continue;
+    }
+    if (isRedundantStateCondition(layer, rule.when, localEnvs)) {
+      issues.push({
+        ruleId: RULE_REDUNDANT_STATE,
+        severity: 'info',
+        controlId: ctrl.id,
+        condition: rule.when,
+        message: `部品 "${ctrl.id}" の stateOverrides 条件 "${rule.when}" は所属レイヤー "${layer?.id ?? ''}" の visibleInStates の下で常に真となり冗長です。`,
+        hint: 'ベース定義へ統合するか、ステート以外の条件に限定してください。',
+      });
     }
     if (isRuleAlwaysTrue(ctrl, layer, rule.when, localEnvs)) {
       issues.push({
@@ -1141,8 +1180,63 @@ interface OverlapPairRecord {
 }
 
 /**
- * 1. 処理名: ルール5 部品・touchArea衝突検知
- * 2. 処理概要: 同時表示されうる同一 zIndex の部品本体同士・touchArea との重なりを検知する
+ * 1. 処理名: ヒット拡張済み幾何形状算出ヘルパー
+ * 2. 処理概要: 第4章のヒット判定拡張量（ボタン +6px / +12px、キャンセル領域 +12px）を適用した幾何形状を返す
+ * 3. 実装理由: 描画上の重なりとは別に、操作時のヒット領域競合を hitbox-overlap として検知するため
+ *
+ * @param ctrl 対象コントロール
+ * @param box ベース幾何形状
+ * @returns 拡張後幾何形状
+ */
+function computeExpandedHitbox(ctrl: ControlNode, box: ControlGeometry): ControlGeometry {
+  if (ctrl.type === 'ui_button') {
+    const pad = 6;
+    return {
+      ...box,
+      x: box.x - pad,
+      y: box.y - pad,
+      w: box.w + pad * 2,
+      h: box.h + pad * 2,
+      r: box.isCircle ? box.r + pad : box.r,
+    };
+  }
+  if (ctrl.type === 'ui_cancel_zone' && box.isCircle) {
+    const pad = 12;
+    return { ...box, x: box.x - pad, y: box.y - pad, w: box.w + pad * 2, h: box.h + pad * 2, r: box.r + pad };
+  }
+  return box;
+}
+
+/**
+ * 1. 処理名: holdable と onHold の不整合検知
+ * 2. 処理概要: actions.onHold の有無と behavior.holdable === true の不一致を warning として検知する
+ * 3. 実装理由: 視覚フィードバックや設計メタ情報と実際の継続入力バインディングの齟齬を防ぐため
+ *
+ * @param project 対象プロジェクト
+ * @param issues 指摘事項追加先配列
+ * @returns なし
+ */
+function checkHoldableActionMismatch(project: VPadProject, issues: LintIssue[]): void {
+  for (const ctrl of project.controls) {
+    const hasOnHold = Boolean(ctrl.actions?.onHold);
+    const isHoldable = ctrl.behavior?.holdable === true;
+    if (hasOnHold === isHoldable) continue;
+    const detail = hasOnHold
+      ? 'actions.onHold が定義されていますが behavior.holdable !== true です。'
+      : 'behavior.holdable: true ですが actions.onHold が未定義です。';
+    issues.push({
+      ruleId: RULE_HOLDABLE_MISMATCH,
+      severity: 'warning',
+      controlId: ctrl.id,
+      message: `部品 "${ctrl.id}" は ${detail}`,
+      hint: '長押し継続操作の場合は behavior.holdable: true と actions.onHold を揃えて設定してください。',
+    });
+  }
+}
+
+/**
+ * 1. 処理名: ルール5 部品・touchArea・ヒット拡張衝突検知
+ * 2. 処理概要: 同時表示されうる同一 zIndex の部品本体同士・touchArea・ヒット拡張領域の重なりを検知する
  * 3. 実装理由: 誤タップや操作優先度の曖昧さを設計段階で検知するため
  *
  * @param project 対象プロジェクト
@@ -1162,6 +1256,7 @@ function checkControlOverlaps(
   const { width: w, height: h } = project.canvas;
   const bodyPairs = new Map<string, OverlapPairRecord>();
   const touchPairs = new Map<string, OverlapPairRecord>();
+  const hitboxPairs = new Map<string, OverlapPairRecord>();
 
   for (const env of envs) {
     const cond = formatEnvCondition(env, project.initialState);
@@ -1169,18 +1264,28 @@ function checkControlOverlaps(
       .map((c) => resolveControlInEnv(c, layerMap, env, w, h))
       .filter((item): item is LintResolvedControl => item !== null);
 
-    scanEnvOverlaps(resolvedList, cond, bodyPairs, touchPairs);
+    scanEnvOverlaps(resolvedList, cond, bodyPairs, touchPairs, hitboxPairs);
   }
 
   emitOverlapIssues(
     bodyPairs,
+    RULE_OVERLAP,
     'warning',
     'body',
     '配置座標を離すか、zIndex・表示条件(visibleWhen)を分離してください。',
     issues,
   );
   emitOverlapIssues(
+    hitboxPairs,
+    RULE_HITBOX_OVERLAP,
+    'info',
+    'hitbox',
+    'ヒット拡張領域の誤タップを避けるため余白を広げるか、意図した近接配置であれば許容してください。',
+    issues,
+  );
+  emitOverlapIssues(
     touchPairs,
+    RULE_OVERLAP,
     touchSeverity,
     'touch',
     '意図した優先度設計であれば zIndex を調整するか info として許容してください。',
@@ -1190,7 +1295,7 @@ function checkControlOverlaps(
 
 /**
  * 1. 処理名: ペア単位衝突判定ヘルパー
- * 2. 処理概要: 2つの解決済みコントロール間の本体衝突および touchArea 衝突を判定して記録する
+ * 2. 処理概要: 2つの解決済みコントロール間の本体衝突・ヒット拡張衝突・touchArea 衝突を判定して記録する
  * 3. 実装理由: scanEnvOverlaps の認知的複雑度を10以下に抑えるため
  *
  * @param a コントロールA
@@ -1198,6 +1303,7 @@ function checkControlOverlaps(
  * @param cond 発生条件文字列
  * @param bodyPairs 本体衝突マップ
  * @param touchPairs touchArea衝突マップ
+ * @param hitboxPairs ヒット拡張衝突マップ
  * @returns なし
  */
 function checkPairOverlap(
@@ -1206,6 +1312,7 @@ function checkPairOverlap(
   cond: string,
   bodyPairs: Map<string, OverlapPairRecord>,
   touchPairs: Map<string, OverlapPairRecord>,
+  hitboxPairs: Map<string, OverlapPairRecord>,
 ): void {
   if (a.zIndex !== b.zIndex) return;
   if (a.ctrl.type === 'ui_gesture_zone' || b.ctrl.type === 'ui_gesture_zone') return;
@@ -1213,6 +1320,14 @@ function checkPairOverlap(
   const bodyOverlapPx = computeBodyOverlapPx(a.box, b.box);
   if (bodyOverlapPx > 0) {
     recordPairHit(bodyPairs, a.ctrl.id, b.ctrl.id, cond, bodyOverlapPx);
+  } else {
+    const hitOverlapPx = computeBodyOverlapPx(
+      computeExpandedHitbox(a.ctrl, a.box),
+      computeExpandedHitbox(b.ctrl, b.box),
+    );
+    if (hitOverlapPx > 0) {
+      recordPairHit(hitboxPairs, a.ctrl.id, b.ctrl.id, cond, hitOverlapPx);
+    }
   }
   const touchOverlapAB = a.touchArea ? computeRectOverlapPx(a.touchArea, b.box) : 0;
   if (touchOverlapAB > 0) {
@@ -1227,13 +1342,14 @@ function checkPairOverlap(
 
 /**
  * 1. 処理名: 単一状態環境内ペア衝突走査
- * 2. 処理概要: 1つの StateEnv で表示されるコントロール全ペアの本体衝突・touchArea衝突を記録する
+ * 2. 処理概要: 1つの StateEnv で表示されるコントロール全ペアの本体衝突・touchArea衝突・ヒット拡張衝突を記録する
  * 3. 実装理由: checkControlOverlaps のネストを浅くし複雑度を抑えるため
  *
  * @param items 解決済みコントロール配列
  * @param cond 発生条件文字列
  * @param bodyPairs 本体衝突マップ
  * @param touchPairs touchArea衝突マップ
+ * @param hitboxPairs ヒット拡張衝突マップ
  * @returns なし
  */
 function scanEnvOverlaps(
@@ -1241,10 +1357,11 @@ function scanEnvOverlaps(
   cond: string,
   bodyPairs: Map<string, OverlapPairRecord>,
   touchPairs: Map<string, OverlapPairRecord>,
+  hitboxPairs: Map<string, OverlapPairRecord>,
 ): void {
   for (let i = 0; i < items.length; i += 1) {
     for (let j = i + 1; j < items.length; j += 1) {
-      checkPairOverlap(items[i], items[j], cond, bodyPairs, touchPairs);
+      checkPairOverlap(items[i], items[j], cond, bodyPairs, touchPairs, hitboxPairs);
     }
   }
 }
@@ -1281,30 +1398,35 @@ function recordPairHit(
 /**
  * 1. 処理名: 衝突指摘出力ヘルパー
  * 2. 処理概要: 集約された衝突ペアマップから発生条件・重複量付きの LintIssue を生成する
- * 3. 実装理由: 本体衝突と touchArea 衝突のメッセージ生成を共通化し可読性を高めるため
+ * 3. 実装理由: 本体衝突・ヒット拡張衝突・touchArea 衝突のメッセージ生成を共通化し可読性を高めるため
  *
  * @param map ペアマップ
+ * @param ruleId 適用ルールID
  * @param severity 重要度
- * @param kind 衝突種別（body / touch）
+ * @param kind 衝突種別（body / touch / hitbox）
  * @param hint 修正ヒント
  * @param issues 出力先配列
  * @returns なし
  */
 function emitOverlapIssues(
   map: Map<string, OverlapPairRecord>,
+  ruleId: LintRuleId,
   severity: LintSeverity,
-  kind: 'body' | 'touch',
+  kind: 'body' | 'touch' | 'hitbox',
   hint: string,
   issues: LintIssue[],
 ): void {
+  const kindLabelMap: Record<'body' | 'touch' | 'hitbox', string> = {
+    body: '本体同士が同一 zIndex 上で',
+    touch: '同一 zIndex 上で touchArea と',
+    hitbox: 'ヒット拡張領域（+6px等）同士が同一 zIndex 上で',
+  };
   for (const entry of map.values()) {
     const condText = formatCondSummary(entry.conds);
-    const detailText =
-      kind === 'body'
-        ? `部品 "${entry.a}" と "${entry.b}" の本体同士が同一 zIndex 上で約${entry.maxOverlapPx}px重なっています。`
-        : `部品 "${entry.a}" と "${entry.b}" が同一 zIndex 上で touchArea と約${entry.maxOverlapPx}px重なっています。`;
+    const tail = kind === 'touch' ? `部品 "${entry.a}" と "${entry.b}" が` : `部品 "${entry.a}" と "${entry.b}" の`;
+    const detailText = `${tail}${kindLabelMap[kind]}約${entry.maxOverlapPx}px重なっています。`;
     issues.push({
-      ruleId: RULE_OVERLAP,
+      ruleId,
       severity,
       controlId: entry.a,
       condition: condText,
@@ -1813,6 +1935,7 @@ export function lintProject(project: VPadProject, options: LintOptions = {}): Li
 
   checkUndefinedReferences(project, layerMap, issues);
   checkShapeDimensions(project, issues);
+  checkHoldableActionMismatch(project, issues);
   checkUnreachableOverrides(project, layerMap, issues);
   checkStateLifecycleAndLayers(project, nearKeys, stateDomains, issues);
   checkBoundsAndHud(project, envs, layerMap, issues);

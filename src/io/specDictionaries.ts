@@ -102,6 +102,7 @@ export const WIDGET_BEHAVIOR_SPECS: Record<ControlType, WidgetBehaviorSpec> = {
     title: 'インベントリスロット (`ui_inventory_slots`)',
     rules: [
       '並び方向: `slotLayout`（`"horizontal"` 水平 / `"diagonal"` 斜め / `"fan"` 扇形、既定 `"horizontal"`）に従いスロットを配置する。',
+      '内部スロット配置・`maxScrollX` 算出規約（水平配置・すべて基準論理px、`padding = 4`, `slotGap = 4`）: `barHeight = Math.max(32, Math.round(h ?? 52))`、`slotSize = Math.max(24, barHeight - 8)`、`barWidth = Math.max(slotSize + 8, Math.round(w ?? 8 + visibleSlots * slotSize + (visibleSlots - 1) * 4))`、`contentWidth = 8 + maxSlots * slotSize + (maxSlots - 1) * 4`、`maxScrollX = Math.max(0, contentWidth - barWidth)`。各スロット `i`（`0 .. maxSlots - 1`）の左上座標は `(barLeft + 4 + i * (slotSize + 4) - clampedScrollX, barTop + 4)`、サイズは `slotSize × slotSize` とする（`barLeft = absX - barWidth / 2`, `barTop = absY - barHeight / 2`）。',
       '`visibleSlots < maxSlots` 時: 水平ドラッグ（横スワイプ、移動量 `> 12px`）で連続ピクセルスクロール（`[0, maxScrollX]` クランプ、離上時スナップは任意）を行い、移動量 `<= 12px` の短タップ離上で該当 `slotIndex`（0始まり）の `onTap` を発火する。',
       '空スロットのタップ: アイテム未格納の空スロットタップ時は `onTap` を発火しない（またはゲーム側で無操作として無視する）。',
     ],
@@ -324,6 +325,7 @@ export const ACTION_IO_SPECS: Record<ActionType, ActionIOSpec> = {
   transition_state: {
     timing: TIMING_PRESS_ONCE,
     payload: '`params: { targetStateId?: string, toggleStates?: [string, string] }`',
-    notes: 'ステートマシンの現在状態を遷移させ、対応する表示レイヤー・操作対象アクターを切り替える',
+    notes:
+      'ゲーム側へステート遷移リクエストを通知する（UI側で先行遷移せず、ゲーム側が可否確定後に最新ステートIDをUIへ反映するSSOT準拠）。`toggleStates: [A, B]` 指定時は現在ステートが `A` なら `B`、`B` なら `A`（いずれでもない場合は `A`）への遷移リクエストを通知する',
   },
 };

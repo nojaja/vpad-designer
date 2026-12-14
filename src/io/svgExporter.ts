@@ -235,8 +235,8 @@ function renderGestureZoneSvg(ctrl: ControlNode): string {
 
 /**
  * 1. 処理名: インベントリスロットSVG描画ヘルパー
- * 2. 処理概要: 水平・斜め・扇形に並んだ各スロット矩形をSVG要素として生成する
- * 3. 実装理由: スロットレイアウトの配置形状を正確に設計書へ埋め込むため
+ * 2. 処理概要: 水平・斜め・扇形に並んだ各スロット矩形をコンテナ枠内クリッピングおよびスクロール表示付きでSVG化する
+ * 3. 実装理由: maxSlots > visibleSlots 時にコンテナ幅や viewBox 外へはみ出さず配置形状を正確に示すため
  *
  * @param ctrl 解決済みコントロール
  * @returns SVG要素文字列
@@ -244,13 +244,36 @@ function renderGestureZoneSvg(ctrl: ControlNode): string {
 function renderInventorySvg(ctrl: ControlNode): string {
   const { x, y, w, h } = ctrl.transform;
   const geom = computeInventorySlotPositions(ctrl.behavior, x, y, 0, w, h);
-  return geom.slots
+  const { bounds: b, layout } = geom;
+  const slotsSvg = geom.slots
     .map(
       (slot) =>
         `<rect x="${slot.left.toFixed(1)}" y="${slot.top.toFixed(1)}" width="${slot.size}" height="${slot.size}" rx="6" fill="#ffffff" fill-opacity="0.82" stroke="${DEFAULT_INK}" stroke-width="1.6"/>` +
         `<text x="${slot.centerX.toFixed(1)}" y="${(slot.centerY + 4).toFixed(1)}" text-anchor="middle" font-family="monospace" font-size="10" font-weight="700" fill="${DEFAULT_SUB}">${slot.index + 1}</text>`,
     )
     .join('');
+
+  const parts: string[] = [];
+  if (geom.layoutMode === 'horizontal') {
+    const clipId = `clip-${escapeXml(ctrl.id)}`;
+    parts.push(
+      `<defs><clipPath id="${clipId}"><rect x="${b.x.toFixed(1)}" y="${b.y.toFixed(1)}" width="${b.w.toFixed(1)}" height="${b.h.toFixed(1)}" rx="8"/></clipPath></defs>`,
+      `<rect x="${b.x.toFixed(1)}" y="${b.y.toFixed(1)}" width="${b.w.toFixed(1)}" height="${b.h.toFixed(1)}" rx="8" fill="#f8fafc" fill-opacity="0.72" stroke="#94a3b8" stroke-width="1.2"/>`,
+      `<g clip-path="url(#${clipId})">${slotsSvg}</g>`,
+    );
+  } else {
+    parts.push(slotsSvg);
+  }
+
+  if (layout.visibleSlots < layout.maxSlots) {
+    const indX = (b.x + b.w - 4).toFixed(1);
+    const indY = (b.y + 11).toFixed(1);
+    parts.push(
+      `<text x="${indX}" y="${indY}" text-anchor="end" font-family="monospace" font-size="8.5" font-weight="700" fill="#64748b">${layout.visibleSlots}/${layout.maxSlots} ›</text>`,
+    );
+  }
+
+  return parts.join('');
 }
 
 /**

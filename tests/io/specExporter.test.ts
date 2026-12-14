@@ -163,9 +163,13 @@ describe('specExporter', () => {
     expect(md).toContain('| `layer_onfoot` | 徒歩UI | states: [`on_foot`] |');
     expect(md).toContain('| `layer_vehicle` | 車両UI | states: [`in_vehicle`] |');
     expect(md).toContain('### UIレイアウト ワイヤーフレーム図 (SVG)');
+    expect(md).toContain('#### 徒歩 (`on_foot`) (初期)');
+    expect(md).toContain('#### 車両乗車 (`in_vehicle`)');
     expect(md).toContain('<svg xmlns="http://www.w3.org/2000/svg"');
-    expect(md).toContain('### ステートマシン定義（UI表示・アクター制御）');
+    expect(md).toContain('### ステートマシン定義（UI表示状態）');
+    expect(md).toContain('予約変数 `state.currentState`');
     expect(md).toContain('ステートマシン状態同期');
+    expect(md).toContain('`holdable-action-mismatch` | `gp_jump`');
 
     // 2. 第3章の全12部品に配置アンカーと表示レイヤーが出力されていること
     const bodyBeforeAppendix = md.split(APPENDIX_ACTORS_HEADING)[0] ?? '';
@@ -203,15 +207,18 @@ describe('specExporter', () => {
     expect(md).toContain('`menuItem: device_var`');
     expect(md).toContain('`menuItem: drive_preview`');
 
-    // 7. 第1章の基準点定義・ミラー反転式・スケーリング規約・safeArea・縦横切替規約が出力されていること
+    // 7. 第1章の基準点定義・ミラー反転式（一本化）・スケーリング規約・safeArea・縦横切替規約・第2章値域が出力されていること
     expect(md).toContain('すべて中心基準');
     expect(md).toContain('左上基準');
-    expect(md).toContain('absX = realW - absX');
-    expect(md).toContain('absX = realW - (absX + rectW)');
+    expect(md).toContain('左右アンカー入替');
+    expect(md).toContain("x' = -x");
+    expect(md).toContain("x' = -(x + w)");
+    expect(md).not.toContain('absX = realW - absX');
     expect(md).toContain('extraSafe = Math.max(0, osSafeArea - designSafeArea * scale)');
     expect(md).toContain('短辺基準スケール');
     expect(md).toContain('safeArea');
     expect(md).toContain('縦専用レイアウト');
+    expect(md).toContain('値域: `"tablet"` | `"phone"`');
 
     // 8. 第4章の使用中ウィジェット標準挙動リファレンス（ui_move_stick, ui_aim_stick, ui_button, ui_slider, ui_menu_button）が出力され、未使用種別は含まれないこと
     expect(md).toContain('### 使用中ウィジェット標準挙動リファレンス');
@@ -278,6 +285,27 @@ describe('specExporter', () => {
     expect(ch5AndCh6).toContain('近接センサー判定結果');
     expect(ch5AndCh6).toContain('ゲーム側確定状態（SSOT）のUI反映');
     expect(ch5AndCh6).toContain('`on_foot`, `in_vehicle`');
+    expect(ch5AndCh6).toContain('toggleStates: [A, B]');
+    expect(ch5AndCh6).not.toContain('操作対象アクターを切り替える');
+
+    // 14. 第2章に操作対象ダミーアクター列がなく付録Aへ分離され、第4章単位規約・DSL優先順位・第6章全ステートレイヤー文言が正しいこと
+    const ch2 = md.split('## 2. 状態モデル・遷移')[1]?.split('## 3. ')[0] ?? '';
+    expect(ch2).not.toContain('操作対象ダミーアクター');
+    expect(ch2).not.toContain('`player_1`');
+    expect(ch4).toContain('ヒット判定拡張量・スワイプ／ドラッグ閾値の単位規約');
+    expect(ch4).toContain('基準論理解像度上の論理px');
+    expect(ch4).toContain('`!` > 比較 > `&&` > `||`');
+    expect(ch4).toContain('所属レイヤーの `visibleInStates`（設定時）に `state.currentState` が含まれ');
+    expect(ch6).toContain(
+      'レイヤー `layer_default` (基本レイヤー): 全ステート（`on_foot`, `in_vehicle`）を通じて表示および入力可能状態を維持すること。',
+    );
+    expect(ch6).toContain(
+      'レイヤー `layer_aim_sub` (サブスティックUI): 全ステート（`on_foot`, `in_vehicle`）を通じて表示および入力可能状態を維持すること。',
+    );
+    expect(ch6).toContain('ステート遷移（`state.currentState` の変化）により所属レイヤーが非表示になった際');
+    const appendixA = md.split(APPENDIX_ACTORS_HEADING)[1]?.split(APPENDIX_JSON_HEADING_WITH_ACTORS)[0] ?? '';
+    expect(appendixA).toContain('表示ステート');
+    expect(appendixA).toContain('操作対象ステート');
   });
 
   test('ui_inventory_slots を含むプロジェクトではインベントリ標準挙動とゲーム→UIデータ供給要件が出力される', () => {
@@ -306,6 +334,31 @@ describe('specExporter', () => {
     expect(md).toContain('### ゲーム → UI 方向のデータ供給契約');
     expect(md).toContain('スロット配列');
     expect(md).toContain('選択中スロットインデックス');
+    expect(md).toContain('maxScrollX');
+    expect(md).toContain('padding = 4');
+  });
+
+  test('Error・Warningが0件のクリーンなプロジェクトでも第0章の静的バリデーションサマリーを常時出力する', () => {
+    const base = createEmptyProject();
+    const cleanProject: VPadProject = {
+      ...base,
+      initialState: {},
+      controls: [
+        {
+          id: 'btn_clean',
+          type: 'ui_button',
+          name: 'クリーンボタン',
+          layer: 'right',
+          transform: { x: -100, y: -100, r: 28 },
+          appearance: { shape: 'circle', label: 'ACT' },
+          actions: { onPress: { type: 'jump' } },
+        },
+      ],
+    };
+
+    const md = generateDesignSpecMarkdown(cleanProject);
+    expect(md).toContain('## 0. 静的バリデーション結果サマリー');
+    expect(md).toContain('`PASS`（Error: 0件 / Warning: 0件 / Info: 0件）');
   });
 
   test('全12種サンプルプロジェクトに対して設計書をエラーなく生成できる', () => {

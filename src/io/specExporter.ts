@@ -14,9 +14,11 @@ import { ACTION_IO_SPECS, WIDGET_BEHAVIOR_SPECS } from './specDictionaries.ts';
 import { generateControlsSvg } from './svgExporter.ts';
 
 const SECTION_NONE = '（なし）';
+const TABLE_SEP_3COLS = '| :--- | :--- | :--- |';
 const TABLE_SEP_4COLS = '| :--- | :--- | :--- | :--- |';
 const STATE_KEY_PATTERN = /\b(state|player)\.([a-zA-Z0-9_]+)/g;
 const NEAR_CALL_PATTERN = /near\(\s*['"]([^'"]+)['"]\s*,\s*([0-9]+(?:\.[0-9]+)?)\s*\)/g;
+const STATE_STR_CMP_PATTERN = /\bstate\.([a-zA-Z0-9_]+)\s*(?:==|!=)\s*['"]([^'"]+)['"]/g;
 
 const ANCHOR_DEFINITIONS: ReadonlyArray<{ key: ControlLayer; label: string }> = [
   { key: 'top-left', label: '左上' },
@@ -60,7 +62,7 @@ export interface GenerateDesignSpecOptions {
 export function generateDesignSpecMarkdown(project: VPadProject, options: GenerateDesignSpecOptions = {}): string {
   const report = options.lintReport ?? lintProject(project);
   const sections = [`# VPad UI 設計書: ${project.meta.name}`, ''];
-  if (options.includeLintReport) {
+  if (options.includeLintReport !== false) {
     sections.push(buildLintSummarySection(report));
   }
   sections.push(
@@ -147,10 +149,10 @@ function buildOverviewSection(project: VPadProject): string {
     '  2. `transform.x / y` には基準解像度上の `designSafeArea` 分の余白が既に含まれているため、二重適用を防ぐ目的で、追加セーフエリアオフセットを各辺ごとに `extraSafe = Math.max(0, osSafeArea - designSafeArea * scale)` として算出する（基準解像度等倍 `osSafeArea = 0` のときは `extraSafe = 0` となり第3章の絶対座標と完全一致する）。',
     '  3. 実機アンカー起点 `(anchorX, anchorY)` を `top-left=(extraSafe.left, extraSafe.top)`, `top-center=(realW/2, extraSafe.top)`, `top-right=(realW - extraSafe.right, extraSafe.top)`, `left=(extraSafe.left, realH - extraSafe.bottom)`, `center=(realW/2, realH - extraSafe.bottom)`, `right=(realW - extraSafe.right, realH - extraSafe.bottom)` とする。',
     '  4. 部品本体は `absX = anchorX + x * scale`, `absY = anchorY + y * scale`（サイズ `r / knobR / w / h` も `* scale`）、`touchArea` 矩形は `absX = anchorX + touchArea.x * scale`, `absY = anchorY + touchArea.y * scale`, `rectW = touchArea.w * scale`, `rectH = touchArea.h * scale` へ解決する。',
-    '- **左利き反転式（`state.leftHanded === true` かつ `mirrorOnLeftHanded === true`）:**',
-    '  - **実機画面幅 `realW` 基準**（基準解像度実行時は `realW = W`）で以下を適用する（超ワイド端末や左右非対称ノッチでは等価な「左右アンカー入替 `left⇔right` ＋ 相対 `x` 符号反転」方式を優先してもよい）：',
-    '    - 中心基準の点（部品本体）: `absX = realW - absX`',
-    '    - 左上基準の矩形（`touchArea` 等）: `absX = realW - (absX + rectW)`（`mirrorOnLeftHanded: true` のスティック部品は `touchArea` も連動して反転する）',
+    '- **左利き反転規約（`state.leftHanded === true` かつ `mirrorOnLeftHanded === true`）:**',
+    '  - 左右非対称ノッチを含む全端末でセーフエリア整合を保つため、**左右アンカー入替（`left⇔right`, `top-left⇔top-right`、中央系 `center` / `top-center` は維持）＋ 相対X符号反転**を適用してから実機アンカー起点へ解決する：',
+    "    - 中心基準の点（部品本体）: `x' = -x`",
+    "    - 左上基準の矩形（`touchArea` 等）: `x' = -(x + w)`（`mirrorOnLeftHanded: true` のスティック部品は `touchArea` も連動して反転する）",
     `- **縦横切替規約:** ${orientationRule}`,
     '',
     '### HUD 非干渉領域（hudClearanceZones）',
@@ -347,8 +349,8 @@ function resolveStateOwnerLabel(project: VPadProject, key: string): string {
 
 /**
  * 1. 処理名: ステートマシン定義テーブル生成ヘルパー
- * 2. 処理概要: project.stateMachine の状態一覧・表示レイヤー・表示/操作対象アクターをMarkdown化する
- * 3. 実装理由: 第2章でコントローラ表示の前提となるゲーム側ステートマシン仕様を明文化するため
+ * 2. 処理概要: project.stateMachine の状態一覧・予約変数 state.currentState・表示レイヤーをMarkdown化する
+ * 3. 実装理由: 第2章でコントローラ表示の前提となるゲーム側ステートマシン仕様をダミーアクターと分離して明文化するため
  *
  * @param project プロジェクトデータ
  * @returns ステートマシンセクション行配列
@@ -358,26 +360,106 @@ function buildStateMachineLines(project: VPadProject): string[] {
   if (!sm || sm.states.length === 0) return [];
   const lines: string[] = [
     '',
-    '### ステートマシン定義（UI表示・アクター制御）',
-    `- **初期ステート:** \`${sm.initialStateId}\``,
+    '### ステートマシン定義（UI表示状態）',
+    `- **初期ステート:** \`${sm.initialStateId}\`（条件式からは予約変数 \`state.currentState\` で現在ステートIDを参照する。初期値: \`${sm.initialStateId}\`）`,
     '',
-    '| ステートID | 名称 | 表示レイヤー | 操作対象ダミーアクター |',
-    TABLE_SEP_4COLS,
+    '| ステートID | 名称 | 表示レイヤー |',
+    TABLE_SEP_3COLS,
   ];
   for (const st of sm.states) {
     const visibleLayers = (project.layers ?? [])
       .filter((l) => !l.visibleInStates?.length || l.visibleInStates.includes(st.id))
       .map((l) => `\`${l.id}\``)
       .join(', ');
-    const controllableActors = project.actors
-      .filter((a) => a.controllableInStates?.includes(st.id))
-      .map((a) => `\`${a.id}\``)
-      .join(', ');
     lines.push(
-      `| \`${st.id}\` | ${st.name}${st.id === sm.initialStateId ? ' (初期)' : ''} | ${visibleLayers || SECTION_NONE} | ${controllableActors || SECTION_NONE} |`,
+      `| \`${st.id}\` | ${st.name}${st.id === sm.initialStateId ? ' (初期)' : ''} | ${visibleLayers || SECTION_NONE} |`,
     );
   }
   return lines;
+}
+
+/**
+ * 1. 処理名: 条件式内文字列比較値抽出ヘルパー
+ * 2. 処理概要: 式文字列中の state.<key> == '...' / != '...' から文字列リテラル候補を収集する
+ * 3. 実装理由: string型状態変数の許容値域（enum）を自動推定するため
+ *
+ * @param expr 条件式文字列
+ * @param key 対象状態キー
+ * @param values 収集先セット
+ * @returns なし
+ */
+function collectStringComparisonsForKey(expr: string | undefined, key: string, values: Set<string>): void {
+  if (!expr) return;
+  for (const m of expr.matchAll(STATE_STR_CMP_PATTERN)) {
+    if (m[1] === key) values.add(m[2]);
+  }
+}
+
+/**
+ * 1. 処理名: アクション内文字列値候補収集ヘルパー
+ * 2. 処理概要: cycle_state / set_state の params から指定キーの文字列候補値を収集する
+ * 3. 実装理由: 条件式に現れない列挙値も含めて値域を網羅するため
+ *
+ * @param binding アクション定義
+ * @param key 対象状態キー
+ * @param values 収集先セット
+ * @returns なし
+ */
+function collectActionStringValuesForKey(binding: ActionBinding | undefined, key: string, values: Set<string>): void {
+  if (!binding || binding.params?.key !== key) return;
+  if (binding.type === 'set_state' && typeof binding.params.value === 'string') {
+    values.add(binding.params.value);
+  }
+  if (binding.type === 'cycle_state' && Array.isArray(binding.params.values)) {
+    for (const v of binding.params.values) {
+      if (typeof v === 'string') values.add(v);
+    }
+  }
+}
+
+/**
+ * 1. 処理名: 単一コントロール文字列値候補収集ヘルパー
+ * 2. 処理概要: コントロール内の式・アクション・メニュー項目から指定キーの文字列候補値を収集する
+ * 3. 実装理由: formatStateTypeWithDomain の認知的複雑度を10以下に抑えるため
+ *
+ * @param ctrl 対象コントロール
+ * @param key 対象状態キー
+ * @param values 収集先セット
+ * @returns なし
+ */
+function collectControlStringValuesForKey(ctrl: ControlNode, key: string, values: Set<string>): void {
+  collectStringComparisonsForKey(ctrl.visibleWhen, key, values);
+  for (const ov of ctrl.stateOverrides ?? []) collectStringComparisonsForKey(ov.when, key, values);
+  for (const b of Object.values(ctrl.actions)) collectActionStringValuesForKey(b, key, values);
+  for (const item of ctrl.behavior?.menuItems ?? []) collectActionStringValuesForKey(item.action, key, values);
+}
+
+/**
+ * 1. 処理名: 状態変数許容値域ラベル解決ヘルパー
+ * 2. 処理概要: stateMeta.allowedValues または式・アクションから抽出した値域を型表示用文字列として返す
+ * 3. 実装理由: 外部設定変数（layoutVariant 等）の取りうる文字列値を第2章初期状態表へ明記するため
+ *
+ * @param project プロジェクトデータ
+ * @param key 状態キー
+ * @param val 初期値
+ * @returns 型および値域表示文字列
+ */
+function formatStateTypeWithDomain(project: VPadProject, key: string, val: unknown): string {
+  const baseType = `\`${typeof val}\``;
+  const metaAllowed = project.stateMeta?.[key]?.allowedValues;
+  if (metaAllowed && metaAllowed.length > 0) {
+    return `${baseType} (値域: ${metaAllowed.map((v) => `\`${JSON.stringify(v)}\``).join(' | ')})`;
+  }
+  if (typeof val !== 'string') return baseType;
+
+  const values = new Set<string>([val]);
+  for (const ctrl of project.controls) {
+    collectControlStringValuesForKey(ctrl, key, values);
+  }
+  if (values.size <= 1) return baseType;
+  return `${baseType} (値域: ${Array.from(values)
+    .map((v) => `\`"${v}"\``)
+    .join(' | ')})`;
 }
 
 /**
@@ -397,11 +479,12 @@ function buildStateModelSection(project: VPadProject): string {
   if (initEntries.length === 0) {
     lines.push(`- ${SECTION_NONE}`);
   } else {
-    lines.push('| 変数キー | 型 | 初期値 | 所有権 (SSOT) |');
+    lines.push('| 変数キー | 型・値域 | 初期値 | 所有権 (SSOT) |');
     lines.push(TABLE_SEP_4COLS);
     for (const [key, val] of initEntries) {
       const ownerLabel = resolveStateOwnerLabel(project, key);
-      lines.push(`| \`state.${key}\` | \`${typeof val}\` | \`${JSON.stringify(val)}\` | ${ownerLabel} |`);
+      const typeLabel = formatStateTypeWithDomain(project, key, val);
+      lines.push(`| \`state.${key}\` | ${typeLabel} | \`${JSON.stringify(val)}\` | ${ownerLabel} |`);
     }
   }
 
@@ -599,6 +682,27 @@ function buildLayersTableLines(project: VPadProject): string[] {
 }
 
 /**
+ * 1. 処理名: ステート別SVGワイヤーフレーム行生成ヘルパー
+ * 2. 処理概要: stateMachine.states の全ステート（未定義時は単一図）ごとのSVGブロック行を生成する
+ * 3. 実装理由: buildControlsSection の認知的複雑度を抑えつつ全ステートの配置を視覚化するため
+ *
+ * @param project プロジェクトデータ
+ * @returns SVGセクション行配列
+ */
+function buildStateWireframeLines(project: VPadProject): string[] {
+  const sm = project.stateMachine;
+  if (!sm || sm.states.length === 0) {
+    return [generateControlsSvg(project), ''];
+  }
+  const lines: string[] = [];
+  for (const st of sm.states) {
+    const suffix = st.id === sm.initialStateId ? ' (初期)' : '';
+    lines.push(`#### ${st.name} (\`${st.id}\`)${suffix}`, '', generateControlsSvg(project, st.id), '');
+  }
+  return lines;
+}
+
+/**
  * 1. 処理名: セクション3（UI部品インベントリ）生成
  * 2. 処理概要: 表示レイヤー一覧および全コントローラUI部品の詳細仕様を順番に出力する
  * 3. 実装理由: 各部品の配置・所属レイヤー・見た目・入力仕様を1箇所で確認可能にするため
@@ -608,15 +712,13 @@ function buildLayersTableLines(project: VPadProject): string[] {
  */
 function buildControlsSection(project: VPadProject): string {
   const layers = project.layers ?? [];
-  const svg = generateControlsSvg(project);
   const lines: string[] = [
     '## 3. UI部品インベントリ',
     '',
     '### UIレイアウト ワイヤーフレーム図 (SVG)',
     '> グリッド・サムゾーン・設計注釈・HUD・ノッチ・ダミーアクターを除いた純粋なUI構成図です。',
     '',
-    svg,
-    '',
+    ...buildStateWireframeLines(project),
     ...buildLayersTableLines(project),
   ];
   if (project.controls.length === 0) {
@@ -765,23 +867,27 @@ function buildRuntimeRulesSection(project: VPadProject): string {
 
   const resolutionSteps = [
     '**毎フレーム／状態変更時の解決順序:**',
-    '   1. 所属する表示レイヤーおよび部品固有の `visibleWhen` を評価し、偽の場合は描画・ヒットテスト対象から除外する。',
+    '   1. 所属レイヤーの `visibleInStates`（設定時）に `state.currentState` が含まれ、かつ部品固有の `visibleWhen`（設定時）が真である場合のみ描画・ヒットテスト対象とする（いずれかを満たさない場合は除外する）。',
     '   2. 表示対象に対し `stateOverrides` を**ベース定義のコピーに対して非破壊で配列の上から順に適用**する（条件が偽に戻った属性は自動的にベース定義値へ戻る）。',
     '   3. 短辺基準スケール（`scale = Math.min(realW / W, realH / H)`）および追加セーフエリア（`extraSafe = Math.max(0, osSafeArea - designSafeArea * scale)`）を用い、実機アンカー起点からスケーリング後の絶対座標（`absX = anchorX + x * scale`, `absY = anchorY + y * scale`）へ解決する。',
   ];
   if (flags.hasMirrorOnLeftHanded) {
     resolutionSteps.push(
-      '   4. `state.leftHanded === true` かつ `mirrorOnLeftHanded === true` なら、実機画面幅 `realW` 基準で左右ミラー反転（点: `absX = realW - absX`、矩形: `absX = realW - (absX + rectW)`、または左右アンカー入替＋相対 `x` 符号反転）を適用する。',
+      "   4. `state.leftHanded === true` かつ `mirrorOnLeftHanded === true` なら、左右アンカー入替（`left⇔right`, `top-left⇔top-right`）＋ 相対X符号反転（中心基準の点: `x' = -x`、左上基準の矩形: `x' = -(x + w)`）を適用する。",
     );
   }
   rules.push(resolutionSteps);
+
+  rules.push([
+    '**ヒット判定拡張量・スワイプ／ドラッグ閾値の単位規約:** ボタンのヒット判定拡張（`r + 6px`, `w + 12px` × `h + 12px`）・キャンセル領域拡張（`r + 12px`）・ドラッグ閾値（`10px`）・インベントリスワイプ閾値（`12px`）・ジェスチャー閾値（`18px`, `34px`）等のピクセル閾値はすべて**基準論理解像度上の論理px**であり、実機実行時は `* scale` を乗じて判定する。',
+  ]);
 
   rules.push([
     '**フレームレート非依存性（`dt` 制御）と視覚表現の実装裁量:** 毎フレーム継続発火（`onHold` / `onMove` / `onOuterHold` / `onValueChange`）は入力継続中のステート通知として扱い、移動量・旋回量の積分や連射間隔はゲーム側のデルタタイム（`dt`）およびクールダウンで制御する。透過率（`opacity`）・押下アニメーション・`primary` / `contextMode` / `active` の具体的演出など数値を持たない視覚表現は実装先ゲームのデザインシステムに委ねる。',
   ]);
 
   rules.push([
-    '**条件式DSLの評価規約:** `eval()` / `new Function()` は禁止。サポート演算子は論理（`!`, `&&`, `||`, `(...)`）、比較（`==`, `!=`, `>=`, `<=`, `>`, `<`）、変数（`state.*`, `player.*`、未定義時は `false`）、リテラル（数値・文字列・`true`/`false`）、組み込み関数（`near(actorType, distancePx)`）に限定する。',
+    '**条件式DSLの評価規約:** `eval()` / `new Function()` は禁止。サポート演算子は論理（`!`, `&&`, `||`）、括弧（`(...)`）、比較（`==`, `!=`, `>=`, `<=`, `>`, `<`）、変数（`state.*`・予約変数 `state.currentState`・`player.*`、未定義時は `false`）、リテラル（数値・単一/二重引用符文字列 `\'...\'` / `"..."`・`true`/`false`）、組み込み関数（`near(actorType, distancePx)`）に限定する。演算子優先順位は `!` > 比較 > `&&` > `||` とする。',
   ]);
 
   const hitTestSteps = [
@@ -794,7 +900,7 @@ function buildRuntimeRulesSection(project: VPadProject): string {
   rules.push(hitTestSteps);
 
   rules.push([
-    '**状態遷移時のアクティブ入力キャンセル規約:** 操作中の部品が状態遷移により非表示（`visibleWhen == false`）になった場合、または `state.leftHanded` / `state.layoutVariant` が切り替わった場合は、即座に該当 Pointer ID の追跡を強制解除し、スティック・スライダーはニュートラル値（移動量 `0` / 値 `0`）、ホールド中ボタンはリリース相当（継続入力停止・`onRelease` 通知）をゲーム側へ通知する。',
+    '**状態遷移時のアクティブ入力キャンセル規約:** 操作中の部品が `visibleWhen == false` またはステート遷移（`state.currentState` の変化）による所属レイヤーの非表示化で非表示になった場合、あるいは `state.leftHanded` / `state.layoutVariant` が切り替わった場合は、即座に該当 Pointer ID の追跡を強制解除し、スティック・スライダーはニュートラル値（移動量 `0` / 値 `0`）、ホールド中ボタンはリリース相当（継続入力停止・`onRelease` 通知）をゲーム側へ通知する。',
   ]);
 
   if (flags.hasAimOrientation) {
@@ -851,14 +957,18 @@ function collectNearRequirements(controls: ControlNode[]): NearRequirement[] {
 /**
  * 1. 処理名: アクターフォーマットヘルパー
  * 2. 処理概要: ActorNode を Markdown テーブル行に整形する
- * 3. 実装理由: 配置アクターの初期パラメータを一覧確認しやすくするため
+ * 3. 実装理由: 配置アクターの初期パラメータおよびステート別表示・操作対象を付録Aで一覧確認しやすくするため
  *
  * @param actor 対象アクター
  * @returns テーブル行文字列
  */
 function formatActorRow(actor: ActorNode): string {
   const propsJson = JSON.stringify(actor.props);
-  return `| \`${actor.id}\` | \`${actor.type}\` | ${actor.name} | (${actor.x}, ${actor.y}) | \`${propsJson}\` |`;
+  const vis = actor.visibleInStates?.length ? actor.visibleInStates.map((s) => `\`${s}\``).join(', ') : '全ステート';
+  const ctrl = actor.controllableInStates?.length
+    ? actor.controllableInStates.map((s) => `\`${s}\``).join(', ')
+    : SECTION_NONE;
+  return `| \`${actor.id}\` | \`${actor.type}\` | ${actor.name} | (${actor.x}, ${actor.y}) | ${vis} | ${ctrl} | \`${propsJson}\` |`;
 }
 
 /**
@@ -1184,10 +1294,11 @@ function buildControlAcceptanceChecks(
 
 /**
  * 1. 処理名: レイヤー受け入れ観点追記ヘルパー
- * 2. 処理概要: 表示条件付きレイヤーのチェック項目と到達不能レイヤーの分離出力を行う
- * 3. 実装理由: buildAcceptanceCriteriaSection の認知的複雑度を10以下に抑えるため
+ * 2. 処理概要: 表示条件付きレイヤーのチェック項目（全ステート常時表示と部分ステート切替を区別）と到達不能レイヤーの分離出力を行う
+ * 3. 実装理由: 全ステート表示レイヤーに対して誤った切替観点を出さないようにするため
  *
  * @param layers レイヤー定義配列
+ * @param allStateIds ステートマシン定義の全ステートID配列
  * @param unreachableLayers 到達不能レイヤーID集合
  * @param checks 通常チェック追記先
  * @param untestable テスト不可項目追記先
@@ -1195,6 +1306,7 @@ function buildControlAcceptanceChecks(
  */
 function appendLayerAcceptanceChecks(
   layers: UILayer[],
+  allStateIds: string[],
   unreachableLayers: Set<string>,
   checks: string[],
   untestable: string[],
@@ -1207,9 +1319,17 @@ function appendLayerAcceptanceChecks(
       );
       continue;
     }
-    checks.push(
-      `- [ ] レイヤー \`${layer.id}\` (${layer.name}): ステート [${layer.visibleInStates.map((s) => `\`${s}\``).join(', ')}] の切替に応じて所属部品の表示・非表示および入力可否が切り替わること。`,
-    );
+    const stateList = layer.visibleInStates.map((s) => `\`${s}\``).join(', ');
+    const coversAllStates = allStateIds.length > 0 && allStateIds.every((id) => layer.visibleInStates?.includes(id));
+    if (coversAllStates) {
+      checks.push(
+        `- [ ] レイヤー \`${layer.id}\` (${layer.name}): 全ステート（${stateList}）を通じて表示および入力可能状態を維持すること。`,
+      );
+    } else {
+      checks.push(
+        `- [ ] レイヤー \`${layer.id}\` (${layer.name}): ステート [${stateList}] の切替に応じて所属部品の表示・非表示および入力可否が切り替わること。`,
+      );
+    }
   }
 }
 
@@ -1239,7 +1359,8 @@ function buildAcceptanceCriteriaSection(project: VPadProject, lintReport: LintRe
     );
   }
 
-  appendLayerAcceptanceChecks(project.layers ?? [], unreachableLayers, checks, untestable);
+  const allStateIds = (project.stateMachine?.states ?? []).map((s) => s.id);
+  appendLayerAcceptanceChecks(project.layers ?? [], allStateIds, unreachableLayers, checks, untestable);
   checks.push(...project.controls.flatMap((c) => buildControlAcceptanceChecks(c, unreachableOverrides, untestable)));
 
   if (project.controls.some((c) => c.transform.mirrorOnLeftHanded)) {
@@ -1257,7 +1378,7 @@ function buildAcceptanceCriteriaSection(project: VPadProject, lintReport: LintRe
     project.controls.some((c) => Boolean(c.visibleWhen));
   if (hasConditionalVisibility) {
     checks.push(
-      '- [ ] 異常系（操作中非表示）: スティック・スライダー・長押しボタンの操作中に `visibleWhen` 条件が偽へ遷移した際、入力が張り付かず即座にニュートラル（`0`）／リリース（`onRelease`）扱いとなること。',
+      '- [ ] 異常系（操作中非表示）: スティック・スライダー・長押しボタンの操作中に `visibleWhen` 条件が偽へ遷移した際、またはステート遷移（`state.currentState` の変化）により所属レイヤーが非表示になった際、入力が張り付かず即座にニュートラル（`0`）／リリース（`onRelease`）扱いとなること。',
     );
   }
 
@@ -1284,8 +1405,8 @@ function buildPreviewActorsAppendixSection(project: VPadProject): string {
     '> **注記:** 本セクションの内容は設計ツール上の動作確認用データであり、本番ゲーム側の必須実装要件ではありません。',
     '',
     '### 配置アクター一覧（参考）',
-    '| ID | 種別 | 名称 | 初期座標 | プロパティ |',
-    '| :--- | :--- | :--- | :--- | :--- |',
+    '| ID | 種別 | 名称 | 初期座標 | 表示ステート | 操作対象ステート | プロパティ |',
+    '| :--- | :--- | :--- | :--- | :--- | :--- | :--- |',
     ...project.actors.map(formatActorRow),
     '',
   ];
