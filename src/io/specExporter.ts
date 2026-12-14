@@ -1,9 +1,18 @@
 import { getLayerAnchor, toAbsolutePosition } from '../schema/layout.ts';
-import type { ActorNode, ControlNode, VPadProject } from '../schema/types.ts';
+import type { ActionBinding, ActorNode, ControlLayer, ControlNode, UILayer, VPadProject } from '../schema/types.ts';
 
 const SECTION_NONE = '（なし）';
 const STATE_KEY_PATTERN = /\b(state|player)\.([a-zA-Z0-9_]+)/g;
 const NEAR_CALL_PATTERN = /near\(\s*['"]([^'"]+)['"]\s*,\s*([0-9]+(?:\.[0-9]+)?)\s*\)/g;
+
+const ANCHOR_DEFINITIONS: ReadonlyArray<{ key: ControlLayer; label: string }> = [
+  { key: 'top-left', label: '左上' },
+  { key: 'top-center', label: '中央上' },
+  { key: 'top-right', label: '右上' },
+  { key: 'left', label: '左下' },
+  { key: 'center', label: '中央下' },
+  { key: 'right', label: '右下' },
+];
 
 /**
  * 1. 処理名: 近接センサー要件型
@@ -41,7 +50,7 @@ export function generateDesignSpecMarkdown(project: VPadProject): string {
 
 /**
  * 1. 処理名: セクション1（概要・座標規約）生成
- * 2. 処理概要: メタ情報・論理解像度・3レイヤー起点・セーフエリア・HUD干渉禁止領域・左利き反転規約を出力する
+ * 2. 処理概要: メタ情報・論理解像度・全アンカー起点・セーフエリア・HUD干渉禁止領域・左利き反転規約を出力する
  * 3. 実装理由: UI実装で最もズレやすい画面座標系とアンカー計算の前提を最初に確定させるため
  *
  * @param project プロジェクトデータ
@@ -49,6 +58,11 @@ export function generateDesignSpecMarkdown(project: VPadProject): string {
  */
 function buildOverviewSection(project: VPadProject): string {
   const { meta, canvas } = project;
+  const anchorLines = ANCHOR_DEFINITIONS.map(({ key, label }) => {
+    const pt = getLayerAnchor(key, canvas.width, canvas.height);
+    return `- \`${key}\`: \`(${pt.x}, ${pt.y})\`（${label}アンカー起点）`;
+  });
+
   const lines: string[] = [
     '## 1. 概要・キャンバス・座標規約',
     '',
@@ -59,12 +73,10 @@ function buildOverviewSection(project: VPadProject): string {
     `- **縦横切替許可:** \`allowOrientationSwitch\`: \`${canvas.allowOrientationSwitch !== false}\``,
     `- **セーフエリア (px):** top=${canvas.safeArea.top}, right=${canvas.safeArea.right}, bottom=${canvas.safeArea.bottom}, left=${canvas.safeArea.left}`,
     '',
-    '### 座標系と3レイヤー配置規約',
+    '### 座標系とアンカー配置規約',
     '- 原点 `(0, 0)` は画面左上、X軸は右向き正、Y軸は下向き正とする。',
-    `- \`left\` レイヤー起点: \`(0, ${canvas.height})\`（左下）`,
-    `- \`center\` レイヤー起点: \`(${canvas.width / 2}, ${canvas.height})\`（中央下）`,
-    `- \`right\` レイヤー起点: \`(${canvas.width}, ${canvas.height})\`（右下）`,
-    '- 各部品の `transform.x / y` は所属レイヤー起点からの相対オフセット（`absX = anchorX + x`, `absY = anchorY + y`）。',
+    ...anchorLines,
+    '- 各部品の `transform.x / y` は所属アンカー起点からの相対オフセット（`absX = anchorX + x`, `absY = anchorY + y`）。',
     '- **左利き反転:** `state.leftHanded === true` かつ `mirrorOnLeftHanded === true` の部品は `absX = W - absX` へ反転する。',
     '',
     '### HUD 非干渉領域（hudClearanceZones）',
@@ -82,9 +94,69 @@ function buildOverviewSection(project: VPadProject): string {
 }
 
 /**
- * 1. 処理名: 条件式内状態変数抽出ヘルパー
- * 2. 処理概要: visibleWhen や stateOverrides の条件式文字列から state.* / player.* 変数名を収集する
- * 3. 実装理由: initialState に明示されていない暗黙の状態変数も設計書へ網羅するため
+ * 1. 処理名: 式文字列内変数・センサー抽出ヘルパー
+ * 2. 処理概要: 条件式文字列から state.* / player.* 変数と near(...) 呼び出しを抽出してセットへ追加する
+ * 3. 実装理由: collectReferencedVariables の認知的複雑度を下げ、近接判定関数の漏れを防ぐため
+ *
+ * @param expr 条件式文字列
+ * @param vars 収集先セット
+ * @returns なし
+ */
+function scanExpressionReferences(expr: string | undefined, vars: Set<string>): void {
+  if (!expr) return;
+  for (const match of expr.matchAll(STATE_KEY_PATTERN)) {
+    vars.add(`${match[1]}.${match[2]}`);
+  }
+  for (const match of expr.matchAll(NEAR_CALL_PATTERN)) {
+    vars.add(`near('${match[1]}', ${match[2]})`);
+  }
+}
+
+/**
+ * 1. 処理名: アクション内状態キー抽出ヘルパー
+ * 2. 処理概要: ActionBinding の params.key で参照・変更される state.* キーを抽出する
+ * 3. 実装理由: set_state / toggle_state / cycle_state 等が操作する状態キーを網羅するため
+ *
+ * @param binding 対象アクションバインディング
+ * @param vars 収集先セット
+ * @returns なし
+ */
+function scanActionStateKey(binding: ActionBinding | undefined, vars: Set<string>): void {
+  const key = binding?.params?.key;
+  if (typeof key === 'string' && key.length > 0) {
+    vars.add(`state.${key}`);
+  }
+}
+
+/**
+ * 1. 処理名: 単一コントロール参照変数抽出ヘルパー
+ * 2. 処理概要: コントロールの条件式・ミラー設定・アクション・メニュー項目から参照変数を収集する
+ * 3. 実装理由: collectReferencedVariables の複雑度を抑え、状態変数の収集漏れをなくすため
+ *
+ * @param ctrl 対象コントロール
+ * @param vars 収集先セット
+ * @returns なし
+ */
+function scanControlVariableReferences(ctrl: ControlNode, vars: Set<string>): void {
+  scanExpressionReferences(ctrl.visibleWhen, vars);
+  for (const ov of ctrl.stateOverrides ?? []) {
+    scanExpressionReferences(ov.when, vars);
+  }
+  if (ctrl.transform.mirrorOnLeftHanded) {
+    vars.add('state.leftHanded');
+  }
+  for (const binding of Object.values(ctrl.actions)) {
+    scanActionStateKey(binding, vars);
+  }
+  for (const item of ctrl.behavior?.menuItems ?? []) {
+    scanActionStateKey(item.action, vars);
+  }
+}
+
+/**
+ * 1. 処理名: 条件式・操作内状態変数抽出ヘルパー
+ * 2. 処理概要: visibleWhen・stateOverrides・左利き反転・menuItems から参照される変数・センサー名を収集する
+ * 3. 実装理由: initialState に明示されていない暗黙の状態変数や近接判定も設計書へ網羅するため
  *
  * @param controls コントロール配列
  * @param layers レイヤー配列
@@ -92,21 +164,11 @@ function buildOverviewSection(project: VPadProject): string {
  */
 function collectReferencedVariables(controls: ControlNode[], layers: VPadProject['layers'] = []): Set<string> {
   const vars = new Set<string>();
-  const scanExpr = (expr: string | undefined) => {
-    if (!expr) return;
-    for (const match of expr.matchAll(STATE_KEY_PATTERN)) {
-      vars.add(`${match[1]}.${match[2]}`);
-    }
-  };
-
   for (const layer of layers ?? []) {
-    scanExpr(layer.visibleWhen);
+    scanExpressionReferences(layer.visibleWhen, vars);
   }
   for (const ctrl of controls) {
-    scanExpr(ctrl.visibleWhen);
-    for (const ov of ctrl.stateOverrides ?? []) {
-      scanExpr(ov.when);
-    }
+    scanControlVariableReferences(ctrl, vars);
   }
   return vars;
 }
@@ -123,9 +185,29 @@ const STATE_ACTION_TYPES = new Set([
 ]);
 
 /**
+ * 1. 処理名: 状態変更テーブル行整形ヘルパー
+ * 2. 処理概要: コントロール・トリガー名・ActionBinding から状態変更トリガー表の1行を生成する
+ * 3. 実装理由: actions と menuItems の出力フォーマットを統一し重複を避けるため
+ *
+ * @param ctrl 対象コントロール
+ * @param triggerLabel トリガー表示文字列
+ * @param binding アクションバインディング
+ * @returns テーブル行文字列（状態変更系でない場合は undefined）
+ */
+function formatStateTransitionRow(
+  ctrl: ControlNode,
+  triggerLabel: string,
+  binding: ActionBinding | undefined,
+): string | undefined {
+  if (!binding || !STATE_ACTION_TYPES.has(binding.type)) return undefined;
+  const paramsStr = binding.params ? JSON.stringify(binding.params) : '{}';
+  return `| \`${ctrl.id}\` (${ctrl.name}) | ${triggerLabel} | \`${binding.type}\` | \`${paramsStr}\` |`;
+}
+
+/**
  * 1. 処理名: 単一コントロール状態変更抽出ヘルパー
- * 2. 処理概要: 1つのコントロールから状態変更系のアクション行を抽出する
- * 3. 実装理由: collectStateTransitions の認知的複雑度を低く保つため
+ * 2. 処理概要: 1つのコントロールの actions および behavior.menuItems から状態変更系のアクション行を抽出する
+ * 3. 実装理由: collectStateTransitions の認知的複雑度を低く保ち、メニュー項目の漏れを防ぐため
  *
  * @param ctrl 対象コントロール
  * @returns テーブル行配列
@@ -133,9 +215,12 @@ const STATE_ACTION_TYPES = new Set([
 function extractControlStateTransitions(ctrl: ControlNode): string[] {
   const rows: string[] = [];
   for (const [trigger, binding] of Object.entries(ctrl.actions)) {
-    if (!binding || !STATE_ACTION_TYPES.has(binding.type)) continue;
-    const paramsStr = binding.params ? JSON.stringify(binding.params) : '{}';
-    rows.push(`| \`${ctrl.id}\` (${ctrl.name}) | \`${trigger}\` | \`${binding.type}\` | \`${paramsStr}\` |`);
+    const row = formatStateTransitionRow(ctrl, `\`${trigger}\``, binding);
+    if (row) rows.push(row);
+  }
+  for (const item of ctrl.behavior?.menuItems ?? []) {
+    const row = formatStateTransitionRow(ctrl, `\`menuItem: ${item.id}\` (${item.label})`, item.action);
+    if (row) rows.push(row);
   }
   return rows;
 }
@@ -199,6 +284,23 @@ function buildStateModelSection(project: VPadProject): string {
 }
 
 /**
+ * 1. 処理名: コントロール所属レイヤー整形ヘルパー
+ * 2. 処理概要: コントロールの layerId から対応する表示レイヤー名と表示条件のテキストを組み立てる
+ * 3. 実装理由: 同一座標の部品がどの条件レイヤーで排他表示されるかを部品詳細で明示するため
+ *
+ * @param layerId 部品に設定されたレイヤーID
+ * @param layers プロジェクトのレイヤー定義配列
+ * @returns 整形済み表示レイヤー文字列
+ */
+function formatControlLayerInfo(layerId: string | undefined, layers: UILayer[]): string {
+  if (!layerId) return '未指定 (常時表示)';
+  const found = layers.find((l) => l.id === layerId);
+  if (!found) return `\`${layerId}\` (未定義レイヤー)`;
+  const condition = found.visibleWhen ? `\`${found.visibleWhen}\`` : '常時表示';
+  return `\`${found.id}\` (${found.name} / 条件: ${condition})`;
+}
+
+/**
  * 1. 処理名: 単一コントロール詳細整形ヘルパー
  * 2. 処理概要: 1つの ControlNode のジオメトリ・外観・挙動閾値・アクション・動的ルールをMarkdown化する
  * 3. 実装理由: buildControlsSection の複雑度を下げ、全プロパティを漏れなく構造化出力するため
@@ -206,17 +308,20 @@ function buildStateModelSection(project: VPadProject): string {
  * @param ctrl 対象コントロール
  * @param width 基準キャンバス幅
  * @param height 基準キャンバス高さ
+ * @param layers プロジェクトの表示レイヤー一覧
  * @returns コントロール詳細Markdown文字列
  */
-function formatControlDetail(ctrl: ControlNode, width: number, height: number): string {
-  const layer = ctrl.layer ?? 'left';
-  const anchor = getLayerAnchor(layer, width, height);
-  const abs = toAbsolutePosition(ctrl.transform.x, ctrl.transform.y, layer, width, height);
+function formatControlDetail(ctrl: ControlNode, width: number, height: number, layers: UILayer[]): string {
+  const anchorKey = ctrl.layer ?? 'left';
+  const anchor = getLayerAnchor(anchorKey, width, height);
+  const abs = toAbsolutePosition(ctrl.transform.x, ctrl.transform.y, anchorKey, width, height);
   const sizeParts = formatControlSize(ctrl);
 
   const lines: string[] = [
     `### ${ctrl.name} (\`${ctrl.id}\`)`,
-    `- **種別 / レイヤー / zIndex:** \`${ctrl.type}\` / \`${layer}\` (起点 \`(${anchor.x}, ${anchor.y})\`) / \`zIndex=${ctrl.zIndex ?? 0}\``,
+    `- **種別 / zIndex:** \`${ctrl.type}\` / \`zIndex=${ctrl.zIndex ?? 0}\``,
+    `- **配置アンカー:** \`${anchorKey}\` (起点 \`(${anchor.x}, ${anchor.y})\`)`,
+    `- **表示レイヤー:** ${formatControlLayerInfo(ctrl.layerId, layers)}`,
     `- **座標:** 相対 \`(${ctrl.transform.x}, ${ctrl.transform.y})\` → 基準解像度絶対座標 \`(${abs.x}, ${abs.y})\``,
     `- **サイズ・形状:** 形状=\`${ctrl.appearance.shape ?? 'circle'}\`, ${sizeParts}, 左利き反転=\`${Boolean(ctrl.transform.mirrorOnLeftHanded)}\``,
     `- **外観:** label=\`${ctrl.appearance.label}\`${ctrl.appearance.subLabel ? `, subLabel=\`${ctrl.appearance.subLabel}\`` : ''}${ctrl.appearance.color ? `, color=\`${ctrl.appearance.color}\`` : ''}${ctrl.appearance.primary ? ', `primary=true`' : ''}`,
@@ -317,22 +422,51 @@ function appendOverrideLines(ctrl: ControlNode, lines: string[]): void {
 }
 
 /**
+ * 1. 処理名: 表示レイヤー一覧テーブル生成ヘルパー
+ * 2. 処理概要: プロジェクト内の layers 定義と所属部品一覧をMarkdownテーブルとして生成する
+ * 3. 実装理由: 排他表示されるUIグループ構成を部品詳細の前に一望できるようにするため
+ *
+ * @param project プロジェクトデータ
+ * @returns 表示レイヤー一覧Markdown行配列
+ */
+function buildLayersTableLines(project: VPadProject): string[] {
+  const layers = project.layers ?? [];
+  const lines: string[] = ['### 表示レイヤー一覧'];
+  if (layers.length === 0) {
+    lines.push(`- ${SECTION_NONE}`, '');
+    return lines;
+  }
+
+  lines.push('| レイヤーID | 名称 | 表示条件 (`visibleWhen`) | 所属部品 |');
+  lines.push('| :--- | :--- | :--- | :--- |');
+  for (const layer of layers) {
+    const cond = layer.visibleWhen ? `\`${layer.visibleWhen}\`` : '常時表示';
+    const memberIds = project.controls.filter((c) => c.layerId === layer.id).map((c) => `\`${c.id}\``);
+    const membersText = memberIds.length > 0 ? memberIds.join(', ') : SECTION_NONE;
+    lines.push(`| \`${layer.id}\` | ${layer.name} | ${cond} | ${membersText} |`);
+  }
+  lines.push('');
+  return lines;
+}
+
+/**
  * 1. 処理名: セクション3（UI部品インベントリ）生成
- * 2. 処理概要: 全コントローラUI部品の詳細仕様を順番に出力する
- * 3. 実装理由: 各部品の配置・見た目・入力仕様を1箇所で確認可能にするため
+ * 2. 処理概要: 表示レイヤー一覧および全コントローラUI部品の詳細仕様を順番に出力する
+ * 3. 実装理由: 各部品の配置・所属レイヤー・見た目・入力仕様を1箇所で確認可能にするため
  *
  * @param project プロジェクトデータ
  * @returns セクションMarkdown文字列
  */
 function buildControlsSection(project: VPadProject): string {
-  const lines: string[] = ['## 3. UI部品インベントリ', ''];
+  const layers = project.layers ?? [];
+  const lines: string[] = ['## 3. UI部品インベントリ', '', ...buildLayersTableLines(project)];
   if (project.controls.length === 0) {
     lines.push(`- ${SECTION_NONE}`, '');
     return lines.join('\n');
   }
 
   for (const ctrl of project.controls) {
-    lines.push(formatControlDetail(ctrl, project.canvas.width, project.canvas.height));
+    lines.push(formatControlDetail(ctrl, project.canvas.width, project.canvas.height, layers));
   }
   return lines.join('\n');
 }
@@ -349,9 +483,9 @@ function buildRuntimeRulesSection(): string {
     '## 4. ランタイム評価パイプラインと操作規約',
     '',
     '1. **毎フレーム／状態変更時の解決順序:**',
-    '   1. `visibleWhen` を評価し、偽の場合は描画・ヒットテスト対象から除外する。',
+    '   1. 所属する表示レイヤーおよび部品固有の `visibleWhen` を評価し、偽の場合は描画・ヒットテスト対象から除外する。',
     '   2. 表示対象に対し `stateOverrides` を配列の上から順に適用する。',
-    '   3. 所属レイヤー起点（`left` / `center` / `right`）から絶対座標へ解決する。',
+    '   3. 所属アンカー起点（`top-left` / `top-center` / `top-right` / `left` / `center` / `right`）から絶対座標へ解決する。',
     '   4. `state.leftHanded === true` かつ `mirrorOnLeftHanded === true` なら左右ミラー反転を適用する。',
     '2. **マルチタッチ・ヒットテスト順:** Pointer ID ごとに独立して押下状態を追跡し、重なり時は `zIndex` 降順で手前の部品を優先する（`ui_gesture_zone` は他部品のタッチ領域外で機能する）。',
     '3. **移動向きと照準向きの分離:** 移動向き（`angle`）とエイム／視界コーン向き（`aimAngle`）は独立して保持し、照準操作中に移動入力で `aimAngle` を上書きしない。',
@@ -416,6 +550,9 @@ function collectUsedActionTypes(controls: ControlNode[]): string[] {
   for (const ctrl of controls) {
     for (const binding of Object.values(ctrl.actions)) {
       if (binding) used.add(binding.type);
+    }
+    for (const item of ctrl.behavior?.menuItems ?? []) {
+      used.add(item.action.type);
     }
   }
   return Array.from(used).sort();
@@ -500,7 +637,7 @@ function buildControlAcceptanceChecks(ctrl: ControlNode): string[] {
  */
 function buildAcceptanceCriteriaSection(project: VPadProject): string {
   const checks: string[] = [
-    `- [ ] 基準解像度 \`${project.canvas.width}x${project.canvas.height}\` で全部品が3レイヤー起点規約通りに配置され、\`hudClearanceZones\` と重ならないこと。`,
+    `- [ ] 基準解像度 \`${project.canvas.width}x${project.canvas.height}\` で全部品がアンカー起点規約通りに配置され、\`hudClearanceZones\` と重ならないこと。`,
     ...project.controls.flatMap(buildControlAcceptanceChecks),
   ];
 

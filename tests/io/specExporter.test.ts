@@ -5,6 +5,8 @@ import { generateDesignSpecMarkdown } from '../../src/io/specExporter.ts';
 import { createEmptyProject } from '../../src/schema/presets.ts';
 import type { VPadProject } from '../../src/schema/types.ts';
 
+const APPENDIX_HEADING = '## 7. 付録（.vpad.json）';
+
 /**
  * 1. 処理名: テスト用複雑プロジェクト生成ヘルパー
  * 2. 処理概要: 3レイヤー配置・条件式・状態上書き・スライダー・ジェスチャー・近接条件を含む検証用プロジェクトを返す
@@ -114,7 +116,7 @@ describe('specExporter', () => {
     expect(md).toContain('## 4. ランタイム評価パイプラインと操作規約');
     expect(md).toContain('## 5. 対象アクター・ゲーム側インターフェース要件');
     expect(md).toContain('## 6. 受け入れテスト観点');
-    expect(md).toContain('## 7. 付録（.vpad.json）');
+    expect(md).toContain(APPENDIX_HEADING);
 
     // キャンバスと3レイヤー絶対座標の算出確認 (W=760, H=440)
     expect(md).toContain('760 x 440');
@@ -143,6 +145,53 @@ describe('specExporter', () => {
     expect(parsed.controls).toHaveLength(3);
   });
 
+  test('12-gamepad-throttle.vpad.json で表示レイヤー・アンカー用語分離・top-right起点・状態変数/トリガー網羅を満たす', () => {
+    const samplePath = path.resolve(process.cwd(), 'public/samples/12-gamepad-throttle.vpad.json');
+    const project = JSON.parse(fs.readFileSync(samplePath, 'utf-8')) as VPadProject;
+    const md = generateDesignSpecMarkdown(project);
+
+    // 1. 第3章冒頭に表示レイヤー一覧テーブルが出力され、4レイヤーと visibleWhen が含まれること
+    expect(md).toContain('### 表示レイヤー一覧');
+    expect(md).toContain('| `layer_default` | 基本レイヤー | 常時表示 |');
+    expect(md).toContain('| `layer_aim_sub` | サブスティックUI | `state.showAimStick` |');
+    expect(md).toContain('| `layer_onfoot` | 徒歩UI | `!state.inVehicle` |');
+    expect(md).toContain('| `layer_vehicle` | 車両UI | `state.inVehicle` |');
+
+    // 2. 第3章の全12部品に配置アンカーと表示レイヤーが出力されていること
+    const bodyBeforeAppendix = md.split(APPENDIX_HEADING)[0] ?? '';
+    const layerLineMatches = bodyBeforeAppendix.match(/^- \*\*表示レイヤー:\*\*/gm) ?? [];
+    expect(layerLineMatches).toHaveLength(12);
+    expect(bodyBeforeAppendix).not.toContain('editorVisible');
+    expect(md).toContain('- **配置アンカー:** `left` (起点 `(0, 440)`)');
+    expect(md).toContain('- **表示レイヤー:** `layer_aim_sub` (サブスティックUI / 条件: `state.showAimStick`)');
+    expect(md).toContain('- **表示レイヤー:** `layer_onfoot` (徒歩UI / 条件: `!state.inVehicle`)');
+    expect(md).toContain('- **表示レイヤー:** `layer_vehicle` (車両UI / 条件: `state.inVehicle`)');
+
+    // 3. 用語分離（「3レイヤー配置規約」「所属レイヤー起点」などの二重定義が残っていないこと）
+    expect(md).not.toContain('3レイヤー配置規約');
+    expect(md).not.toContain('所属レイヤー起点');
+    expect(md).toContain('### 座標系とアンカー配置規約');
+    expect(md).toContain('所属アンカー起点');
+
+    // 4. 第1章のアンカー起点規約に top-right: (760, 0) 等が含まれていること
+    expect(md).toContain('`top-right`: `(760, 0)`');
+    expect(md).toContain('`top-left`: `(0, 0)`');
+    expect(md).toContain('`top-center`: `(380, 0)`');
+
+    // 5. 第2章の参照変数一覧に state.leftHanded, state.paused, near('vehicle', 105) が含まれること
+    expect(md).toContain('- `state.leftHanded`');
+    expect(md).toContain('- `state.paused`');
+    expect(md).toContain("- `near('vehicle', 105)`");
+
+    // 6. 第2章の状態変更トリガー一覧に gp_menu の menuItems 6項目すべてが出力されていること
+    expect(md).toContain('`menuItem: resume_game`');
+    expect(md).toContain('`menuItem: sub_stick`');
+    expect(md).toContain('`menuItem: float_stick`');
+    expect(md).toContain('`menuItem: left_hand`');
+    expect(md).toContain('`menuItem: device_var`');
+    expect(md).toContain('`menuItem: drive_preview`');
+  });
+
   test('全12種サンプルプロジェクトに対して設計書をエラーなく生成できる', () => {
     const samplesDir = path.resolve(process.cwd(), 'public/samples');
     const files = fs
@@ -156,7 +205,7 @@ describe('specExporter', () => {
       const project = JSON.parse(raw) as VPadProject;
       const md = generateDesignSpecMarkdown(project);
       expect(md).toContain(`# VPad UI 設計書: ${project.meta.name}`);
-      expect(md).toContain('## 7. 付録（.vpad.json）');
+      expect(md).toContain(APPENDIX_HEADING);
     }
   });
 });
