@@ -43,16 +43,17 @@ export const WIDGET_BEHAVIOR_SPECS: Record<ControlType, WidgetBehaviorSpec> = {
   ui_move_stick: {
     title: '移動スティック (`ui_move_stick`)',
     rules: [
-      '`floating: true` 時: `behavior.touchArea` 内のタッチ開始座標をスティック中心（原点）として動的に移動し、`touchArea` 内にクランプして追従する。離上時はニュートラル値（`dx=0, dy=0, mag=0`）を1回通知して初期配置位置へ復帰する。',
+      '`floating: true` 時: `behavior.touchArea` 内のタッチ開始座標をスティック中心（原点）として動的に配置し、**スティック中心点（原点）**を `touchArea` 内にクランプする（外周円 `r` 全体ではなく中心点基準）。ドラッグ距離が `r` を超えても原点はタッチ開始位置に固定し（指を追ってスライドするリーシュ追従は行わない）、離上時はニュートラル値（`dx=0, dy=0, mag=0`）を1回通知して初期配置位置へ復帰する。',
       '`floating: false` 時: 初期配置位置を固定原点として中心からの相対ベクトルで入力を算出する。',
-      '`deadzone` 既定値: `0.14`（スティック半径 `r` に対する正規化大きさ `mag < deadzone` は無入力 `{ dx: 0, dy: 0, mag: 0 }` とする）。',
+      '`deadzone` 既定値: `0.14`（スティック半径 `r` に対する正規化大きさ `mag < deadzone` は無入力 `{ dx: 0, dy: 0, mag: 0 }` とする）。`mag >= deadzone` 時は連続リマップを行わず生の `[deadzone, 1.0]` をそのまま通知する（`0.0` 起点が必要な場合はゲーム側で `(mag - deadzone) / (1 - deadzone)` を適用する）。',
       '`moveMode`: `"follow_direction"`（移動と向きを同期・既定）、`"move_only"`（移動のみ行い向きを変更しない）、`"direction_only"`（移動せず向きのみ変更）。',
     ],
   },
   ui_aim_stick: {
     title: '照準スティック (`ui_aim_stick`)',
     rules: [
-      'ドラッグ中の方向ベクトルで照準向き（`aimAngle`）を更新し、`onMove` を発火する（`deadzone` 既定値 `0.14`）。',
+      'ドラッグ中の方向ベクトルで照準向き（`aimAngle`）を更新し、`onMove` を発火する（`deadzone` 既定値 `0.14`、`mag >= deadzone` 時は連続リマップせず生の `[deadzone, 1.0]` を通知）。',
+      '**離上・デッドゾーン時の向き保持:** `mag == 0`（デッドゾーン内および離上時）は `aimAngle` を更新せず、直前の向きを保持する（`0 rad` へリセットしない）。',
       '`outerFireThreshold`（既定 `0.62`）以上倒している間（`mag >= outerFireThreshold`）は、`onOuterHold` を毎フレーム継続発火する。',
       '`tapAutoAim: true` 時: 短時間かつ微小移動（`< 240ms` かつ `mag < 0.24`）の離上で `onTap`（オートエイム）を発火する。',
       '`releaseFire: true` 時: キャンセル条件を満たさず `mag >= 0.18` で離上した際に `onAimRelease` を発火する。',
@@ -62,9 +63,10 @@ export const WIDGET_BEHAVIOR_SPECS: Record<ControlType, WidgetBehaviorSpec> = {
     title: 'ボタン (`ui_button`)',
     rules: [
       '`onPress` と `onHold` の併用規則: 押下直後に `onPress` を1回発火し、指を離すまで `onHold` を毎フレーム継続発火する。`onRelease` は離上時に毎回発火する。',
+      '`behavior.holdable` 規約: `holdable` は長押し継続操作ボタンであることを示す視覚フィードバック／設計メタフラグであり、`onHold` の発火自体は `actions.onHold` バインディングの有無で決定する（`holdable: false`／未指定でも `actions.onHold` が定義されていれば発火する）。',
+      '**押下中の領域外スライドとヒット判定形状:** 一度押下を開始したポインタは離上まで該当ボタンへロック（キャプチャ）し、領域外へスライドしても押下・ホールドを継続して離上時に `onRelease` を発火する（領域外離上キャンセルは行わない）。ヒット判定形状は `circle` が中心距離 `<= r + 6px`、`rect` / `pill` が軸並行矩形 `w + 12px` × `h + 12px` とする。',
       '`onTap` 併用時は指移動量がドラッグ閾値（`10px`）未満かつ `tapMaxMs`（既定 `260ms`）以内の離上で `onTap` を1回発火する。',
-      '`behavior.holdable: true` は長押し継続入力（押下維持中の視覚フィードバックおよび毎フレーム継続判定対象）であることを示す。',
-      '`appearance.primary: true` は主アクション強調表示、`appearance.contextMode: true` は接近等の文脈変容ハイライト表示を行う。',
+      '`appearance.primary: true` は主アクション強調表示、`appearance.contextMode: true` は接近等の文脈変容ハイライト表示を行う（具体的な透過率・アニメーション・演出表現は実装先ゲームのデザインシステムに委ねる）。',
       '`appearance.annotation` は設計意図メモであり、**実機プレイUI上には描画しない（非表示）**。',
     ],
   },
@@ -100,7 +102,8 @@ export const WIDGET_BEHAVIOR_SPECS: Record<ControlType, WidgetBehaviorSpec> = {
     title: 'インベントリスロット (`ui_inventory_slots`)',
     rules: [
       '並び方向: `slotLayout`（`"horizontal"` 水平 / `"diagonal"` 斜め / `"fan"` 扇形、既定 `"horizontal"`）に従いスロットを配置する。',
-      '`visibleSlots < maxSlots` 時: 水平ドラッグ（横スワイプ、移動量 `> 12px`）でスロット表示窓をスクロールし、移動量 `<= 12px` の短タップ離上で該当 `slotIndex`（0始まり）の `onTap` を発火する。',
+      '`visibleSlots < maxSlots` 時: 水平ドラッグ（横スワイプ、移動量 `> 12px`）で連続ピクセルスクロール（`[0, maxScrollX]` クランプ、離上時スナップは任意）を行い、移動量 `<= 12px` の短タップ離上で該当 `slotIndex`（0始まり）の `onTap` を発火する。',
+      '空スロットのタップ: アイテム未格納の空スロットタップ時は `onTap` を発火しない（またはゲーム側で無操作として無視する）。',
     ],
   },
   ui_hud: {
@@ -123,7 +126,8 @@ export const ACTION_IO_SPECS: Record<ActionType, ActionIOSpec> = {
   move_or_steer: {
     timing: TIMING_STICK_FRAME,
     payload: `${PAYLOAD_STICK_VEC} + \`{ moveMode?: MoveStickMode }\``,
-    notes: '徒歩時は移動ベクトル、車両乗車時（`moveMode` 未指定）は `dx` をステアリング入力（`-1.0..1.0`）として解釈',
+    notes:
+      '徒歩時は移動ベクトル、車両乗車時（`moveMode` 未指定）は `dx` をステアリング入力（`-1.0..1.0`）として解釈。車両乗車時に `moveMode: "follow_direction"` 指定時は、倒した方向 `(dx, dy)` を目標進行方向・`mag` を目標スロットル強度として扱い車両向きを追従旋回させる',
   },
   steer_button: {
     timing: TIMING_HOLD_FRAME,
@@ -209,7 +213,8 @@ export const ACTION_IO_SPECS: Record<ActionType, ActionIOSpec> = {
     timing: TIMING_STICK_FRAME,
     payload:
       '`{ dx: number, dy: number, mag: number }` (`angle = atan2(dy, dx)`, 単位: ラジアン `[-π, π]`, `0 rad` = 右向き `+X`, 画面座標系時計回り正)',
-    notes: '視界コーンおよび照準向き `aimAngle` を回転更新',
+    notes:
+      '視界コーンおよび照準向き `aimAngle` を回転更新（`mag == 0` のデッドゾーン内・離上時は更新せず直前の `aimAngle` を保持）',
   },
   reload: {
     timing: TIMING_PRESS_ONCE,

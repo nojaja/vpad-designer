@@ -7,6 +7,7 @@ import type { VPadProject } from '../../src/schema/types.ts';
 
 const CH4_HEADING = '## 4. ランタイム評価パイプラインと操作規約';
 const CH6_HEADING = '## 6. 受け入れテスト観点';
+const STATE_IN_VEHICLE = 'state.inVehicle';
 const APPENDIX_JSON_HEADING_WITH_ACTORS = '## 8. 付録B（.vpad.json）';
 const APPENDIX_JSON_HEADING_NO_ACTORS = '## 7. 付録（.vpad.json）';
 const APPENDIX_ACTORS_HEADING = '## 7. 付録A: 設計ツール用プレビュー／シミュレータ設定（参考）';
@@ -98,7 +99,7 @@ function createRichTestProject(): VPadProject {
         name: 'アクセル',
         layer: 'center',
         zIndex: 15,
-        visibleWhen: 'state.inVehicle',
+        visibleWhen: STATE_IN_VEHICLE,
         transform: { x: 0, y: -60, w: 180, h: 48, mirrorOnLeftHanded: false },
         appearance: { shape: 'pill', label: 'GAS' },
         behavior: { axis: 'x', fullRatio: 0.75, showPedalGlyph: true },
@@ -199,8 +200,9 @@ describe('specExporter', () => {
     // 7. 第1章の基準点定義・ミラー反転式・スケーリング規約・safeArea・縦横切替規約が出力されていること
     expect(md).toContain('すべて中心基準');
     expect(md).toContain('左上基準');
-    expect(md).toContain('absX = W - absX');
-    expect(md).toContain('absX = W - (absX + w)');
+    expect(md).toContain('absX = realW - absX');
+    expect(md).toContain('absX = realW - (absX + rectW)');
+    expect(md).toContain('extraSafe = Math.max(0, osSafeArea - designSafeArea * scale)');
     expect(md).toContain('短辺基準スケール');
     expect(md).toContain('safeArea');
     expect(md).toContain('縦専用レイアウト');
@@ -258,6 +260,18 @@ describe('specExporter', () => {
     expect(ch6).toContain('`gp_menu` メニュー項目 `sub_stick`');
     expect(ch6).toContain('画面向き切替');
     expect(ch6).toContain('異常系（操作中非表示）');
+
+    // 13. 第4章・第5章のエッジケース仕様およびSSOT同期契約が出力されていること
+    expect(ch4).toContain('0 rad');
+    expect(ch4).toContain('連続リマップ');
+    expect(ch4).toContain('リーシュ追従は行わない');
+    expect(ch4).toContain('behavior.holdable');
+    expect(ch4).toContain('領域外へスライドしても');
+    expect(ch4).toContain('フレームレート非依存性');
+    expect(ch5AndCh6).toContain('follow_direction');
+    expect(ch5AndCh6).toContain('近接センサー判定結果');
+    expect(ch5AndCh6).toContain('ゲーム側確定状態（SSOT）のUI反映');
+    expect(ch5AndCh6).toContain('state.inVehicle');
   });
 
   test('ui_inventory_slots を含むプロジェクトではインベントリ標準挙動とゲーム→UIデータ供給要件が出力される', () => {
@@ -371,5 +385,35 @@ describe('specExporter', () => {
     expect(md).toContain(
       '`aim_1`: 条件 `state.powered` 成立時に操作挙動・閾値・発火アクションが指定通り上書きされること。',
     );
+  });
+
+  test('第6章で到達不能な stateOverrides / layer を通常チェックから除外し、第5章に external 状態の同期要件を出力する', () => {
+    const project = createRichTestProject();
+    project.initialState.customSetting = false;
+    project.stateMeta = {
+      inVehicle: { owner: 'game' },
+      customSetting: { owner: 'external' },
+    };
+    project.layers = [
+      { id: 'layer_onfoot', name: '徒歩', visibleWhen: '!state.inVehicle' },
+      { id: 'layer_impossible', name: '不可レイヤー', visibleWhen: 'state.inVehicle && !state.inVehicle' },
+    ];
+    project.controls[1].layerId = 'layer_onfoot';
+    project.controls[1].stateOverrides = [
+      { when: STATE_IN_VEHICLE, patch: { 'appearance.label': 'DEAD' } },
+      { when: 'state.customSetting', patch: { 'appearance.label': 'EXT' } },
+    ];
+
+    const md = generateDesignSpecMarkdown(project, { includeLintReport: true });
+    const ch5 = md.split('## 5. ')[1]?.split(CH6_HEADING)[0] ?? '';
+    const ch6 = md.split(CH6_HEADING)[1]?.split(APPENDIX_ACTORS_HEADING)[0] ?? '';
+
+    expect(ch5).toContain('外部設定状態の同期インターフェース');
+    expect(ch5).toContain('`state.customSetting`');
+    expect(ch6).toContain('### ⚠️ 到達不能のためテスト不可（データ要修正）');
+    expect(ch6).toContain('`btn_action`: 条件 `state.inVehicle`');
+    expect(ch6).not.toContain('- [ ] `btn_action`: 条件 `state.inVehicle` 成立時に');
+    expect(ch6).toContain('`btn_action`: 条件 `state.customSetting` 成立時に');
+    expect(ch6).not.toContain('- [ ] レイヤー `layer_impossible`');
   });
 });

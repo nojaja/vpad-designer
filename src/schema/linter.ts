@@ -11,12 +11,17 @@ export type LintSeverity = 'error' | 'warning' | 'info';
 
 /**
  * 1. 処理名: 静的バリデーションルールID型
- * 2. 処理概要: 実装されている6種類の静的チェックルール識別子を定義する
+ * 2. 処理概要: 実装されている11種類の静的チェックルール識別子を定義する
  * 3. 実装理由: テストやUI上でルール単位のフィルタリング・識別を行うため
  */
 export type LintRuleId =
   | 'unreachable-state-override'
+  | 'always-true-state-override'
+  | 'unreachable-layer'
+  | 'untriggered-state'
+  | 'unused-state'
   | 'out-of-bounds'
+  | 'safe-area-breach'
   | 'hud-clearance-overlap'
   | 'invalid-shape-dimensions'
   | 'control-overlap'
@@ -108,11 +113,25 @@ const MAX_COMBINATIONS = 2048;
 const EPSILON = 0.01;
 const STATE_MUTATING_ACTIONS = new Set(['set_state', 'toggle_state', 'cycle_state']);
 const RULE_UNREACHABLE: LintRuleId = 'unreachable-state-override';
+const RULE_ALWAYS_TRUE_OVERRIDE: LintRuleId = 'always-true-state-override';
+const RULE_UNREACHABLE_LAYER: LintRuleId = 'unreachable-layer';
+const RULE_UNTRIGGERED_STATE: LintRuleId = 'untriggered-state';
+const RULE_UNUSED_STATE: LintRuleId = 'unused-state';
 const RULE_OOB: LintRuleId = 'out-of-bounds';
+const RULE_SAFE_AREA_BREACH: LintRuleId = 'safe-area-breach';
 const RULE_HUD: LintRuleId = 'hud-clearance-overlap';
 const RULE_SHAPE: LintRuleId = 'invalid-shape-dimensions';
 const RULE_OVERLAP: LintRuleId = 'control-overlap';
 const RULE_UNDEF: LintRuleId = 'undefined-reference';
+
+const BUILTIN_STATE_ACTIONS: Record<string, string> = {
+  toggle_vehicle: 'inVehicle',
+  toggle_pause: 'paused',
+  open_options_menu: 'menuOpen',
+  toggle_stealth: 'stealth',
+  toggle_auto: 'autoMode',
+  toggle_build_mode: 'buildMode',
+};
 
 const STATE_KEY_RE = /\bstate\.([a-zA-Z0-9_]+)/g;
 const NEAR_CALL_RE = /near\(\s*['"]([^'"]+)['"]\s*,\s*([0-9]+(?:\.[0-9]+)?)\s*\)/g;
@@ -543,38 +562,53 @@ function formatEnvCondition(env: StateEnv, initialState: Record<string, StatePri
 }
 
 /**
+ * 1. 処理名: 矩形重なりピクセル量算出
+ * 2. 処理概要: 2つの矩形が面積を持って重なっている場合の最小重なり幅（px）を返す
+ * 3. 実装理由: 境界接線の誤検知を防ぎつつ、Lintメッセージにおおよその重複量（px）を出力するため
+ *
+ * @param a 矩形A
+ * @param b 矩形B
+ * @returns 重なり量（px、重なっていない場合は 0）
+ */
+function computeRectOverlapPx(a: RectBounds, b: RectBounds): number {
+  const ox = Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x);
+  const oy = Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y);
+  if (ox <= EPSILON || oy <= EPSILON) return 0;
+  return Math.max(1, Math.round(Math.min(ox, oy)));
+}
+
+/**
  * 1. 処理名: 矩形交差判定
  * 2. 処理概要: 2つの矩形が面積を持って重なっているかを判定する
- * 3. 実装理由: 境界接線のみのケースを誤検知せず、実際の重なりのみを検出するため
+ * 3. 実装理由: HUD領域との交差判定など真偽値のみ必要な箇所を簡潔に保つため
  *
  * @param a 矩形A
  * @param b 矩形B
  * @returns 重なっていれば true
  */
 function rectsOverlap(a: RectBounds, b: RectBounds): boolean {
-  return (
-    a.x < b.x + b.w - EPSILON && a.x + a.w > b.x + EPSILON && a.y < b.y + b.h - EPSILON && a.y + a.h > b.y + EPSILON
-  );
+  return computeRectOverlapPx(a, b) > 0;
 }
 
 /**
- * 1. 処理名: コントロール本体衝突判定
- * 2. 処理概要: 2つの解決済みコントロール本体（円・矩形）が重なっているか判定する
- * 3. 実装理由: 円形ボタン同士の角領域による誤検知を防ぐため
+ * 1. 処理名: コントロール本体衝突量算出
+ * 2. 処理概要: 2つの解決済みコントロール本体（円・矩形）が重なっている場合の重複量（px）を算出する
+ * 3. 実装理由: 円形ボタン同士の角領域による誤検知を防ぎつつ重なり量を報告するため
  *
  * @param a 幾何形状A
  * @param b 幾何形状B
- * @returns 衝突していれば true
+ * @returns 重複量（px、重なっていない場合は 0）
  */
-function geometriesOverlap(a: ControlGeometry, b: ControlGeometry): boolean {
+function computeBodyOverlapPx(a: ControlGeometry, b: ControlGeometry): number {
   if (a.isCircle && b.isCircle) {
     const cxA = a.x + a.w / 2;
     const cyA = a.y + a.h / 2;
     const cxB = b.x + b.w / 2;
     const cyB = b.y + b.h / 2;
-    return Math.hypot(cxA - cxB, cyA - cyB) < a.r + b.r - EPSILON;
+    const diff = a.r + b.r - Math.hypot(cxA - cxB, cyA - cyB);
+    return diff <= EPSILON ? 0 : Math.max(1, Math.round(diff));
   }
-  return rectsOverlap(a, b);
+  return computeRectOverlapPx(a, b);
 }
 
 /**
@@ -602,8 +636,35 @@ function isRuleReachable(
 }
 
 /**
+ * 1. 処理名: ルール恒真判定ヘルパー
+ * 2. 処理概要: 表示可能な全状態環境において stateOverrides の条件式が常に真となるか判定する
+ * 3. 実装理由: ベース定義が常に上書きされ死んでいる冗長ルールを info として検知するため
+ *
+ * @param ctrl 対象コントロール
+ * @param layer 所属レイヤー
+ * @param ruleWhen 上書き条件式
+ * @param localEnvs 局所状態環境配列
+ * @returns 表示可能環境が1つ以上あり、すべてで真であれば true
+ */
+function isRuleAlwaysTrue(
+  ctrl: ControlNode,
+  layer: UILayer | undefined,
+  ruleWhen: string,
+  localEnvs: StateEnv[],
+): boolean {
+  let visibleCount = 0;
+  for (const env of localEnvs) {
+    if (layer?.visibleWhen && !safeEvalExpr(layer.visibleWhen, env)) continue;
+    if (ctrl.visibleWhen && !safeEvalExpr(ctrl.visibleWhen, env)) continue;
+    visibleCount += 1;
+    if (!safeEvalExpr(ruleWhen, env)) return false;
+  }
+  return visibleCount > 0;
+}
+
+/**
  * 1. 処理名: 単一部品到達不能オーバーライド検査
- * 2. 処理概要: 1つの部品の stateOverrides を走査し到達不能なルールを指摘配列へ追加する
+ * 2. 処理概要: 1つの部品の stateOverrides を走査し到達不能ルール・恒真ルールを指摘配列へ追加する
  * 3. 実装理由: checkUnreachableOverrides の認知的複雑度を10以下に抑えるため
  *
  * @param ctrl 対象コントロール
@@ -624,15 +685,27 @@ function checkSingleControlOverrides(
     : '部品の visibleWhen 条件と矛盾しないよう見直すか、不要な上書きルールを削除してください。';
 
   for (const rule of ctrl.stateOverrides ?? []) {
-    if (isRuleReachable(ctrl, layer, rule.when, localEnvs)) continue;
-    issues.push({
-      ruleId: RULE_UNREACHABLE,
-      severity: 'warning',
-      controlId: ctrl.id,
-      condition: rule.when,
-      message: `部品 "${ctrl.id}" の stateOverrides 条件 "${rule.when}" は表示条件と矛盾し到達不能です。`,
-      hint,
-    });
+    if (!isRuleReachable(ctrl, layer, rule.when, localEnvs)) {
+      issues.push({
+        ruleId: RULE_UNREACHABLE,
+        severity: 'warning',
+        controlId: ctrl.id,
+        condition: rule.when,
+        message: `部品 "${ctrl.id}" の stateOverrides 条件 "${rule.when}" は表示条件と矛盾し到達不能です。`,
+        hint,
+      });
+      continue;
+    }
+    if (isRuleAlwaysTrue(ctrl, layer, rule.when, localEnvs)) {
+      issues.push({
+        ruleId: RULE_ALWAYS_TRUE_OVERRIDE,
+        severity: 'info',
+        controlId: ctrl.id,
+        condition: rule.when,
+        message: `部品 "${ctrl.id}" の stateOverrides 条件 "${rule.when}" は表示条件の下で常に真となり、ベース定義が常に上書きされます。`,
+        hint: 'ベース定義へ統合するか、適用条件を限定してください。',
+      });
+    }
   }
 }
 
@@ -829,6 +902,7 @@ function checkBoundsAndHud(
 
   emitBoundsIssues(
     collectors.oobCanvasMap,
+    RULE_OOB,
     'error',
     'キャンバス外',
     'transform の座標または stateOverrides を画面内に収まるよう調整してください。',
@@ -836,6 +910,7 @@ function checkBoundsAndHud(
   );
   emitBoundsIssues(
     collectors.oobSafeMap,
+    RULE_SAFE_AREA_BREACH,
     'warning',
     'セーフエリア外',
     'safeArea 内側に収まるよう座標または余白を調整してください。',
@@ -891,6 +966,7 @@ function recordHudHit(
  * 3. 実装理由: 画面外エラーとセーフエリア外警告の生成処理を共通化するため
  *
  * @param map 条件マップ
+ * @param ruleId ルールID
  * @param severity 重要度
  * @param label 領域ラベル
  * @param hint 修正ヒント
@@ -899,6 +975,7 @@ function recordHudHit(
  */
 function emitBoundsIssues(
   map: Map<string, string[]>,
+  ruleId: LintRuleId,
   severity: LintSeverity,
   label: string,
   hint: string,
@@ -906,7 +983,7 @@ function emitBoundsIssues(
 ): void {
   for (const [controlId, conds] of map.entries()) {
     issues.push({
-      ruleId: RULE_OOB,
+      ruleId,
       severity,
       controlId,
       condition: formatCondSummary(conds),
@@ -1022,6 +1099,18 @@ function checkCircleDimensions(
 }
 
 /**
+ * 1. 処理名: 衝突ペア記録型
+ * 2. 処理概要: 重なりが検知された2部品のID・発生条件一覧・最大重複量（px）を保持する
+ * 3. 実装理由: 衝突条件と重複量を合わせて Lint メッセージへ出力するため
+ */
+interface OverlapPairRecord {
+  a: string;
+  b: string;
+  conds: string[];
+  maxOverlapPx: number;
+}
+
+/**
  * 1. 処理名: ルール5 部品・touchArea衝突検知
  * 2. 処理概要: 同時表示されうる同一 zIndex の部品本体同士・touchArea との重なりを検知する
  * 3. 実装理由: 誤タップや操作優先度の曖昧さを設計段階で検知するため
@@ -1041,8 +1130,8 @@ function checkControlOverlaps(
   issues: LintIssue[],
 ): void {
   const { width: w, height: h } = project.canvas;
-  const bodyPairs = new Map<string, { a: string; b: string; conds: string[] }>();
-  const touchPairs = new Map<string, { a: string; b: string; conds: string[] }>();
+  const bodyPairs = new Map<string, OverlapPairRecord>();
+  const touchPairs = new Map<string, OverlapPairRecord>();
 
   for (const env of envs) {
     const cond = formatEnvCondition(env, project.initialState);
@@ -1056,14 +1145,14 @@ function checkControlOverlaps(
   emitOverlapIssues(
     bodyPairs,
     'warning',
-    '部品本体同士が重なっています',
+    'body',
     '配置座標を離すか、zIndex・表示条件(visibleWhen)を分離してください。',
     issues,
   );
   emitOverlapIssues(
     touchPairs,
     touchSeverity,
-    'の touchArea と重なっています',
+    'touch',
     '意図した優先度設計であれば zIndex を調整するか info として許容してください。',
     issues,
   );
@@ -1085,19 +1174,24 @@ function checkPairOverlap(
   a: LintResolvedControl,
   b: LintResolvedControl,
   cond: string,
-  bodyPairs: Map<string, { a: string; b: string; conds: string[] }>,
-  touchPairs: Map<string, { a: string; b: string; conds: string[] }>,
+  bodyPairs: Map<string, OverlapPairRecord>,
+  touchPairs: Map<string, OverlapPairRecord>,
 ): void {
   if (a.zIndex !== b.zIndex) return;
   if (a.ctrl.type === 'ui_gesture_zone' || b.ctrl.type === 'ui_gesture_zone') return;
 
-  if (geometriesOverlap(a.box, b.box)) {
-    recordPairHit(bodyPairs, a.ctrl.id, b.ctrl.id, cond);
+  const bodyOverlapPx = computeBodyOverlapPx(a.box, b.box);
+  if (bodyOverlapPx > 0) {
+    recordPairHit(bodyPairs, a.ctrl.id, b.ctrl.id, cond, bodyOverlapPx);
   }
-  if (a.touchArea && rectsOverlap(a.touchArea, b.box)) {
-    recordPairHit(touchPairs, a.ctrl.id, b.ctrl.id, cond);
-  } else if (b.touchArea && rectsOverlap(b.touchArea, a.box)) {
-    recordPairHit(touchPairs, b.ctrl.id, a.ctrl.id, cond);
+  const touchOverlapAB = a.touchArea ? computeRectOverlapPx(a.touchArea, b.box) : 0;
+  if (touchOverlapAB > 0) {
+    recordPairHit(touchPairs, a.ctrl.id, b.ctrl.id, cond, touchOverlapAB);
+    return;
+  }
+  const touchOverlapBA = b.touchArea ? computeRectOverlapPx(b.touchArea, a.box) : 0;
+  if (touchOverlapBA > 0) {
+    recordPairHit(touchPairs, b.ctrl.id, a.ctrl.id, cond, touchOverlapBA);
   }
 }
 
@@ -1115,8 +1209,8 @@ function checkPairOverlap(
 function scanEnvOverlaps(
   items: LintResolvedControl[],
   cond: string,
-  bodyPairs: Map<string, { a: string; b: string; conds: string[] }>,
-  touchPairs: Map<string, { a: string; b: string; conds: string[] }>,
+  bodyPairs: Map<string, OverlapPairRecord>,
+  touchPairs: Map<string, OverlapPairRecord>,
 ): void {
   for (let i = 0; i < items.length; i += 1) {
     for (let j = i + 1; j < items.length; j += 1) {
@@ -1127,56 +1221,64 @@ function scanEnvOverlaps(
 
 /**
  * 1. 処理名: ペア衝突記録ヘルパー
- * 2. 処理概要: 2部品のペアキーを生成して発生条件を蓄積する
- * 3. 実装理由: 複数状態で同じペアが重複報告されないように集約するため
+ * 2. 処理概要: 2部品のペアキーを生成して発生条件と最大重複量（px）を蓄積する
+ * 3. 実装理由: 複数状態で同じペアが重複報告されないように集約しつつ最大重なり量を保持するため
  *
  * @param map 記録先マップ
  * @param idA 部品AのID
  * @param idB 部品BのID
  * @param cond 発生条件文字列
+ * @param overlapPx 重複量（px）
  * @returns なし
  */
 function recordPairHit(
-  map: Map<string, { a: string; b: string; conds: string[] }>,
+  map: Map<string, OverlapPairRecord>,
   idA: string,
   idB: string,
   cond: string,
+  overlapPx: number,
 ): void {
   const key = `${idA}::${idB}`;
   const entry = map.get(key);
   if (!entry) {
-    map.set(key, { a: idA, b: idB, conds: [cond] });
+    map.set(key, { a: idA, b: idB, conds: [cond], maxOverlapPx: overlapPx });
     return;
   }
   if (!entry.conds.includes(cond)) entry.conds.push(cond);
+  if (overlapPx > entry.maxOverlapPx) entry.maxOverlapPx = overlapPx;
 }
 
 /**
  * 1. 処理名: 衝突指摘出力ヘルパー
- * 2. 処理概要: 集約された衝突ペアマップから LintIssue を生成する
- * 3. 実装理由: 本体衝突と touchArea 衝突のメッセージ生成を共通化するため
+ * 2. 処理概要: 集約された衝突ペアマップから発生条件・重複量付きの LintIssue を生成する
+ * 3. 実装理由: 本体衝突と touchArea 衝突のメッセージ生成を共通化し可読性を高めるため
  *
  * @param map ペアマップ
  * @param severity 重要度
- * @param detail 状況説明文
+ * @param kind 衝突種別（body / touch）
  * @param hint 修正ヒント
  * @param issues 出力先配列
  * @returns なし
  */
 function emitOverlapIssues(
-  map: Map<string, { a: string; b: string; conds: string[] }>,
+  map: Map<string, OverlapPairRecord>,
   severity: LintSeverity,
-  detail: string,
+  kind: 'body' | 'touch',
   hint: string,
   issues: LintIssue[],
 ): void {
   for (const entry of map.values()) {
+    const condText = formatCondSummary(entry.conds);
+    const detailText =
+      kind === 'body'
+        ? `部品 "${entry.a}" と "${entry.b}" の本体同士が同一 zIndex 上で約${entry.maxOverlapPx}px重なっています。`
+        : `部品 "${entry.a}" と "${entry.b}" が同一 zIndex 上で touchArea と約${entry.maxOverlapPx}px重なっています。`;
     issues.push({
       ruleId: RULE_OVERLAP,
       severity,
       controlId: entry.a,
-      condition: formatCondSummary(entry.conds),
-      message: `部品 "${entry.a}" と "${entry.b}" が同一 zIndex 上で${detail}。`,
+      condition: condText,
+      message: `条件 [${condText}] において${detailText}`,
       hint,
     });
   }
@@ -1297,8 +1399,251 @@ function checkControlActionKeys(ctrl: ControlNode, stateKeys: Set<string>, issue
 }
 
 /**
+ * 1. 処理名: 状態変数利用状況集計型
+ * 2. 処理概要: 参照済みキー・UIトリガー済みキー・外部管理キー・到達可能値ドメインを保持する
+ * 3. 実装理由: untriggered-state / unused-state / unreachable-layer の判定を共通の走査結果で行うため
+ */
+interface StateUsageSummary {
+  referencedKeys: Set<string>;
+  triggeredKeys: Set<string>;
+  externallyManagedKeys: Set<string>;
+  reachableValues: Map<string, Set<StatePrimitive>>;
+}
+
+/**
+ * 1. 処理名: 式内参照状態キー収集ヘルパー
+ * 2. 処理概要: 条件式中の state.<key> をすべて referencedKeys へ追加する
+ * 3. 実装理由: unused-state 判定のために参照元を漏れなく記録するため
+ *
+ * @param expr 条件式文字列
+ * @param referencedKeys 参照キー収集先セット
+ * @returns なし
+ */
+function collectExprStateKeys(expr: string | undefined, referencedKeys: Set<string>): void {
+  if (!expr) return;
+  for (const m of expr.matchAll(STATE_KEY_RE)) {
+    referencedKeys.add(m[1]);
+  }
+}
+
+/**
+ * 1. 処理名: アクションによる状態変更記録ヘルパー
+ * 2. 処理概要: 1つの ActionBinding が変更しうる状態キーと到達可能値を記録する
+ * 3. 実装理由: UI内トリガーの有無と到達可能状態ドメインを正確に把握するため
+ *
+ * @param binding アクション定義
+ * @param triggeredKeys トリガー済みキー集合
+ * @param reachableValues 到達可能値マップ
+ * @returns なし
+ */
+function recordTriggeredBinding(
+  binding: ActionBinding | undefined,
+  triggeredKeys: Set<string>,
+  reachableValues: Map<string, Set<StatePrimitive>>,
+): void {
+  if (!binding) return;
+  const builtinKey = BUILTIN_STATE_ACTIONS[binding.type];
+  if (builtinKey) {
+    triggeredKeys.add(builtinKey);
+    addHintValue(reachableValues, builtinKey, false);
+    addHintValue(reachableValues, builtinKey, true);
+    return;
+  }
+  if (!STATE_MUTATING_ACTIONS.has(binding.type)) return;
+  const key = binding.params?.key;
+  if (typeof key !== 'string' || key.length === 0) return;
+  triggeredKeys.add(key);
+  if (binding.type === 'toggle_state') {
+    addHintValue(reachableValues, key, false);
+    addHintValue(reachableValues, key, true);
+  } else if (binding.type === 'set_state') {
+    addPrimitiveHint(reachableValues, key, binding.params?.value);
+  } else if (binding.type === 'cycle_state' && Array.isArray(binding.params?.values)) {
+    for (const v of binding.params.values) {
+      addPrimitiveHint(reachableValues, key, v);
+    }
+  }
+}
+
+/**
+ * 1. 処理名: 単一コントロール状態利用収集ヘルパー
+ * 2. 処理概要: 1つの ControlNode から参照キー・ミラー参照・変更トリガーを収集する
+ * 3. 実装理由: collectStateUsage の認知的複雑度を10以下に抑えるため
+ *
+ * @param ctrl 対象コントロール
+ * @param usage 状態利用状況集計先
+ * @returns なし
+ */
+function collectControlStateUsage(ctrl: ControlNode, usage: StateUsageSummary): void {
+  collectExprStateKeys(ctrl.visibleWhen, usage.referencedKeys);
+  for (const rule of ctrl.stateOverrides ?? []) {
+    collectExprStateKeys(rule.when, usage.referencedKeys);
+  }
+  if (ctrl.transform.mirrorOnLeftHanded) {
+    usage.referencedKeys.add('leftHanded');
+  }
+  if (ctrl.type === 'ui_menu_button') {
+    usage.referencedKeys.add('paused');
+    usage.triggeredKeys.add('menuOpen');
+  }
+  for (const binding of Object.values(ctrl.actions ?? {})) {
+    recordTriggeredBinding(binding, usage.triggeredKeys, usage.reachableValues);
+  }
+  for (const item of ctrl.behavior?.menuItems ?? []) {
+    recordTriggeredBinding(item.action, usage.triggeredKeys, usage.reachableValues);
+  }
+}
+
+/**
+ * 1. 処理名: プロジェクト全体状態利用状況収集
+ * 2. 処理概要: initialState・stateMeta・layers・controls を走査して状態利用状況を集計する
+ * 3. 実装理由: untriggered-state / unused-state / unreachable-layer の基盤データを構築するため
+ *
+ * @param project 対象プロジェクト
+ * @returns StateUsageSummary
+ */
+function collectStateUsage(project: VPadProject): StateUsageSummary {
+  const usage: StateUsageSummary = {
+    referencedKeys: new Set<string>(),
+    triggeredKeys: new Set<string>(),
+    externallyManagedKeys: new Set<string>(),
+    reachableValues: new Map<string, Set<StatePrimitive>>(),
+  };
+
+  for (const [k, v] of Object.entries(project.initialState)) {
+    addHintValue(usage.reachableValues, k, v);
+  }
+  for (const [k, meta] of Object.entries(project.stateMeta ?? {})) {
+    if (meta.owner === 'game' || meta.owner === 'external') {
+      usage.externallyManagedKeys.add(k);
+    }
+  }
+  for (const layer of project.layers ?? []) {
+    collectExprStateKeys(layer.visibleWhen, usage.referencedKeys);
+  }
+  for (const ctrl of project.controls) {
+    collectControlStateUsage(ctrl, usage);
+  }
+  return usage;
+}
+
+/**
+ * 1. 処理名: 到達可能状態環境構築
+ * 2. 処理概要: initialState から UIトリガーまたは外部/ゲーム管理で到達しうる状態環境を展開する
+ * 3. 実装理由: 到達不能な表示レイヤー（unreachable-layer）を正確に検知するため
+ *
+ * @param project 対象プロジェクト
+ * @param usage 状態利用状況集計
+ * @param nearKeys near 呼び出しキー配列
+ * @param fullDomains プロジェクト全状態ドメイン
+ * @returns 到達可能な StateEnv 配列
+ */
+function buildReachableEnvs(
+  project: VPadProject,
+  usage: StateUsageSummary,
+  nearKeys: string[],
+  fullDomains: Array<{ key: string; values: StatePrimitive[] }>,
+): StateEnv[] {
+  const fullMap = new Map(fullDomains.map((d) => [d.key, d.values]));
+  const reachableDomains: Array<{ key: string; values: StatePrimitive[] }> = [];
+
+  for (const [key, fullValues] of fullMap.entries()) {
+    if (usage.externallyManagedKeys.has(key)) {
+      reachableDomains.push({ key, values: fullValues });
+      continue;
+    }
+    const vals = usage.reachableValues.get(key);
+    if (vals && vals.size > 0) {
+      reachableDomains.push({ key, values: Array.from(vals) });
+    }
+  }
+  return expandStateEnvs(reachableDomains, nearKeys, project.initialState);
+}
+
+/**
+ * 1. 処理名: 未トリガー・未使用状態変数検査ヘルパー
+ * 2. 処理概要: initialState 各キーについて untriggered-state と unused-state を検知する
+ * 3. 実装理由: checkStateLifecycleAndLayers の認知的複雑度を10以下に抑えるため
+ *
+ * @param project 対象プロジェクト
+ * @param usage 状態利用状況集計
+ * @param issues 指摘事項追加先配列
+ * @returns なし
+ */
+function checkUnusedAndUntriggeredStates(project: VPadProject, usage: StateUsageSummary, issues: LintIssue[]): void {
+  for (const key of Object.keys(project.initialState)) {
+    if (!usage.triggeredKeys.has(key) && !usage.externallyManagedKeys.has(key)) {
+      issues.push({
+        ruleId: RULE_UNTRIGGERED_STATE,
+        severity: 'warning',
+        message: `状態変数 "state.${key}" が initialState に定義されていますが、UI内に変更トリガーが存在しません。`,
+        hint: `操作トリガーを追加するか、ゲーム側・外部設定で変更される場合は stateMeta.${key}.owner に "game" または "external" を指定してください。`,
+      });
+    }
+    if (!usage.referencedKeys.has(key)) {
+      issues.push({
+        ruleId: RULE_UNUSED_STATE,
+        severity: 'info',
+        message: `状態変数 "state.${key}" はどの表示条件・状態上書きからも参照されていません。`,
+        hint: '不要な初期状態であれば削除し、利用予定がある場合は visibleWhen または stateOverrides で参照してください。',
+      });
+    }
+  }
+}
+
+/**
+ * 1. 処理名: 到達不能表示レイヤー検査ヘルパー
+ * 2. 処理概要: 到達可能状態環境上で visibleWhen が一度も真にならない表示レイヤーを検知する
+ * 3. 実装理由: checkStateLifecycleAndLayers の認知的複雑度を10以下に抑えるため
+ *
+ * @param project 対象プロジェクト
+ * @param reachableEnvs 到達可能な状態環境配列
+ * @param issues 指摘事項追加先配列
+ * @returns なし
+ */
+function checkUnreachableLayers(project: VPadProject, reachableEnvs: StateEnv[], issues: LintIssue[]): void {
+  for (const layer of project.layers ?? []) {
+    if (!layer.visibleWhen) continue;
+    const expr = layer.visibleWhen;
+    if (!reachableEnvs.some((env) => safeEvalExpr(expr, env))) {
+      issues.push({
+        ruleId: RULE_UNREACHABLE_LAYER,
+        severity: 'warning',
+        layerId: layer.id,
+        condition: expr,
+        message: `表示レイヤー "${layer.id}" (${layer.name}) の表示条件 "${expr}" は到達不能で一度も真になりません。`,
+        hint: 'initialState・状態変更トリガー・条件式の整合性を確認してください。',
+      });
+    }
+  }
+}
+
+/**
+ * 1. 処理名: 状態ライフサイクル・レイヤー到達可能性検証
+ * 2. 処理概要: untriggered-state / unused-state / unreachable-layer を検知して指摘配列へ追加する
+ * 3. 実装理由: 変更手段のない状態変数・未使用変数・表示されない死んだレイヤーを早期発見するため
+ *
+ * @param project 対象プロジェクト
+ * @param nearKeys near 呼び出しキー配列
+ * @param fullDomains プロジェクト全状態ドメイン
+ * @param issues 指摘事項追加先配列
+ * @returns なし
+ */
+function checkStateLifecycleAndLayers(
+  project: VPadProject,
+  nearKeys: string[],
+  fullDomains: Array<{ key: string; values: StatePrimitive[] }>,
+  issues: LintIssue[],
+): void {
+  const usage = collectStateUsage(project);
+  checkUnusedAndUntriggeredStates(project, usage, issues);
+  const reachableEnvs = buildReachableEnvs(project, usage, nearKeys, fullDomains);
+  checkUnreachableLayers(project, reachableEnvs, issues);
+}
+
+/**
  * 1. 処理名: プロジェクト静的バリデーション実行
- * 2. 処理概要: VPadProject に対して6種の静的チェックルールを実行しレポートを返す
+ * 2. 処理概要: VPadProject に対して全11種の静的チェックルールを実行しレポートを返す
  * 3. 実装理由: 設計書出力前およびエディタ編集中にレイアウト・状態・参照の矛盾を自動検知するため
  *
  * @param project 検証対象の VPadProject
@@ -1318,6 +1663,7 @@ export function lintProject(project: VPadProject, options: LintOptions = {}): Li
   checkUndefinedReferences(project, layerMap, issues);
   checkShapeDimensions(project, issues);
   checkUnreachableOverrides(project, layerMap, issues);
+  checkStateLifecycleAndLayers(project, nearKeys, stateDomains, issues);
   checkBoundsAndHud(project, envs, layerMap, issues);
   checkControlOverlaps(project, envs, layerMap, options.touchAreaOverlapSeverity ?? 'info', issues);
 

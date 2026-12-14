@@ -345,6 +345,23 @@ export interface ControlNode {
 }
 
 /**
+ * 1. 処理名: 状態変数所有権型
+ * 2. 処理概要: 状態変数の真実のソース（SSOT）と変更主体（VPad UI / ゲーム側 / 外部設定）を定義する
+ * 3. 実装理由: 設計書出力および Lint における状態所有権の明文化と未トリガー誤検知の防止のため
+ */
+export type StateOwner = 'vpad' | 'game' | 'external';
+
+/**
+ * 1. 処理名: 状態変数メタデータ型
+ * 2. 処理概要: initialState 各キーの所有権（owner）および補足説明を保持する
+ * 3. 実装理由: ゲーム側SSOT状態や外部設定画面からの注入状態をスキーマ上で宣言可能にするため
+ */
+export interface StateVariableMeta {
+  owner?: StateOwner;
+  description?: string;
+}
+
+/**
  * 1. 処理名: 状態値型
  * 2. 処理概要: initialState および実行時状態マップに格納できるプリミティブ値を定義する
  * 3. 実装理由: JSONシリアライズ可能かつ式評価器で安全に扱える型に限定するため
@@ -361,6 +378,7 @@ export interface VPadProject {
   meta: VPadMeta;
   canvas: VPadCanvasConfig;
   initialState: Record<string, StatePrimitive>;
+  stateMeta?: Record<string, StateVariableMeta>;
   layers?: UILayer[];
   actors: ActorNode[];
   controls: ControlNode[];

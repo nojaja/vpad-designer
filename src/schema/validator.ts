@@ -1,5 +1,14 @@
 import { createDefaultLayers, DEFAULT_LAYER_ID } from './presets.ts';
-import type { ActorNode, ActorType, ControlLayer, ControlNode, ControlType, UILayer, VPadProject } from './types.ts';
+import type {
+  ActorNode,
+  ActorType,
+  ControlLayer,
+  ControlNode,
+  ControlType,
+  StateOwner,
+  UILayer,
+  VPadProject,
+} from './types.ts';
 
 /**
  * 1. 処理名: バリデーション結果型
@@ -30,6 +39,7 @@ const VALID_CONTROL_TYPES = new Set<ControlType>([
 ]);
 
 const VALID_LAYERS = new Set<ControlLayer>(['left', 'right', 'center', 'top-left', 'top-center', 'top-right']);
+const VALID_STATE_OWNERS = new Set<StateOwner>(['vpad', 'game', 'external']);
 
 /**
  * 1. 処理名: レコード型判定ヘルパー
@@ -211,6 +221,49 @@ function validateLayers(layers: unknown, errors: string[]): void {
 }
 
 /**
+ * 1. 処理名: 単一状態メタデータエントリ検証
+ * 2. 処理概要: stateMeta の1エントリの型および owner・description を検証する
+ * 3. 実装理由: validateStateMeta の認知的複雑度を10以下に抑えるため
+ *
+ * @param key 状態キー名
+ * @param meta 検証対象エントリ
+ * @param errors エラーメッセージ格納先配列
+ * @returns なし
+ */
+function validateStateMetaEntry(key: string, meta: unknown, errors: string[]): void {
+  if (!isRecord(meta)) {
+    errors.push(`stateMeta.${key} must be an object`);
+    return;
+  }
+  if (meta.owner !== undefined && !VALID_STATE_OWNERS.has(meta.owner as StateOwner)) {
+    errors.push(`stateMeta.${key}.owner is invalid: ${String(meta.owner)}`);
+  }
+  if (meta.description !== undefined && typeof meta.description !== 'string') {
+    errors.push(`stateMeta.${key}.description must be a string`);
+  }
+}
+
+/**
+ * 1. 処理名: 状態変数メタデータ検証
+ * 2. 処理概要: stateMeta が省略または有効な owner を持つマップであるかを検証する
+ * 3. 実装理由: 不正な所有権指定による設計書出力・Lint判定の誤動作を防ぐため
+ *
+ * @param stateMeta 検証対象の stateMeta 値
+ * @param errors エラーメッセージ格納先配列
+ * @returns なし
+ */
+function validateStateMeta(stateMeta: unknown, errors: string[]): void {
+  if (stateMeta === undefined) return;
+  if (!isRecord(stateMeta)) {
+    errors.push('stateMeta must be an object');
+    return;
+  }
+  for (const [key, meta] of Object.entries(stateMeta)) {
+    validateStateMetaEntry(key, meta, errors);
+  }
+}
+
+/**
  * 1. 処理名: VPadプロジェクトスキーマ検証
  * 2. 処理概要: 未知のJSONデータが VPadProject v1.0.0 仕様に適合しているか検証する
  * 3. 実装理由: サンプル12種およびファイル読み込み・WebRTC受信時の安全性を保証するため
@@ -231,6 +284,7 @@ export function validateProject(input: unknown): ValidationResult {
   validateMeta(input.meta, errors);
   validateCanvas(input.canvas, errors);
   validateLayers(input.layers, errors);
+  validateStateMeta(input.stateMeta, errors);
 
   if (!isRecord(input.initialState)) {
     errors.push('initialState must be an object');

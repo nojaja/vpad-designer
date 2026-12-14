@@ -4,6 +4,8 @@ import { describe, expect, it } from 'vitest';
 import { lintProject } from '../../src/schema/linter.ts';
 import type { ControlNode, VPadProject } from '../../src/schema/types.ts';
 
+const RULE_CONTROL_OVERLAP = 'control-overlap';
+
 /**
  * 1. 処理名: サンプル12読込ヘルパー
  * 2. 処理概要: テスト用に 12-gamepad-throttle.vpad.json を読み込む
@@ -135,7 +137,7 @@ describe('lintProject', () => {
     expect(oobError).toBeDefined();
     expect(oobError?.severity).toBe('error');
 
-    const safeWarn = report.issues.find((i) => i.ruleId === 'out-of-bounds' && i.controlId === 'safe_warn_btn');
+    const safeWarn = report.issues.find((i) => i.ruleId === 'safe-area-breach' && i.controlId === 'safe_warn_btn');
     expect(safeWarn).toBeDefined();
     expect(safeWarn?.severity).toBe('warning');
   });
@@ -211,19 +213,26 @@ describe('lintProject', () => {
     const report = lintProject(project, { touchAreaOverlapSeverity: 'warning' });
     const touchOverlap = report.issues.find(
       (i) =>
-        i.ruleId === 'control-overlap' && i.message.includes('gp_move') && i.message.includes('ui_button_mxlyi7v4_0'),
+        i.ruleId === RULE_CONTROL_OVERLAP &&
+        i.message.includes('gp_move') &&
+        i.message.includes('ui_button_mxlyi7v4_0'),
     );
     expect(touchOverlap).toBeDefined();
     expect(touchOverlap?.severity).toBe('warning');
+    expect(touchOverlap?.message).toMatch(/条件 \[.+\] において/);
+    expect(touchOverlap?.message).toMatch(/約\d+px重なっています/);
+    expect(touchOverlap?.message).not.toContain('上での touchArea');
 
     const bodyOverlap = report.issues.find(
       (i) =>
-        i.ruleId === 'control-overlap' &&
+        i.ruleId === RULE_CONTROL_OVERLAP &&
         i.message.includes('ui_button_mxlyi7v4_0') &&
         i.message.includes('overlap_peer'),
     );
     expect(bodyOverlap).toBeDefined();
     expect(bodyOverlap?.severity).toBe('warning');
+    expect(bodyOverlap?.message).toMatch(/条件 \[.+\] において/);
+    expect(bodyOverlap?.message).toMatch(/約\d+px重なっています/);
   });
 
   it('ルール6: 未定義の layerId や initialState 未定義キー参照を undefined-reference として検知する', () => {
@@ -252,5 +261,58 @@ describe('lintProject', () => {
     expect(refIssues.length).toBeGreaterThanOrEqual(4);
     expect(refIssues.every((i) => i.severity === 'error')).toBe(true);
     expect(report.summary.passed).toBe(false);
+  });
+
+  it('新規ルール: untriggered-state / unused-state / unreachable-layer / always-true-state-override を検知する', () => {
+    const project = createBaseProject();
+    project.initialState = {
+      inVehicle: false,
+      leftHanded: false,
+      layoutVariant: 'tablet',
+      orphanFlag: false,
+      externalOpt: true,
+    };
+    project.stateMeta = {
+      externalOpt: { owner: 'external' },
+      inVehicle: { owner: 'game' },
+    };
+    project.layers?.push({
+      id: 'layer_dead',
+      name: '到達不能レイヤー',
+      visibleWhen: "state.layoutVariant == 'desktop'",
+    });
+    project.controls.push(
+      makeButton('btn_test', {
+        layerId: 'layer_onfoot',
+        visibleWhen: 'state.externalOpt',
+        stateOverrides: [{ when: '!state.inVehicle', patch: { 'appearance.label': 'WALK' } }],
+        actions: { onPress: { type: 'toggle_vehicle' } },
+      }),
+    );
+
+    const report = lintProject(project);
+    expect(report.issues.some((i) => i.ruleId === 'untriggered-state' && i.message.includes('orphanFlag'))).toBe(true);
+    expect(report.issues.some((i) => i.ruleId === 'untriggered-state' && i.message.includes('externalOpt'))).toBe(
+      false,
+    );
+    expect(report.issues.some((i) => i.ruleId === 'unused-state' && i.message.includes('orphanFlag'))).toBe(true);
+    expect(report.issues.some((i) => i.ruleId === 'unreachable-layer' && i.layerId === 'layer_dead')).toBe(true);
+    expect(
+      report.issues.some(
+        (i) => i.ruleId === 'always-true-state-override' && i.controlId === 'btn_test' && i.severity === 'info',
+      ),
+    ).toBe(true);
+  });
+
+  it('12-gamepad-throttle.vpad.json の control-overlap 警告すべてに発生条件と重複量(px)が含まれる', () => {
+    const sample12 = loadSample12();
+    const report = lintProject(sample12);
+    const overlaps = report.issues.filter((i) => i.ruleId === RULE_CONTROL_OVERLAP);
+    expect(overlaps.length).toBeGreaterThan(0);
+    for (const issue of overlaps) {
+      expect(issue.message).toMatch(/条件 \[.+\] において/);
+      expect(issue.message).toMatch(/約\d+px重なっています/);
+      expect(issue.message).not.toContain('上での touchArea');
+    }
   });
 });

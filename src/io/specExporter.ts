@@ -57,9 +57,9 @@ export interface GenerateDesignSpecOptions {
  * @returns 生成された Markdown 文字列
  */
 export function generateDesignSpecMarkdown(project: VPadProject, options: GenerateDesignSpecOptions = {}): string {
+  const report = options.lintReport ?? lintProject(project);
   const sections = [`# VPad UI 設計書: ${project.meta.name}`, ''];
   if (options.includeLintReport) {
-    const report = options.lintReport ?? lintProject(project);
     sections.push(buildLintSummarySection(report));
   }
   sections.push(
@@ -68,7 +68,7 @@ export function generateDesignSpecMarkdown(project: VPadProject, options: Genera
     buildControlsSection(project),
     buildRuntimeRulesSection(project),
     buildInterfaceRequirementsSection(project),
-    buildAcceptanceCriteriaSection(project),
+    buildAcceptanceCriteriaSection(project, report),
   );
   if (project.actors.length > 0) {
     sections.push(buildPreviewActorsAppendixSection(project));
@@ -137,15 +137,19 @@ function buildOverviewSection(project: VPadProject): string {
     '### 座標系とアンカー配置規約',
     '- 原点 `(0, 0)` は画面左上、X軸は右向き正、Y軸は下向き正とする。',
     ...anchorLines,
-    '- **基準点（ピボット）規約:**',
-    '  - 部品本体（`circle` / `rect` / `pill` 等）の `transform.x / y` は**すべて中心基準**とし、所属アンカー起点からの相対オフセット（`absX = anchorX + x`, `absY = anchorY + y`）が部品の幾何中心を表す（矩形・ピル等は左右端 `absX ± w/2`、上下端 `absY ± h/2`）。',
+    '- **基準点（ピボット）と基準座標の定義:**',
+    `  - \`transform.x / y\` および \`behavior.touchArea.x / y\` は、基準論理解像度（\`${canvas.width} x ${canvas.height}\`）の**画面外枠アンカー起点**（セーフエリア内側ではなく、設計マージン \`designSafeArea\` を織り込み済みの画面端・辺中央）からの相対オフセットとする。`,
+    '  - 部品本体（`circle` / `rect` / `pill` 等）の `transform.x / y` は**すべて中心基準**とし、アンカー起点からの相対オフセット（`absX = anchorX + x`, `absY = anchorY + y`）が部品の幾何中心を表す（矩形・ピル等は左右端 `absX ± w/2`、上下端 `absY ± h/2`）。',
     '  - `behavior.touchArea`（`{ x, y, w, h }`）は所属アンカー起点からの**左上基準**（`absX = anchorX + touchArea.x`, `absY = anchorY + touchArea.y` が矩形の左上角、幅 `w`・高さ `h`）とする。',
+    '- **異解像度スケーリングと `safeArea` 二重適用防止規約:**',
+    `  1. 実機画面（\`realW x realH\`）への**短辺基準スケール**を \`scale = Math.min(realW / ${canvas.width}, realH / ${canvas.height})\` で算出する。`,
+    '  2. `transform.x / y` には基準解像度上の `designSafeArea` 分の余白が既に含まれているため、二重適用を防ぐ目的で、追加セーフエリアオフセットを各辺ごとに `extraSafe = Math.max(0, osSafeArea - designSafeArea * scale)` として算出する（基準解像度等倍 `osSafeArea = 0` のときは `extraSafe = 0` となり第3章の絶対座標と完全一致する）。',
+    '  3. 実機アンカー起点 `(anchorX, anchorY)` を `top-left=(extraSafe.left, extraSafe.top)`, `top-center=(realW/2, extraSafe.top)`, `top-right=(realW - extraSafe.right, extraSafe.top)`, `left=(extraSafe.left, realH - extraSafe.bottom)`, `center=(realW/2, realH - extraSafe.bottom)`, `right=(realW - extraSafe.right, realH - extraSafe.bottom)` とする。',
+    '  4. 部品本体は `absX = anchorX + x * scale`, `absY = anchorY + y * scale`（サイズ `r / knobR / w / h` も `* scale`）、`touchArea` 矩形は `absX = anchorX + touchArea.x * scale`, `absY = anchorY + touchArea.y * scale`, `rectW = touchArea.w * scale`, `rectH = touchArea.h * scale` へ解決する。',
     '- **左利き反転式（`state.leftHanded === true` かつ `mirrorOnLeftHanded === true`）:**',
-    '  - 中心基準の点（部品本体）: `absX = W - absX`',
-    '  - 左上基準の矩形（`touchArea` 等）: `absX = W - (absX + w)`（`mirrorOnLeftHanded: true` のスティック部品は `touchArea` も連動して反転する）',
-    '- **異解像度スケーリングと `safeArea` 適用規約:**',
-    `  - 実機画面（\`realW x realH\`）へは基準論理解像度（\`${canvas.width} x ${canvas.height}\`）からの**短辺基準スケール**（\`scale = Math.min(realW / ${canvas.width}, realH / ${canvas.height})\`）で部品サイズ・相対オフセットをスケーリングし、各アンカー起点を実機画面端・辺中央へ追従配置する。`,
-    '  - `safeArea` は設計時の最小マージン（論理px）であり、実機実行時は OS 取得のノッチ／ホームバー領域（`osSafeArea`）との最大値 `max(designSafeArea, osSafeArea)` を各辺アンカー起点へのオフセット（左 `+left`, 右 `-right`, 上 `+top`, 下 `-bottom`）として加算適用する。',
+    '  - **実機画面幅 `realW` 基準**（基準解像度実行時は `realW = W`）で以下を適用する（超ワイド端末や左右非対称ノッチでは等価な「左右アンカー入替 `left⇔right` ＋ 相対 `x` 符号反転」方式を優先してもよい）：',
+    '    - 中心基準の点（部品本体）: `absX = realW - absX`',
+    '    - 左上基準の矩形（`touchArea` 等）: `absX = realW - (absX + rectW)`（`mirrorOnLeftHanded: true` のスティック部品は `touchArea` も連動して反転する）',
     `- **縦横切替規約:** ${orientationRule}`,
     '',
     '### HUD 非干渉領域（hudClearanceZones）',
@@ -306,10 +310,46 @@ function collectStateTransitions(controls: ControlNode[]): string[] {
   return controls.flatMap(extractControlStateTransitions);
 }
 
+const GAME_SSOT_ACTION_KEYS: Record<string, string> = {
+  toggle_vehicle: 'inVehicle',
+  toggle_pause: 'paused',
+  toggle_stealth: 'stealth',
+  toggle_auto: 'autoMode',
+  toggle_build_mode: 'buildMode',
+};
+
+/**
+ * 1. 処理名: 状態変数所有権ラベル解決ヘルパー
+ * 2. 処理概要: stateMeta.owner またはUIアクション定義から状態変数の所有権（SSOT）表示ラベルを返す
+ * 3. 実装理由: 第2章の初期状態表でゲーム側・UI側・外部設定のどこが真実のソースかを明示するため
+ *
+ * @param project プロジェクトデータ
+ * @param key 状態変数キー名
+ * @returns 所有権表示ラベル
+ */
+function resolveStateOwnerLabel(project: VPadProject, key: string): string {
+  const owner = project.stateMeta?.[key]?.owner;
+  if (owner === 'game') return '`game` (ゲーム側SSOT)';
+  if (owner === 'external') return '`external` (外部設定)';
+  if (owner === 'vpad') return '`vpad` (UI管理)';
+
+  const bindings = project.controls.flatMap((c) => [
+    ...Object.values(c.actions),
+    ...(c.behavior?.menuItems ?? []).map((m) => m.action),
+  ]);
+  if (bindings.some((b) => b && GAME_SSOT_ACTION_KEYS[b.type] === key)) {
+    return '`game` (推定: ゲーム側確定)';
+  }
+  if (bindings.some((b) => b?.params?.key === key)) {
+    return '`vpad` (推定: UI管理)';
+  }
+  return '未指定';
+}
+
 /**
  * 1. 処理名: セクション2（状態モデル・遷移）生成
- * 2. 処理概要: 初期状態定義・参照変数一覧・状態遷移トリガー表を出力する
- * 3. 実装理由: 状態フラグの初期値と変更契機の認識齟齬を防ぐため
+ * 2. 処理概要: 初期状態定義・所有権(SSOT)・参照変数一覧・状態遷移トリガー表を出力する
+ * 3. 実装理由: 状態フラグの初期値と変更契機・状態所有権の認識齟齬を防ぐため
  *
  * @param project プロジェクトデータ
  * @returns セクションMarkdown文字列
@@ -323,10 +363,11 @@ function buildStateModelSection(project: VPadProject): string {
   if (initEntries.length === 0) {
     lines.push(`- ${SECTION_NONE}`);
   } else {
-    lines.push('| 変数キー | 型 | 初期値 |');
-    lines.push('| :--- | :--- | :--- |');
+    lines.push('| 変数キー | 型 | 初期値 | 所有権 (SSOT) |');
+    lines.push(TABLE_SEP_4COLS);
     for (const [key, val] of initEntries) {
-      lines.push(`| \`state.${key}\` | \`${typeof val}\` | \`${JSON.stringify(val)}\` |`);
+      const ownerLabel = resolveStateOwnerLabel(project, key);
+      lines.push(`| \`state.${key}\` | \`${typeof val}\` | \`${JSON.stringify(val)}\` | ${ownerLabel} |`);
     }
   }
 
@@ -677,14 +718,18 @@ function buildRuntimeRulesSection(project: VPadProject): string {
     '**毎フレーム／状態変更時の解決順序:**',
     '   1. 所属する表示レイヤーおよび部品固有の `visibleWhen` を評価し、偽の場合は描画・ヒットテスト対象から除外する。',
     '   2. 表示対象に対し `stateOverrides` を**ベース定義のコピーに対して非破壊で配列の上から順に適用**する（条件が偽に戻った属性は自動的にベース定義値へ戻る）。',
-    '   3. 所属アンカー起点（`top-left` / `top-center` / `top-right` / `left` / `center` / `right`）から絶対座標へ解決する。',
+    '   3. 短辺基準スケール（`scale = Math.min(realW / W, realH / H)`）および追加セーフエリア（`extraSafe = Math.max(0, osSafeArea - designSafeArea * scale)`）を用い、実機アンカー起点からスケーリング後の絶対座標（`absX = anchorX + x * scale`, `absY = anchorY + y * scale`）へ解決する。',
   ];
   if (flags.hasMirrorOnLeftHanded) {
     resolutionSteps.push(
-      '   4. `state.leftHanded === true` かつ `mirrorOnLeftHanded === true` なら左右ミラー反転を適用する。',
+      '   4. `state.leftHanded === true` かつ `mirrorOnLeftHanded === true` なら、実機画面幅 `realW` 基準で左右ミラー反転（点: `absX = realW - absX`、矩形: `absX = realW - (absX + rectW)`、または左右アンカー入替＋相対 `x` 符号反転）を適用する。',
     );
   }
   rules.push(resolutionSteps);
+
+  rules.push([
+    '**フレームレート非依存性（`dt` 制御）と視覚表現の実装裁量:** 毎フレーム継続発火（`onHold` / `onMove` / `onOuterHold` / `onValueChange`）は入力継続中のステート通知として扱い、移動量・旋回量の積分や連射間隔はゲーム側のデルタタイム（`dt`）およびクールダウンで制御する。透過率（`opacity`）・押下アニメーション・`primary` / `contextMode` / `active` の具体的演出など数値を持たない視覚表現は実装先ゲームのデザインシステムに委ねる。',
+  ]);
 
   rules.push([
     '**条件式DSLの評価規約:** `eval()` / `new Function()` は禁止。サポート演算子は論理（`!`, `&&`, `||`, `(...)`）、比較（`==`, `!=`, `>=`, `<=`, `>`, `<`）、変数（`state.*`, `player.*`、未定義時は `false`）、リテラル（数値・文字列・`true`/`false`）、組み込み関数（`near(actorType, distancePx)`）に限定する。',
@@ -805,16 +850,97 @@ function formatActionIOTableRow(actionType: string): string {
 }
 
 /**
- * 1. 処理名: ゲーム→UI方向データ供給契約生成ヘルパー
- * 2. 処理概要: インベントリスロット等のデータ表示系ウィジェットや動的ラベルに必要な読み取り契約を出力する
- * 3. 実装理由: UI側がゲーム状態を参照するための読み取りインターフェースを明文化するため
+ * 1. 処理名: コントロール内ゲームSSOT状態キー収集ヘルパー
+ * 2. 処理概要: コントロールの actions からゲーム側確定対象の状態キーを抽出してセットへ追加する
+ * 3. 実装理由: collectSsotStateKeys の認知的複雑度を10以下に抑えるため
  *
- * @param controls コントロール配列
+ * @param ctrl コントロールノード
+ * @param initialState 初期状態マップ
+ * @param gameSet 収集先セット
+ * @returns なし
+ */
+function collectControlGameSsotKeys(
+  ctrl: ControlNode,
+  initialState: VPadProject['initialState'],
+  gameSet: Set<string>,
+): void {
+  for (const binding of Object.values(ctrl.actions)) {
+    const mapped = binding ? GAME_SSOT_ACTION_KEYS[binding.type] : undefined;
+    if (mapped && mapped in initialState) {
+      gameSet.add(mapped);
+    }
+  }
+}
+
+/**
+ * 1. 処理名: ゲーム側SSOT・外部管理状態キー抽出ヘルパー
+ * 2. 処理概要: ゲーム側確定対象の状態キーおよび外部設定画面管理の状態キーを抽出する
+ * 3. 実装理由: 第5章のデータ供給契約へゲーム→UI方向の同期要件を網羅出力するため
+ *
+ * @param project プロジェクトデータ
+ * @returns ゲーム側確定キー配列と外部管理キー配列
+ */
+function collectSsotStateKeys(project: VPadProject): { gameKeys: string[]; externalKeys: string[] } {
+  const gameSet = new Set<string>();
+  const externalSet = new Set<string>();
+
+  for (const [key, meta] of Object.entries(project.stateMeta ?? {})) {
+    if (meta.owner === 'game') gameSet.add(key);
+    if (meta.owner === 'external') externalSet.add(key);
+  }
+  for (const ctrl of project.controls) {
+    collectControlGameSsotKeys(ctrl, project.initialState, gameSet);
+  }
+  return { gameKeys: Array.from(gameSet).sort(), externalKeys: Array.from(externalSet).sort() };
+}
+
+/**
+ * 1. 処理名: SSOT・近接センサーデータ供給契約追記ヘルパー
+ * 2. 処理概要: near()・ゲーム側確定状態・外部設定同期の契約行をアイテム配列へ追記する
+ * 3. 実装理由: buildGameToUiDataContractLines の認知的複雑度を10以下に抑えるため
+ *
+ * @param project プロジェクトデータ
+ * @param nearReqs 近接センサー要件配列
+ * @param items 追記先アイテム配列
+ * @returns なし
+ */
+function appendSsotDataContractItems(project: VPadProject, nearReqs: NearRequirement[], items: string[]): void {
+  if (nearReqs.length > 0) {
+    const targets = Array.from(new Set(nearReqs.map((r) => `\`near('${r.actorType}', ${r.distancePx})\``))).join(', ');
+    items.push(
+      `- **近接センサー判定結果（\`near\`）の供給:** ゲーム側ワールドが ${targets} の成否（\`boolean\`）を毎フレーム評価し、UIの \`visibleWhen\` / \`stateOverrides\` へ供給する。`,
+    );
+  }
+  const { gameKeys, externalKeys } = collectSsotStateKeys(project);
+  if (gameKeys.length > 0) {
+    const keyList = gameKeys.map((k) => `\`state.${k}\``).join(', ');
+    items.push(
+      `- **ゲーム側確定状態（SSOT）のUI反映（${keyList}）:** UIからの \`toggle_vehicle\` / \`toggle_pause\` 等のリクエストに対してゲーム側が可否判定・確定した最新値を真実のソース（SSOT）としてUI状態へ即時反映する（UI単独で状態を先行確定させない）。`,
+    );
+  }
+  if (externalKeys.length > 0) {
+    const extList = externalKeys.map((k) => `\`state.${k}\``).join(', ');
+    items.push(
+      `- **外部設定状態の同期インターフェース（${extList}）:** ゲーム本編外のオプション画面等から変更される状態変数について、初期化時の設定値注入および設定変更時のUI状態同期インターフェース（\`setState\` 相当）を提供する。`,
+    );
+  }
+}
+
+/**
+ * 1. 処理名: ゲーム→UI方向データ供給契約生成ヘルパー
+ * 2. 処理概要: インベントリ・HUD・近接センサー・ゲーム側SSOT状態・外部設定同期の読み取り契約を出力する
+ * 3. 実装理由: UI側がゲーム状態・外部設定を参照するための読み取りインターフェースとSSOTを明文化するため
+ *
+ * @param project プロジェクトデータ
+ * @param nearReqs 近接センサー要件配列
  * @returns データ供給契約行配列
  */
-function buildGameToUiDataContractLines(controls: ControlNode[]): string[] {
-  const lines: string[] = ['', '### ゲーム → UI 方向のデータ供給契約'];
+function buildGameToUiDataContractLines(project: VPadProject, nearReqs: NearRequirement[]): string[] {
+  const controls = project.controls;
+  const lines: string[] = ['', '### ゲーム → UI 方向のデータ供給契約（SSOT同期）'];
   const items: string[] = [];
+
+  appendSsotDataContractItems(project, nearReqs, items);
 
   const invControls = controls.filter((c) => c.type === 'ui_inventory_slots');
   if (invControls.length > 0) {
@@ -877,7 +1003,7 @@ function buildInterfaceRequirementsSection(project: VPadProject): string {
     lines.push(`- ${SECTION_NONE}`);
   }
 
-  lines.push(...buildGameToUiDataContractLines(project.controls));
+  lines.push(...buildGameToUiDataContractLines(project, nearReqs));
   lines.push('');
   return lines.join('\n');
 }
@@ -930,14 +1056,45 @@ function appendMenuItemAcceptanceChecks(ctrl: ControlNode, checks: string[]): vo
 }
 
 /**
+ * 1. 処理名: 到達不能インデックス構築ヘルパー
+ * 2. 処理概要: LintReport から到達不能な stateOverrides とレイヤーIDの集合を抽出する
+ * 3. 実装理由: 第6章の受け入れテスト観点から到達不能項目を除外・分離するため
+ *
+ * @param lintReport 静的バリデーションレポート
+ * @returns 到達不能オーバーライドキー集合と到達不能レイヤーID集合
+ */
+function buildUnreachableIndex(lintReport: LintReport): {
+  unreachableOverrides: Set<string>;
+  unreachableLayers: Set<string>;
+} {
+  const unreachableOverrides = new Set<string>();
+  const unreachableLayers = new Set<string>();
+  for (const issue of lintReport.issues) {
+    if (issue.ruleId === 'unreachable-state-override' && issue.controlId && issue.condition) {
+      unreachableOverrides.add(`${issue.controlId}::${issue.condition}`);
+    }
+    if (issue.ruleId === 'unreachable-layer' && issue.layerId) {
+      unreachableLayers.add(issue.layerId);
+    }
+  }
+  return { unreachableOverrides, unreachableLayers };
+}
+
+/**
  * 1. 処理名: 単一コントロール受け入れ観点生成ヘルパー
  * 2. 処理概要: 1つの ControlNode の動的ルール・閾値・メニュー項目に応じた検証チェック項目を生成する
- * 3. 実装理由: buildAcceptanceCriteriaSection の認知的複雑度を下げ、実態に即したテスト観点を出力するため
+ * 3. 実装理由: buildAcceptanceCriteriaSection の認知的複雑度を下げ、到達不能ルールを分離するため
  *
  * @param ctrl 対象コントロール
+ * @param unreachableOverrides 到達不能オーバーライド集合
+ * @param untestable テスト不可項目追記先配列
  * @returns チェック項目配列
  */
-function buildControlAcceptanceChecks(ctrl: ControlNode): string[] {
+function buildControlAcceptanceChecks(
+  ctrl: ControlNode,
+  unreachableOverrides: Set<string>,
+  untestable: string[],
+): string[] {
   const checks: string[] = [];
   if (ctrl.visibleWhen) {
     checks.push(
@@ -946,6 +1103,12 @@ function buildControlAcceptanceChecks(ctrl: ControlNode): string[] {
   }
   for (const ov of ctrl.stateOverrides ?? []) {
     const categories = classifyOverridePatchCategories(ov.patch);
+    if (unreachableOverrides.has(`${ctrl.id}::${ov.when}`)) {
+      untestable.push(
+        `- ⚠️ \`${ctrl.id}\`: 条件 \`${ov.when}\`（${categories.join('・')}上書き）は到達不能のためテスト不可・データ要修正`,
+      );
+      continue;
+    }
     checks.push(
       `- [ ] \`${ctrl.id}\`: 条件 \`${ov.when}\` 成立時に${categories.join('・')}が指定通り上書きされること。`,
     );
@@ -967,12 +1130,14 @@ function buildControlAcceptanceChecks(ctrl: ControlNode): string[] {
 /**
  * 1. 処理名: セクション6（受け入れテスト観点）生成
  * 2. 処理概要: プロジェクト内の動的機能・レイヤー・メニュー・画面向き・異常系に応じた検証チェックリストを自動生成する
- * 3. 実装理由: 実装担当エージェントが実装後に自己検証できる正確な基準を提供するため
+ * 3. 実装理由: 実装担当エージェントが実装後に自己検証できる正確な基準を提供し、到達不能項目を分離するため
  *
  * @param project プロジェクトデータ
+ * @param lintReport 静的バリデーションレポート
  * @returns セクションMarkdown文字列
  */
-function buildAcceptanceCriteriaSection(project: VPadProject): string {
+function buildAcceptanceCriteriaSection(project: VPadProject, lintReport: LintReport): string {
+  const { unreachableOverrides, unreachableLayers } = buildUnreachableIndex(lintReport);
   const ignoredIds = project.controls.filter((c) => c.ignoreHudClearance).map((c) => `\`${c.id}\``);
   const hudCheckLine =
     ignoredIds.length > 0
@@ -980,16 +1145,22 @@ function buildAcceptanceCriteriaSection(project: VPadProject): string {
       : `- [ ] 基準解像度 \`${project.canvas.width}x${project.canvas.height}\` で全部品がアンカー起点規約通りに配置され、\`hudClearanceZones\` と重ならないこと。`;
 
   const checks: string[] = [hudCheckLine];
+  const untestable: string[] = [];
 
   for (const layer of project.layers ?? []) {
-    if (layer.visibleWhen) {
-      checks.push(
-        `- [ ] レイヤー \`${layer.id}\` (${layer.name}): 条件 \`${layer.visibleWhen}\` の真偽に応じて所属部品の表示・非表示および入力可否が切り替わること。`,
+    if (!layer.visibleWhen) continue;
+    if (unreachableLayers.has(layer.id)) {
+      untestable.push(
+        `- ⚠️ レイヤー \`${layer.id}\` (${layer.name}): 条件 \`${layer.visibleWhen}\` は到達不能のためテスト不可・データ要修正`,
       );
+      continue;
     }
+    checks.push(
+      `- [ ] レイヤー \`${layer.id}\` (${layer.name}): 条件 \`${layer.visibleWhen}\` の真偽に応じて所属部品の表示・非表示および入力可否が切り替わること。`,
+    );
   }
 
-  checks.push(...project.controls.flatMap(buildControlAcceptanceChecks));
+  checks.push(...project.controls.flatMap((c) => buildControlAcceptanceChecks(c, unreachableOverrides, untestable)));
 
   if (project.controls.some((c) => c.transform.mirrorOnLeftHanded)) {
     checks.push(
@@ -1009,7 +1180,12 @@ function buildAcceptanceCriteriaSection(project: VPadProject): string {
     );
   }
 
-  return ['## 6. 受け入れテスト観点', '', ...checks, ''].join('\n');
+  const lines = ['## 6. 受け入れテスト観点', '', ...checks];
+  if (untestable.length > 0) {
+    lines.push('', '### ⚠️ 到達不能のためテスト不可（データ要修正）', ...untestable);
+  }
+  lines.push('');
+  return lines.join('\n');
 }
 
 /**

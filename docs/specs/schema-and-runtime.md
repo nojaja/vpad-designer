@@ -32,6 +32,7 @@ export interface VPadProject {
     hudClearanceZones: Array<{ x: number; y: number; w: number; h: number }>;
   };
   initialState: Record<string, boolean | number | string>;
+  stateMeta?: Record<string, { owner?: 'vpad' | 'game' | 'external'; description?: string }>;
   layers?: UILayer[];
   actors: ActorNode[];
   controls: ControlNode[];
