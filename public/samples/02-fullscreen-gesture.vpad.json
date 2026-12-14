@@ -45,7 +45,13 @@
         "maxHp": 100,
         "maxAmmo": 30,
         "autoAttackMode": "none"
-      }
+      },
+      "visibleInStates": [
+        "default"
+      ],
+      "controllableInStates": [
+        "default"
+      ]
     },
     {
       "id": "enemy_1",
@@ -57,7 +63,10 @@
         "maxHp": 80,
         "patrolSpeed": 40,
         "respawn": true
-      }
+      },
+      "visibleInStates": [
+        "default"
+      ]
     }
   ],
   "controls": [
@@ -97,7 +106,8 @@
           "type": "charge_shot"
         }
       },
-      "layer": "center"
+      "layer": "center",
+      "layerId": "layer_default"
     },
     {
       "id": "gs_s1",
@@ -120,7 +130,8 @@
           "type": "melee_combo"
         }
       },
-      "layer": "left"
+      "layer": "left",
+      "layerId": "layer_default"
     },
     {
       "id": "gs_s2",
@@ -146,7 +157,8 @@
           }
         }
       },
-      "layer": "center"
+      "layer": "center",
+      "layerId": "layer_default"
     },
     {
       "id": "gs_s3",
@@ -170,7 +182,8 @@
           "type": "ult_burst"
         }
       },
-      "layer": "center"
+      "layer": "center",
+      "layerId": "layer_default"
     },
     {
       "id": "gs_swap",
@@ -193,7 +206,27 @@
           "type": "swap_character"
         }
       },
-      "layer": "right"
+      "layer": "right",
+      "layerId": "layer_default"
+    }
+  ],
+  "stateMachine": {
+    "initialStateId": "default",
+    "states": [
+      {
+        "id": "default",
+        "name": "通常"
+      }
+    ]
+  },
+  "layers": [
+    {
+      "id": "layer_default",
+      "name": "基本レイヤー",
+      "visibleInStates": [
+        "default"
+      ],
+      "editorVisible": true
     }
   ]
 }

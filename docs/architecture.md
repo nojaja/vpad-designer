@@ -71,6 +71,8 @@ vpad-designer/
     ├── schema/
     │   ├── types.ts                 # VPadProject / Actor / Control / Action 型定義
     │   ├── validator.ts             # 読み込みJSONの検証・マイグレーション
+    │   ├── linter.ts                # 静的バリデーション（6ルール：矛盾・画面外・HUD干渉等）
+    │   ├── expressionEval.ts        # visibleWhen / stateOverrides の安全な評価器
     │   └── presets.ts               # 部品パレット初期値・端末サイズプリセット
     ├── runtime/
     │   ├── VPadRuntime.ts           # ワールド更新（移動/車両/戦闘/AI/タイマー）
@@ -86,6 +88,7 @@ vpad-designer/
     │   ├── LayerPanel.tsx           # ダミーアクター／コントローラUI 部品箱＆階層ツリー
     │   ├── CanvasViewport.tsx       # Device Frame・D&D・選択枠・ハンドル・スマートガイド
     │   ├── PropertyPanel.tsx        # 選択対象別インライン数値・アクション編集パネル
+    │   ├── LintModal.tsx            # 静的バリデーション結果・修正ヒント表示モーダル
     │   └── ShareModal.tsx           # QRコード・接続クライアント一覧・再送ボタン
     ├── client/
     │   └── MobilePreviewPage.tsx    # スマホ実機向け100dvh全画面ランタイム画面

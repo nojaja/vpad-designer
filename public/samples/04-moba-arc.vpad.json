@@ -45,7 +45,13 @@
         "speed": 180,
         "maxHp": 100,
         "maxAmmo": 30
-      }
+      },
+      "visibleInStates": [
+        "default"
+      ],
+      "controllableInStates": [
+        "default"
+      ]
     },
     {
       "id": "enemy_1",
@@ -57,7 +63,10 @@
         "maxHp": 80,
         "patrolSpeed": 40,
         "respawn": true
-      }
+      },
+      "visibleInStates": [
+        "default"
+      ]
     }
   ],
   "controls": [
@@ -92,7 +101,8 @@
           "type": "move"
         }
       },
-      "layer": "left"
+      "layer": "left",
+      "layerId": "layer_default"
     },
     {
       "id": "mb_atk",
@@ -116,7 +126,8 @@
           "type": "fire_auto"
         }
       },
-      "layer": "right"
+      "layer": "right",
+      "layerId": "layer_default"
     },
     {
       "id": "mb_s1",
@@ -148,7 +159,8 @@
           "type": "fire_manual"
         }
       },
-      "layer": "right"
+      "layer": "right",
+      "layerId": "layer_default"
     },
     {
       "id": "mb_s2",
@@ -181,7 +193,8 @@
           "type": "fire_aoe"
         }
       },
-      "layer": "right"
+      "layer": "right",
+      "layerId": "layer_default"
     },
     {
       "id": "mb_ult",
@@ -216,7 +229,8 @@
           }
         }
       },
-      "layer": "right"
+      "layer": "right",
+      "layerId": "layer_default"
     },
     {
       "id": "mb_dodge",
@@ -238,7 +252,8 @@
           "type": "dash_roll"
         }
       },
-      "layer": "center"
+      "layer": "center",
+      "layerId": "layer_default"
     },
     {
       "id": "mb_heal",
@@ -261,7 +276,8 @@
           "type": "heal"
         }
       },
-      "layer": "center"
+      "layer": "center",
+      "layerId": "layer_default"
     },
     {
       "id": "mb_cancel",
@@ -281,7 +297,27 @@
         "annotation": "DROP CANCEL"
       },
       "actions": {},
-      "layer": "right"
+      "layer": "right",
+      "layerId": "layer_default"
+    }
+  ],
+  "stateMachine": {
+    "initialStateId": "default",
+    "states": [
+      {
+        "id": "default",
+        "name": "通常"
+      }
+    ]
+  },
+  "layers": [
+    {
+      "id": "layer_default",
+      "name": "基本レイヤー",
+      "visibleInStates": [
+        "default"
+      ],
+      "editorVisible": true
     }
   ]
 }

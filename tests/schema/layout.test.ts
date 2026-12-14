@@ -4,8 +4,10 @@ import {
   computeInventorySlotLayout,
   computeInventorySlotPositions,
   getLayerAnchor,
+  getUsableBounds,
   inferLayerFromPoint,
   inferLayerFromX,
+  mirrorXInUsableArea,
   toAbsolutePosition,
   toLayerRelativePosition,
 } from '../../src/schema/layout.ts';
@@ -102,6 +104,9 @@ describe('schema/layout レイヤー起点座標計算', () => {
       0,
     );
     expect(diag.slots).toHaveLength(3);
+    expect(diag.angleDeg).toBe(-45);
+    expect(diag.bounds.w).toBeGreaterThan(diag.layout.barHeight);
+    expect(diag.bounds.h).toBeGreaterThan(diag.layout.barHeight);
     expect(diag.slots[0].centerX).toBeLessThan(diag.slots[1].centerX);
     expect(diag.slots[0].centerY).toBeGreaterThan(diag.slots[1].centerY);
     expect(diag.slots[2].centerX).toBeGreaterThan(diag.slots[1].centerX);
@@ -127,5 +132,20 @@ describe('schema/layout レイヤー起点座標計算', () => {
     expect(fan.slots[1].centerY).toBeCloseTo(200, 1);
     expect(fan.slots[2].centerX).toBeCloseTo(500, 1);
     expect(fan.slots[2].centerY).toBeCloseTo(300, 1);
+  });
+
+  test('notchPolicy: exclude 時はノッチを除いた領域を起点とし、左利き反転もノッチ除外領域内で対称移動する', () => {
+    const usable = getUsableBounds(760, 440, 'landscape', 'exclude');
+    expect(usable.x).toBe(42);
+    expect(usable.w).toBe(718);
+
+    const leftAnchor = getLayerAnchor('left', 760, 440, usable);
+    expect(leftAnchor).toEqual({ x: 42, y: 440 });
+
+    const rightBtnAbs = toAbsolutePosition(-40, -100, 'right', 760, 440, usable);
+    expect(rightBtnAbs).toEqual({ x: 720, y: 340 });
+
+    const mirroredX = mirrorXInUsableArea(rightBtnAbs.x, usable);
+    expect(mirroredX).toBe(82);
   });
 });

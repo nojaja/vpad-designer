@@ -4,6 +4,7 @@ import {
   computeSmartSnap,
   getControlBox,
   hitTestEditorElements,
+  resolveOrientedCanvasSize,
   snapValue,
 } from '../../src/editor/canvasGeometry.ts';
 import { toAbsolutePosition } from '../../src/schema/layout.ts';
@@ -65,4 +66,41 @@ describe('canvasGeometry', () => {
     expect(fitted.height).toBeLessThanOrEqual(canvasH);
     expect(fitted.width / fitted.height).toBeCloseTo(canvasW / canvasH, 4);
   });
+
+  test.each([
+    {
+      label: '許可時はプリセットの向きをそのまま採用する',
+      width: 390,
+      height: 680,
+      presetOrientation: 'portrait' as const,
+      allowSwitch: true,
+      fixedOrientation: 'landscape' as const,
+      expected: { width: 390, height: 680, orientation: 'portrait' },
+    },
+    {
+      label: '横のみ固定時にスマホ縦(390x680)を選ぶと横転(680x390)になる',
+      width: 390,
+      height: 680,
+      presetOrientation: 'portrait' as const,
+      allowSwitch: false,
+      fixedOrientation: 'landscape' as const,
+      expected: { width: 680, height: 390, orientation: 'landscape' },
+    },
+    {
+      label: '縦のみ固定時にスマホ横(760x440)を選ぶと縦転(440x760)になる',
+      width: 760,
+      height: 440,
+      presetOrientation: 'landscape' as const,
+      allowSwitch: false,
+      fixedOrientation: 'portrait' as const,
+      expected: { width: 440, height: 760, orientation: 'portrait' },
+    },
+  ])(
+    'resolveOrientedCanvasSize: $label',
+    ({ width, height, presetOrientation, allowSwitch, fixedOrientation, expected }) => {
+      expect(resolveOrientedCanvasSize(width, height, presetOrientation, allowSwitch, fixedOrientation)).toEqual(
+        expected,
+      );
+    },
+  );
 });

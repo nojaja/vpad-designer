@@ -1,5 +1,5 @@
 import { computeInventorySlotPositions, toAbsolutePosition } from '../schema/layout.ts';
-import type { ActorNode, ControlNode } from '../schema/types.ts';
+import type { ActorNode, ControlNode, RectBounds } from '../schema/types.ts';
 
 /**
  * 1. 処理名: 選択ボックス矩形型
@@ -12,6 +12,7 @@ export interface SelectionBox {
   w: number;
   h: number;
   isCircle: boolean;
+  rotationDeg?: number;
 }
 
 /**
@@ -29,13 +30,29 @@ export type CanvasHitResult = { kind: 'control'; id: string } | { kind: 'actor';
  * @param ctrl 対象コントロール
  * @param canvasWidth キャンバス幅
  * @param canvasHeight キャンバス高さ
+ * @param usableArea 配置可能エリア矩形
  * @returns バウンディングボックス
  */
-export function getControlBox(ctrl: ControlNode, canvasWidth = 760, canvasHeight = 440): SelectionBox {
+export function getControlBox(
+  ctrl: ControlNode,
+  canvasWidth = 760,
+  canvasHeight = 440,
+  usableArea?: RectBounds,
+): SelectionBox {
   const { r = 34, w, h } = ctrl.transform;
-  const abs = toAbsolutePosition(ctrl.transform.x, ctrl.transform.y, ctrl.layer, canvasWidth, canvasHeight);
+  const abs = toAbsolutePosition(ctrl.transform.x, ctrl.transform.y, ctrl.layer, canvasWidth, canvasHeight, usableArea);
   if (ctrl.type === 'ui_inventory_slots') {
     const geom = computeInventorySlotPositions(ctrl.behavior, abs.x, abs.y, 0, w, h);
+    if (geom.layoutMode === 'diagonal') {
+      return {
+        x: abs.x - geom.layout.barWidth / 2,
+        y: abs.y - geom.layout.barHeight / 2,
+        w: geom.layout.barWidth,
+        h: geom.layout.barHeight,
+        isCircle: false,
+        rotationDeg: geom.angleDeg,
+      };
+    }
     return { x: geom.bounds.x, y: geom.bounds.y, w: geom.bounds.w, h: geom.bounds.h, isCircle: false };
   }
   const isRect =
@@ -51,6 +68,30 @@ export function getControlBox(ctrl: ControlNode, canvasWidth = 760, canvasHeight
 }
 
 /**
+ * 1. 処理名: 選択ボックス内座標判定ヘルパー
+ * 2. 処理概要: 回転角 rotationDeg を考慮して論理座標 (x, y) が選択ボックス内にあるか判定する
+ * 3. 実装理由: diagonal 配置インベントリバーの傾いた枠に対するクリック選択を正確に行うため
+ *
+ * @param x 論理X座標
+ * @param y 論理Y座標
+ * @param box 選択ボックス
+ * @returns 選択ボックス内であれば true
+ */
+function isPointInSelectionBox(x: number, y: number, box: SelectionBox): boolean {
+  if (!box.rotationDeg) {
+    return x >= box.x && x <= box.x + box.w && y >= box.y && y <= box.y + box.h;
+  }
+  const cx = box.x + box.w / 2;
+  const cy = box.y + box.h / 2;
+  const rad = (-box.rotationDeg * Math.PI) / 180;
+  const dx = x - cx;
+  const dy = y - cy;
+  const lx = cx + dx * Math.cos(rad) - dy * Math.sin(rad);
+  const ly = cy + dx * Math.sin(rad) + dy * Math.cos(rad);
+  return lx >= box.x && lx <= box.x + box.w && ly >= box.y && ly <= box.y + box.h;
+}
+
+/**
  * 1. 処理名: 編集モードコントロール検索
  * 2. 処理概要: クリック座標に重なる最前面のコントロールを検索する
  * 3. 実装理由: hitTestEditorElements の認知的複雑度を10以下に保つため
@@ -60,6 +101,7 @@ export function getControlBox(ctrl: ControlNode, canvasWidth = 760, canvasHeight
  * @param controls コントロール配列
  * @param canvasWidth キャンバス幅
  * @param canvasHeight キャンバス高さ
+ * @param usableArea 配置可能エリア矩形
  * @returns ヒット結果（なければ null）
  */
 function findHitControl(
@@ -68,12 +110,13 @@ function findHitControl(
   controls: ControlNode[],
   canvasWidth: number,
   canvasHeight: number,
+  usableArea?: RectBounds,
 ): CanvasHitResult {
   for (let i = controls.length - 1; i >= 0; i -= 1) {
     const ctrl = controls[i];
     if (ctrl.visible === false || ctrl.locked) continue;
-    const box = getControlBox(ctrl, canvasWidth, canvasHeight);
-    if (x >= box.x && x <= box.x + box.w && y >= box.y && y <= box.y + box.h) {
+    const box = getControlBox(ctrl, canvasWidth, canvasHeight, usableArea);
+    if (isPointInSelectionBox(x, y, box)) {
       return { kind: 'control', id: ctrl.id };
     }
   }
@@ -112,6 +155,7 @@ function findHitActor(x: number, y: number, actors: ActorNode[]): CanvasHitResul
  * @param actors アクター配列
  * @param canvasWidth キャンバス幅
  * @param canvasHeight キャンバス高さ
+ * @param usableArea 配置可能エリア矩形
  * @returns ヒット結果
  */
 export function hitTestEditorElements(
@@ -121,8 +165,9 @@ export function hitTestEditorElements(
   actors: ActorNode[],
   canvasWidth = 760,
   canvasHeight = 440,
+  usableArea?: RectBounds,
 ): CanvasHitResult {
-  return findHitControl(x, y, controls, canvasWidth, canvasHeight) ?? findHitActor(x, y, actors);
+  return findHitControl(x, y, controls, canvasWidth, canvasHeight, usableArea) ?? findHitActor(x, y, actors);
 }
 
 /**
@@ -149,6 +194,7 @@ export function snapValue(value: number, enabled: boolean): number {
  * @param controls 全コントロール配列
  * @param canvasWidth キャンバス幅
  * @param canvasHeight キャンバス高さ
+ * @param usableArea 配置可能エリア矩形
  * @returns 吸着後絶対座標とガイド線座標
  */
 export function computeSmartSnap(
@@ -158,6 +204,7 @@ export function computeSmartSnap(
   controls: ControlNode[],
   canvasWidth = 760,
   canvasHeight = 440,
+  usableArea?: RectBounds,
 ): { x: number; y: number; guideX: number | null; guideY: number | null } {
   let x = rawX;
   let y = rawY;
@@ -166,7 +213,14 @@ export function computeSmartSnap(
 
   for (const other of controls) {
     if (other.id === targetId) continue;
-    const abs = toAbsolutePosition(other.transform.x, other.transform.y, other.layer, canvasWidth, canvasHeight);
+    const abs = toAbsolutePosition(
+      other.transform.x,
+      other.transform.y,
+      other.layer,
+      canvasWidth,
+      canvasHeight,
+      usableArea,
+    );
     if (Math.abs(abs.x - rawX) <= 6) {
       x = abs.x;
       guideX = abs.x;
@@ -204,4 +258,33 @@ export function computeFittedCanvasSize(
     width: Math.round(safeW * scale * 100) / 100,
     height: Math.round(safeH * scale * 100) / 100,
   };
+}
+
+/**
+ * 1. 処理名: 向き固定制約付きキャンバス寸法解決
+ * 2. 処理概要: 縦横切り替え禁止時に固定向き（縦のみ/横のみ）に合わせて幅・高さを回転正規化する
+ * 3. 実装理由: 固定向き設定時に逆向きの端末プリセットを選んだ場合でも端末を回転させた正しい画面比率で表示するため
+ *
+ * @param width 選択された幅
+ * @param height 選択された高さ
+ * @param presetOrientation 選択元の向き
+ * @param allowOrientationSwitch クライアント側での縦横切り替え許可フラグ
+ * @param fixedOrientation 固定対象の向き
+ * @returns 正規化後の幅・高さ・向き
+ */
+export function resolveOrientedCanvasSize(
+  width: number,
+  height: number,
+  presetOrientation: 'portrait' | 'landscape',
+  allowOrientationSwitch: boolean,
+  fixedOrientation: 'portrait' | 'landscape',
+): { width: number; height: number; orientation: 'portrait' | 'landscape' } {
+  if (allowOrientationSwitch) {
+    return { width, height, orientation: presetOrientation };
+  }
+  const shortSide = Math.min(width, height);
+  const longSide = Math.max(width, height);
+  return fixedOrientation === 'landscape'
+    ? { width: longSide, height: shortSide, orientation: 'landscape' }
+    : { width: shortSide, height: longSide, orientation: 'portrait' };
 }

@@ -10,8 +10,13 @@ PCエディタの実行モードおよびスマホ実機検証クライアント
 export interface UILayer {
   id: string;
   name: string;
-  visibleWhen?: string;
+  visibleInStates?: string[];
   editorVisible?: boolean;
+}
+
+export interface VPadStateMachine {
+  initialStateId: string;
+  states: Array<{ id: string; name: string; description?: string }>;
 }
 
 export interface VPadProject {
@@ -31,7 +36,9 @@ export interface VPadProject {
     safeArea: { top: number; right: number; bottom: number; left: number };
     hudClearanceZones: Array<{ x: number; y: number; w: number; h: number }>;
   };
+  stateMachine?: VPadStateMachine;
   initialState: Record<string, boolean | number | string>;
+  stateMeta?: Record<string, { owner?: 'vpad' | 'game' | 'external'; description?: string }>;
   layers?: UILayer[];
   actors: ActorNode[];
   controls: ControlNode[];
@@ -108,6 +115,7 @@ export interface ControlNode {
   zIndex?: number;
   visible?: boolean;
   locked?: boolean;
+  ignoreHudClearance?: boolean; // true の場合、HUD非干渉領域との重なりLintチェック対象外
   visibleWhen?: string; // 省略時は常時表示
   transform: {
     x: number; // 所属レイヤー起点からのオフセットX（left/top-left: 0, center/top-center: W/2, right/top-right: W）
@@ -140,6 +148,7 @@ export interface ControlNode {
     cancelMode?: 'none' | 'center' | 'zone';
     // Button
     holdable?: boolean;
+    hitSlop?: number;            // タッチ開始ヒット領域の拡張量（論理px。既定: ui_button=6, ui_cancel_zone=12, 他=0）
     // Slider
     axis?: 'x' | 'y';
     fullRatio?: number;          // 例: 0.75（右端1/4で100%）
@@ -160,6 +169,7 @@ export interface ControlNode {
     maxSlots?: number;
     slotLayout?: 'horizontal' | 'diagonal' | 'fan';
     slotAngle?: number;
+    mirrorSlotOrder?: boolean;   // 左利き反転時に内部スロット並び順・横スワイプ方向も反転するか（既定 false）
     fanRadius?: number;
     fanStartAngle?: number;
     fanSweepAngle?: number;

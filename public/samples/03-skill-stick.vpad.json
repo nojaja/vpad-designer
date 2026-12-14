@@ -45,7 +45,13 @@
         "maxHp": 100,
         "maxAmmo": 24,
         "autoAttackRange": 270
-      }
+      },
+      "visibleInStates": [
+        "default"
+      ],
+      "controllableInStates": [
+        "default"
+      ]
     },
     {
       "id": "enemy_1",
@@ -57,7 +63,10 @@
         "maxHp": 60,
         "patrolSpeed": 45,
         "respawn": true
-      }
+      },
+      "visibleInStates": [
+        "default"
+      ]
     },
     {
       "id": "enemy_2",
@@ -69,7 +78,10 @@
         "maxHp": 60,
         "patrolSpeed": 35,
         "respawn": true
-      }
+      },
+      "visibleInStates": [
+        "default"
+      ]
     }
   ],
   "controls": [
@@ -104,7 +116,8 @@
           "type": "move"
         }
       },
-      "layer": "left"
+      "layer": "left",
+      "layerId": "layer_default"
     },
     {
       "id": "ss_atk",
@@ -139,7 +152,8 @@
           "type": "fire_manual"
         }
       },
-      "layer": "right"
+      "layer": "right",
+      "layerId": "layer_default"
     },
     {
       "id": "ss_ult",
@@ -175,7 +189,8 @@
           }
         }
       },
-      "layer": "right"
+      "layer": "right",
+      "layerId": "layer_default"
     },
     {
       "id": "ss_gd",
@@ -197,7 +212,8 @@
           "type": "dash_roll"
         }
       },
-      "layer": "right"
+      "layer": "right",
+      "layerId": "layer_default"
     },
     {
       "id": "ss_hc",
@@ -220,7 +236,27 @@
           "type": "heal"
         }
       },
-      "layer": "right"
+      "layer": "right",
+      "layerId": "layer_default"
+    }
+  ],
+  "stateMachine": {
+    "initialStateId": "default",
+    "states": [
+      {
+        "id": "default",
+        "name": "通常"
+      }
+    ]
+  },
+  "layers": [
+    {
+      "id": "layer_default",
+      "name": "基本レイヤー",
+      "visibleInStates": [
+        "default"
+      ],
+      "editorVisible": true
     }
   ]
 }

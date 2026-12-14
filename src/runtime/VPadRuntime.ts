@@ -1,4 +1,10 @@
-import { resolveTouchArea, toAbsolutePosition } from '../schema/layout.ts';
+import {
+  getUsableBounds,
+  mirrorRectXInUsableArea,
+  mirrorXInUsableArea,
+  resolveTouchArea,
+  toAbsolutePosition,
+} from '../schema/layout.ts';
 import type {
   ActionBinding,
   ActionType,
@@ -6,6 +12,7 @@ import type {
   ControlNode,
   MenuButtonItem,
   MoveStickMode,
+  RectBounds,
   StatePrimitive,
   UILayer,
   VPadProject,
@@ -19,6 +26,7 @@ import { type ExpressionContext, evaluateExpression } from './ExpressionEval.ts'
  */
 export interface VPadRuntimeOptions {
   editMode?: boolean;
+  previewStateId?: string;
 }
 
 /**
@@ -93,6 +101,9 @@ export interface RuntimeActorEntity {
   respawnTimer: number;
   resourceKind?: 'tree' | 'rock';
   buildingKind?: 'wall' | 'turret';
+  visible?: boolean;
+  visibleInStates?: string[];
+  controllableInStates?: string[];
 }
 
 /**
@@ -352,6 +363,13 @@ function buildActionHandlers(): Record<ActionType, ActionHandler> {
       rt.state.autoMode = rt.player.autoMode;
     },
     toggle_build_mode: (rt) => {
+      const states = rt.project.stateMachine?.states ?? [];
+      if (states.some((s) => s.id === 'build_mode') && states.some((s) => s.id === 'on_foot')) {
+        rt.transitionState(undefined, ['on_foot', 'build_mode']);
+        rt.player.buildMode = rt.currentStateId === 'build_mode';
+        rt.state.buildMode = rt.player.buildMode;
+        return;
+      }
       rt.player.buildMode = !rt.player.buildMode;
       rt.state.buildMode = rt.player.buildMode;
     },
@@ -371,6 +389,11 @@ function buildActionHandlers(): Record<ActionType, ActionHandler> {
     toggle_state: (rt, b) => rt.toggleStateKey(String(b.params?.key ?? '')),
     set_state: (rt, b) => rt.setStateKey(String(b.params?.key ?? ''), b.params?.value as StatePrimitive),
     cycle_state: (rt, b) => rt.cycleStateKey(String(b.params?.key ?? ''), (b.params?.values as StatePrimitive[]) ?? []),
+    transition_state: (rt, b) =>
+      rt.transitionState(
+        typeof b.params?.targetStateId === 'string' ? b.params.targetStateId : undefined,
+        Array.isArray(b.params?.toggleStates) ? (b.params.toggleStates as [string, string]) : undefined,
+      ),
   };
 }
 
@@ -397,6 +420,7 @@ export class VPadRuntime {
   public viewportWidth: number;
   public viewportHeight: number;
   public readonly editMode: boolean;
+  public currentStateId: string;
 
   /**
    * 1. 処理名: ランタイム初期化
@@ -411,7 +435,11 @@ export class VPadRuntime {
     this.editMode = Boolean(options.editMode);
     this.viewportWidth = project.canvas.width;
     this.viewportHeight = project.canvas.height;
+    this.currentStateId = options.previewStateId ?? project.stateMachine?.initialStateId ?? '';
     this.state = { ...project.initialState };
+    if (this.currentStateId) {
+      this.state.currentState = this.currentStateId;
+    }
     const playerActor = project.actors.find((a) => a.type === 'actor_player');
     const pProps = playerActor?.props ?? {};
     const vehicleActor = project.actors.find((a) => a.type === 'actor_vehicle');
@@ -471,6 +499,9 @@ export class VPadRuntime {
         respawnTimer: 0,
         resourceKind: a.props.resourceKind,
         buildingKind: a.props.buildingKind,
+        visible: a.visible,
+        visibleInStates: a.visibleInStates,
+        controllableInStates: a.controllableInStates,
       }));
   }
 
@@ -574,12 +605,72 @@ export class VPadRuntime {
   private isControlVisible(rawCtrl: ControlNode, layerMap: Map<string, UILayer>, ctx: ExpressionContext): boolean {
     if (rawCtrl.visible === false) return false;
     const layer = rawCtrl.layerId ? layerMap.get(rawCtrl.layerId) : undefined;
+    if (layer?.visibleInStates?.length && this.currentStateId && !layer.visibleInStates.includes(this.currentStateId)) {
+      return false;
+    }
     if (this.editMode) {
       return layer?.editorVisible !== false;
     }
-    if (layer?.visibleWhen && !evaluateExpression(layer.visibleWhen, ctx)) return false;
     if (rawCtrl.visibleWhen && !evaluateExpression(rawCtrl.visibleWhen, ctx)) return false;
     return true;
+  }
+
+  /**
+   * 1. 処理名: アクター表示判定
+   * 2. 処理概要: アクターの visible およびステートマシンごとの visibleInStates を評価する
+   * 3. 実装理由: ステート切替に応じてフィールド上のダミーアクター表示を切り替えるため
+   *
+   * @param actor 実行時アクターエンティティ
+   * @returns 表示する場合 true
+   */
+  public isActorVisible(actor: RuntimeActorEntity): boolean {
+    if (actor.visible === false) return false;
+    if (actor.visibleInStates?.length && this.currentStateId) {
+      return actor.visibleInStates.includes(this.currentStateId);
+    }
+    return true;
+  }
+
+  /**
+   * 1. 処理名: ステートマシン状態遷移
+   * 2. 処理概要: targetStateId または toggleStates に従ってステートマシンの現在状態を切り替える
+   * 3. 実装理由: onPress 等のアクションからゲーム状態（徒歩/乗車/建築等）を宣言的に切り替えるため
+   *
+   * @param targetStateId 直接遷移先のステートID
+   * @param toggleStates 2状態トグル用のステートIDペア
+   * @returns なし
+   */
+  public transitionState(targetStateId?: string, toggleStates?: [string, string]): void {
+    let nextId = targetStateId;
+    if (!nextId && toggleStates && toggleStates.length >= 2) {
+      nextId = this.currentStateId === toggleStates[0] ? toggleStates[1] : toggleStates[0];
+    }
+    if (!nextId) return;
+    this.currentStateId = nextId;
+    this.state.currentState = nextId;
+    if (nextId === 'in_vehicle' || nextId === 'on_foot') {
+      this.player.inVehicle = nextId === 'in_vehicle';
+      this.state.inVehicle = this.player.inVehicle;
+    }
+    this.syncControlledVehicle();
+    this.logEvent(`STATE:${nextId}`);
+  }
+
+  /**
+   * 1. 処理名: 操作対象車両同期ヘルパー
+   * 2. 処理概要: controllableInStates または inVehicle に応じて車両アクターの乗車状態を同期する
+   * 3. 実装理由: ステート切替時に操作対象となるダミーアクターを切り替えるため
+   *
+   * @returns なし
+   */
+  private syncControlledVehicle(): void {
+    for (const actor of this.actors) {
+      if (actor.type !== 'actor_vehicle') continue;
+      const controlled = actor.controllableInStates?.length
+        ? Boolean(this.currentStateId && actor.controllableInStates.includes(this.currentStateId))
+        : this.player.inVehicle;
+      actor.occupied = controlled;
+    }
   }
 
   /**
@@ -603,12 +694,19 @@ export class VPadRuntime {
 
     const ctrl = cloneControl(rawCtrl);
     this.applyOverrides(ctrl, ctx);
+    const usable = getUsableBounds(
+      this.viewportWidth,
+      this.viewportHeight,
+      this.project.canvas.orientation,
+      this.project.canvas.notchPolicy,
+    );
     const absPos = toAbsolutePosition(
       ctrl.transform.x,
       ctrl.transform.y,
       ctrl.layer,
       this.viewportWidth,
       this.viewportHeight,
+      usable,
     );
     ctrl.transform.x = absPos.x;
     ctrl.transform.y = absPos.y;
@@ -618,12 +716,13 @@ export class VPadRuntime {
         ctrl.layer,
         this.viewportWidth,
         this.viewportHeight,
+        usable,
       );
     }
     ctrl.appearance.subLabel = formatSubLabel(ctrl.appearance.subLabel, this.player);
 
     if (leftHanded && ctrl.transform.mirrorOnLeftHanded) {
-      this.applyMirrorTransform(ctrl, this.viewportWidth);
+      this.applyMirrorTransform(ctrl, usable);
     }
     return { ...ctrl, resolvedVisible: true };
   }
@@ -654,13 +753,17 @@ export class VPadRuntime {
    * 3. 実装理由: leftHanded モード時の片手/両手対称レイアウトを自動生成するため
    *
    * @param ctrl 複製済みコントロール
-   * @param canvasW キャンバス幅
+   * @param usableArea 配置可能エリア矩形
    * @returns なし
    */
-  private applyMirrorTransform(ctrl: ControlNode, canvasW: number): void {
-    ctrl.transform.x = canvasW - ctrl.transform.x;
+  private applyMirrorTransform(ctrl: ControlNode, usableArea: RectBounds): void {
+    ctrl.transform.x = mirrorXInUsableArea(ctrl.transform.x, usableArea);
     if (ctrl.behavior?.touchArea) {
-      ctrl.behavior.touchArea.x = canvasW - (ctrl.behavior.touchArea.x + ctrl.behavior.touchArea.w);
+      ctrl.behavior.touchArea.x = mirrorRectXInUsableArea(
+        ctrl.behavior.touchArea.x,
+        ctrl.behavior.touchArea.w,
+        usableArea,
+      );
     }
   }
 
@@ -1291,13 +1394,19 @@ export class VPadRuntime {
    * @returns なし
    */
   public toggleVehicle(): void {
+    const states = this.project.stateMachine?.states ?? [];
+    const hasVehicleState = states.some((s) => s.id === 'in_vehicle');
+    const hasOnFootState = states.some((s) => s.id === 'on_foot');
+    if (hasVehicleState && hasOnFootState) {
+      this.transitionState(undefined, ['on_foot', 'in_vehicle']);
+      this.player.vehicleSpeed = 0;
+      this.logEvent(this.player.inVehicle ? 'ENTER_VEHICLE' : 'EXIT_VEHICLE');
+      return;
+    }
     this.player.inVehicle = !this.player.inVehicle;
     this.state.inVehicle = this.player.inVehicle;
     this.player.vehicleSpeed = 0;
-    const car = this.actors.find((a) => a.type === 'actor_vehicle');
-    if (car) {
-      car.occupied = this.player.inVehicle;
-    }
+    this.syncControlledVehicle();
     this.logEvent(this.player.inVehicle ? 'ENTER_VEHICLE' : 'EXIT_VEHICLE');
   }
 

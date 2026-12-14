@@ -1,5 +1,14 @@
 import { createDefaultLayers, DEFAULT_LAYER_ID } from './presets.ts';
-import type { ActorNode, ActorType, ControlLayer, ControlNode, ControlType, UILayer, VPadProject } from './types.ts';
+import type {
+  ActorNode,
+  ActorType,
+  ControlLayer,
+  ControlNode,
+  ControlType,
+  StateOwner,
+  UILayer,
+  VPadProject,
+} from './types.ts';
 
 /**
  * 1. 処理名: バリデーション結果型
@@ -30,6 +39,7 @@ const VALID_CONTROL_TYPES = new Set<ControlType>([
 ]);
 
 const VALID_LAYERS = new Set<ControlLayer>(['left', 'right', 'center', 'top-left', 'top-center', 'top-right']);
+const VALID_STATE_OWNERS = new Set<StateOwner>(['vpad', 'game', 'external']);
 
 /**
  * 1. 処理名: レコード型判定ヘルパー
@@ -66,6 +76,24 @@ function validateMeta(meta: unknown, errors: string[]): void {
 }
 
 /**
+ * 1. 処理名: キャンバス任意オプション検証ヘルパー
+ * 2. 処理概要: allowOrientationSwitch および notchPolicy が指定されている場合の型・値域を検証する
+ * 3. 実装理由: validateCanvas の認知的複雑度を10以下に抑えるため
+ *
+ * @param canvas 検証対象キャンバスオブジェクト
+ * @param errors エラーメッセージ格納先配列
+ * @returns なし
+ */
+function validateCanvasOptions(canvas: Record<string, unknown>, errors: string[]): void {
+  if (canvas.allowOrientationSwitch !== undefined && typeof canvas.allowOrientationSwitch !== 'boolean') {
+    errors.push('canvas.allowOrientationSwitch must be a boolean');
+  }
+  if (canvas.notchPolicy !== undefined && !['exclude', 'include'].includes(String(canvas.notchPolicy))) {
+    errors.push('canvas.notchPolicy must be "exclude" or "include"');
+  }
+}
+
+/**
  * 1. 処理名: キャンバス設定検証
  * 2. 処理概要: canvas の向き・幅・高さ・セーフエリア・HUD領域の妥当性を検証する
  * 3. 実装理由: 論理座標系が0以下になる不正データの混入を防止するため
@@ -82,9 +110,7 @@ function validateCanvas(canvas: unknown, errors: string[]): void {
   if (canvas.orientation !== 'portrait' && canvas.orientation !== 'landscape') {
     errors.push('canvas.orientation must be portrait or landscape');
   }
-  if (canvas.allowOrientationSwitch !== undefined && typeof canvas.allowOrientationSwitch !== 'boolean') {
-    errors.push('canvas.allowOrientationSwitch must be a boolean');
-  }
+  validateCanvasOptions(canvas, errors);
   if (typeof canvas.width !== 'number' || canvas.width <= 0) {
     errors.push('canvas.width must be a positive number');
   }
@@ -146,12 +172,8 @@ function validateControl(control: unknown, index: number, errors: string[]): voi
   if (!VALID_CONTROL_TYPES.has(control.type as ControlType)) {
     errors.push(`controls[${index}].type is invalid: ${String(control.type)}`);
   }
-  if (control.layer !== undefined && !VALID_LAYERS.has(control.layer as ControlLayer)) {
-    errors.push(`controls[${index}].layer is invalid: ${String(control.layer)}`);
-  }
-  if (control.layerId !== undefined && (typeof control.layerId !== 'string' || control.layerId.trim().length === 0)) {
-    errors.push(`controls[${index}].layerId must be a non-empty string`);
-  }
+  validateControlLayerFields(control, index, errors);
+  validateControlBehaviorFields(control, index, errors);
   if (
     !isRecord(control.transform) ||
     typeof control.transform.x !== 'number' ||
@@ -161,6 +183,49 @@ function validateControl(control: unknown, index: number, errors: string[]): voi
   }
   if (!isRecord(control.appearance) || typeof control.appearance.label !== 'string') {
     errors.push(`controls[${index}].appearance.label must be a string`);
+  }
+}
+
+/**
+ * 1. 処理名: コントロールレイヤー関連属性検証
+ * 2. 処理概要: layer・layerId・ignoreHudClearance の型妥当性を検証する
+ * 3. 実装理由: validateControl の認知的複雑度を10以下に抑えるため
+ *
+ * @param control 検証対象のコントロールオブジェクト
+ * @param index 配列インデックス
+ * @param errors エラーメッセージ格納先配列
+ * @returns なし
+ */
+function validateControlLayerFields(control: Record<string, unknown>, index: number, errors: string[]): void {
+  if (control.layer !== undefined && !VALID_LAYERS.has(control.layer as ControlLayer)) {
+    errors.push(`controls[${index}].layer is invalid: ${String(control.layer)}`);
+  }
+  if (control.layerId !== undefined && (typeof control.layerId !== 'string' || control.layerId.trim().length === 0)) {
+    errors.push(`controls[${index}].layerId must be a non-empty string`);
+  }
+  if (control.ignoreHudClearance !== undefined && typeof control.ignoreHudClearance !== 'boolean') {
+    errors.push(`controls[${index}].ignoreHudClearance must be a boolean`);
+  }
+}
+
+/**
+ * 1. 処理名: コントロール挙動拡張属性検証
+ * 2. 処理概要: behavior.hitSlop および behavior.mirrorSlotOrder の型・値域妥当性を検証する
+ * 3. 実装理由: validateControl の認知的複雑度を抑えつつ新規拡張プロパティの不正値を検知するため
+ *
+ * @param control 検証対象のコントロールオブジェクト
+ * @param index 配列インデックス
+ * @param errors エラーメッセージ格納先配列
+ * @returns なし
+ */
+function validateControlBehaviorFields(control: Record<string, unknown>, index: number, errors: string[]): void {
+  if (!isRecord(control.behavior)) return;
+  const { hitSlop, mirrorSlotOrder } = control.behavior;
+  if (hitSlop !== undefined && (typeof hitSlop !== 'number' || !Number.isFinite(hitSlop) || hitSlop < 0)) {
+    errors.push(`controls[${index}].behavior.hitSlop must be a non-negative number`);
+  }
+  if (mirrorSlotOrder !== undefined && typeof mirrorSlotOrder !== 'boolean') {
+    errors.push(`controls[${index}].behavior.mirrorSlotOrder must be a boolean`);
   }
 }
 
@@ -194,6 +259,78 @@ function validateLayers(layers: unknown, errors: string[]): void {
 }
 
 /**
+ * 1. 処理名: 単一状態メタデータエントリ検証
+ * 2. 処理概要: stateMeta の1エントリの型および owner・description を検証する
+ * 3. 実装理由: validateStateMeta の認知的複雑度を10以下に抑えるため
+ *
+ * @param key 状態キー名
+ * @param meta 検証対象エントリ
+ * @param errors エラーメッセージ格納先配列
+ * @returns なし
+ */
+function validateStateMetaEntry(key: string, meta: unknown, errors: string[]): void {
+  if (!isRecord(meta)) {
+    errors.push(`stateMeta.${key} must be an object`);
+    return;
+  }
+  if (meta.owner !== undefined && !VALID_STATE_OWNERS.has(meta.owner as StateOwner)) {
+    errors.push(`stateMeta.${key}.owner is invalid: ${String(meta.owner)}`);
+  }
+  if (meta.description !== undefined && typeof meta.description !== 'string') {
+    errors.push(`stateMeta.${key}.description must be a string`);
+  }
+}
+
+/**
+ * 1. 処理名: 状態変数メタデータ検証
+ * 2. 処理概要: stateMeta が省略または有効な owner を持つマップであるかを検証する
+ * 3. 実装理由: 不正な所有権指定による設計書出力・Lint判定の誤動作を防ぐため
+ *
+ * @param stateMeta 検証対象の stateMeta 値
+ * @param errors エラーメッセージ格納先配列
+ * @returns なし
+ */
+function validateStateMeta(stateMeta: unknown, errors: string[]): void {
+  if (stateMeta === undefined) return;
+  if (!isRecord(stateMeta)) {
+    errors.push('stateMeta must be an object');
+    return;
+  }
+  for (const [key, meta] of Object.entries(stateMeta)) {
+    validateStateMetaEntry(key, meta, errors);
+  }
+}
+
+/**
+ * 1. 処理名: ステートマシン定義検証
+ * 2. 処理概要: stateMachine が省略または有効な initialStateId・states 配列を持つか検証する
+ * 3. 実装理由: ステート参照先の不整合や破損データによるランタイムエラーを防ぐため
+ *
+ * @param stateMachine 検証対象の stateMachine 値
+ * @param errors エラーメッセージ格納先配列
+ * @returns なし
+ */
+function validateStateMachine(stateMachine: unknown, errors: string[]): void {
+  if (stateMachine === undefined) return;
+  if (!isRecord(stateMachine)) {
+    errors.push('stateMachine must be an object');
+    return;
+  }
+  if (typeof stateMachine.initialStateId !== 'string' || stateMachine.initialStateId.trim().length === 0) {
+    errors.push('stateMachine.initialStateId must be a non-empty string');
+  }
+  if (!Array.isArray(stateMachine.states) || stateMachine.states.length === 0) {
+    errors.push('stateMachine.states must be a non-empty array');
+    return;
+  }
+  stateMachine.states.forEach((st: unknown, idx: number) => {
+    if (!isRecord(st) || typeof st.id !== 'string' || st.id.trim().length === 0 || typeof st.name !== 'string') {
+      errors.push(`stateMachine.states[${idx}] must have valid id and name`);
+    }
+  });
+}
+
+/**
  * 1. 処理名: VPadプロジェクトスキーマ検証
  * 2. 処理概要: 未知のJSONデータが VPadProject v1.0.0 仕様に適合しているか検証する
  * 3. 実装理由: サンプル12種およびファイル読み込み・WebRTC受信時の安全性を保証するため
@@ -213,7 +350,9 @@ export function validateProject(input: unknown): ValidationResult {
 
   validateMeta(input.meta, errors);
   validateCanvas(input.canvas, errors);
+  validateStateMachine(input.stateMachine, errors);
   validateLayers(input.layers, errors);
+  validateStateMeta(input.stateMeta, errors);
 
   if (!isRecord(input.initialState)) {
     errors.push('initialState must be an object');

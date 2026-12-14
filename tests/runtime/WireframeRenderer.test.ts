@@ -341,4 +341,29 @@ describe('WireframeRenderer (Three.js)', () => {
     expect(scene.children.some((c) => c.userData.kind === 'inventory_bar')).toBe(false);
     renderer.dispose();
   });
+
+  test('ui_inventory_slots の diagonal 配置はプラスY座標の回転 Group として描画される', () => {
+    const project = createEmptyProject();
+    const diagInv = createDefaultControl('ui_inventory_slots', -120, -100, 'inv_diag', 'right');
+    diagInv.behavior = { visibleSlots: 3, maxSlots: 6, slotLayout: 'diagonal', slotAngle: -30 };
+    diagInv.transform = { ...diagInv.transform, w: 148, h: 52 };
+    project.controls.push(diagInv);
+
+    const runtime = new VPadRuntime(project);
+    const router = new InputRouter(runtime);
+    const renderer = new WireframeRenderer();
+    const { scene } = renderer.buildScene(runtime, router.getVisualState(), {
+      showGrid: false,
+      showThumbZone: false,
+      showAnnotations: false,
+      showHud: false,
+    });
+
+    const rotatedGroup = scene.children.find((c) => c.type === 'Group' && c.rotation.z !== 0);
+    expect(rotatedGroup).toBeDefined();
+    expect(rotatedGroup?.position.x).toBeCloseTo(640, 1);
+    expect(rotatedGroup?.position.y).toBeCloseTo(340, 1);
+    expect(rotatedGroup?.rotation.z).toBeCloseTo((-30 * Math.PI) / 180, 4);
+    renderer.dispose();
+  });
 });

@@ -9,6 +9,7 @@
     "preview": "vite preview",
     "type-check": "tsc --noEmit",
     "lint": "eslint . --cache --cache-location .cache/eslintcache",
+    "lint:vpad": "node scripts/lint_vpad.mjs",
     "lint:biome": "biome lint src",
     "check:biome": "biome check src tests",
     "depcruise": "depcruise src --config .dependency-cruiser.js",

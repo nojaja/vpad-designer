@@ -289,11 +289,18 @@ describe('VPadRuntime', () => {
     expect(rt.player.x).toBe(prevX);
   });
 
-  test('レイヤー単位の visibleWhen と editMode 時の editorVisible 切替が正しく動作する', () => {
+  test('レイヤー単位の visibleInStates と editMode 時の editorVisible 切替が正しく動作する', () => {
     const project = buildTestProject();
+    project.stateMachine = {
+      initialStateId: 'on_foot',
+      states: [
+        { id: 'on_foot', name: '徒歩' },
+        { id: 'in_vehicle', name: '乗車' },
+      ],
+    };
     project.layers = [
-      { id: 'layer_onfoot', name: '徒歩UI', visibleWhen: '!state.inVehicle', editorVisible: true },
-      { id: 'layer_vehicle', name: '車両UI', visibleWhen: 'state.inVehicle', editorVisible: false },
+      { id: 'layer_onfoot', name: '徒歩UI', visibleInStates: ['on_foot'], editorVisible: true },
+      { id: 'layer_vehicle', name: '車両UI', visibleInStates: ['in_vehicle'], editorVisible: false },
     ];
     project.controls = project.controls.map((c) => {
       if (c.id === 'ctrl_main') return { ...c, visibleWhen: undefined, layerId: 'layer_onfoot' };
@@ -301,18 +308,63 @@ describe('VPadRuntime', () => {
       return c;
     });
 
-    // 実行モード: inVehicle=false なので layer_onfoot のみ表示（editorVisibleは無視）
+    // 実行モード: 初期ステート on_foot なので layer_onfoot のみ表示（editorVisibleは無視）
     const runRt = new VPadRuntime(project);
     expect(runRt.resolveControls().some((c) => c.id === 'ctrl_main')).toBe(true);
     expect(runRt.resolveControls().some((c) => c.id === 'ctrl_drive_gas')).toBe(false);
 
-    // 編集モード: visibleWhen は無視し、editorVisible のみで判定
-    const editRt = new VPadRuntime(project, { editMode: true });
-    expect(editRt.resolveControls().some((c) => c.id === 'ctrl_main')).toBe(true);
+    // 編集モード: 選択ステートのレイヤーかつ editorVisible !== false のみ表示
+    const editRt = new VPadRuntime(project, { editMode: true, previewStateId: 'in_vehicle' });
+    expect(editRt.resolveControls().some((c) => c.id === 'ctrl_main')).toBe(false);
     expect(editRt.resolveControls().some((c) => c.id === 'ctrl_drive_gas')).toBe(false);
 
     project.layers[1].editorVisible = true;
-    const editRtAll = new VPadRuntime(project, { editMode: true });
+    const editRtAll = new VPadRuntime(project, { editMode: true, previewStateId: 'in_vehicle' });
     expect(editRtAll.resolveControls().some((c) => c.id === 'ctrl_drive_gas')).toBe(true);
+  });
+
+  test('ステートマシン参照によりレイヤー表示・アクター表示/操作対象・transition_state が連動する', () => {
+    const project = buildTestProject();
+    project.stateMachine = {
+      initialStateId: 'on_foot',
+      states: [
+        { id: 'on_foot', name: '徒歩' },
+        { id: 'in_vehicle', name: '車両乗車' },
+      ],
+    };
+    project.layers = [
+      { id: 'layer_onfoot', name: '徒歩UI', visibleInStates: ['on_foot'], editorVisible: true },
+      { id: 'layer_vehicle', name: '車両UI', visibleInStates: ['in_vehicle'], editorVisible: true },
+    ];
+    project.controls = project.controls.map((c) => {
+      if (c.id === 'ctrl_main') return { ...c, visibleWhen: undefined, layerId: 'layer_onfoot' };
+      if (c.id === 'ctrl_drive_gas') return { ...c, visibleWhen: undefined, layerId: 'layer_vehicle' };
+      return c;
+    });
+    project.actors.push({
+      id: 'car_sm',
+      type: 'actor_vehicle',
+      name: 'ステート連動車両',
+      x: 300,
+      y: 220,
+      visibleInStates: ['in_vehicle'],
+      controllableInStates: ['in_vehicle'],
+      props: { maxSpeed: 300, steerRate: 3 },
+    });
+
+    const rt = new VPadRuntime(project);
+    expect(rt.currentStateId).toBe('on_foot');
+    expect(rt.resolveControls().some((c) => c.id === 'ctrl_main')).toBe(true);
+    expect(rt.resolveControls().some((c) => c.id === 'ctrl_drive_gas')).toBe(false);
+    const carBefore = rt.actors.find((a) => a.id === 'car_sm');
+    expect(carBefore && rt.isActorVisible(carBefore)).toBe(false);
+
+    rt.dispatchAction({ type: 'transition_state', params: { targetStateId: 'in_vehicle' } });
+    expect(rt.currentStateId).toBe('in_vehicle');
+    expect(rt.resolveControls().some((c) => c.id === 'ctrl_main')).toBe(false);
+    expect(rt.resolveControls().some((c) => c.id === 'ctrl_drive_gas')).toBe(true);
+    const carAfter = rt.actors.find((a) => a.id === 'car_sm');
+    expect(carAfter && rt.isActorVisible(carAfter)).toBe(true);
+    expect(carAfter?.occupied).toBe(true);
   });
 });
