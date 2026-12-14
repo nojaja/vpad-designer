@@ -190,6 +190,67 @@ describe('specExporter', () => {
     expect(md).toContain('`menuItem: left_hand`');
     expect(md).toContain('`menuItem: device_var`');
     expect(md).toContain('`menuItem: drive_preview`');
+
+    // 7. 第1章の基準点定義・ミラー反転式・スケーリング規約・safeArea・縦横切替規約が出力されていること
+    expect(md).toContain('すべて中心基準');
+    expect(md).toContain('左上基準');
+    expect(md).toContain('absX = W - absX');
+    expect(md).toContain('absX = W - (absX + w)');
+    expect(md).toContain('短辺基準スケール');
+    expect(md).toContain('safeArea');
+    expect(md).toContain('縦専用レイアウト');
+
+    // 8. 第4章の使用中ウィジェット標準挙動リファレンス（ui_move_stick, ui_aim_stick, ui_button, ui_slider, ui_menu_button）が出力され、未使用種別は含まれないこと
+    expect(md).toContain('### 使用中ウィジェット標準挙動リファレンス');
+    expect(md).toContain('`ui_move_stick`');
+    expect(md).toContain('`ui_aim_stick`');
+    expect(md).toContain('`ui_button`');
+    expect(md).toContain('`ui_slider`');
+    expect(md).toContain('`ui_menu_button`');
+    expect(bodyBeforeAppendix).not.toContain('#### `ui_gesture_zone`');
+    expect(bodyBeforeAppendix).not.toContain('#### `ui_cancel_zone`');
+
+    // 9. 第4章の同一zIndexタイブレーク規則・touchArea優先度低下・状態遷移時キャンセル・stateOverrides非破壊評価が出力されていること
+    expect(md).toContain('配列の後ろ');
+    expect(md).toContain('touchArea');
+    expect(md).toContain('状態遷移時のアクティブ入力キャンセル規約');
+    expect(md).toContain('非破壊');
+    expect(md).toContain('near(');
+
+    // 10. 第5章のアクション一覧がテーブル形式になり、発火タイミング・ペイロード型・値域・near距離単位が出力されていること
+    expect(md).toContain('| コマンド名 | 発火タイミング | 引数ペイロード（型・値域・座標系） | 備考 |');
+    expect(md).toContain('`move_or_steer`');
+    expect(md).toContain('`rotate_vision`');
+    expect(md).toContain('`fire_manual`');
+    expect(md).toContain('論理px');
+  });
+
+  test('ui_inventory_slots を含むプロジェクトではインベントリ標準挙動とゲーム→UIデータ供給要件が出力される', () => {
+    const base = createRichTestProject();
+    const project: VPadProject = {
+      ...base,
+      controls: [
+        ...base.controls,
+        {
+          id: 'inv_bar',
+          type: 'ui_inventory_slots',
+          name: 'インベントリバー',
+          layer: 'center',
+          transform: { x: 0, y: -32, w: 200, h: 52 },
+          appearance: { shape: 'rect', label: 'INV' },
+          behavior: { visibleSlots: 4, maxSlots: 6, slotLayout: 'horizontal' },
+          actions: { onTap: { type: 'select_inventory_slot' } },
+        },
+      ],
+    };
+    const md = generateDesignSpecMarkdown(project);
+
+    expect(md).toContain('`ui_inventory_slots`');
+    expect(md).toContain('`select_inventory_slot`');
+    expect(md).toContain('0始まり');
+    expect(md).toContain('### ゲーム → UI 方向のデータ供給契約');
+    expect(md).toContain('スロット配列');
+    expect(md).toContain('選択中スロットインデックス');
   });
 
   test('全12種サンプルプロジェクトに対して設計書をエラーなく生成できる', () => {

@@ -1,0 +1,319 @@
+import type { ActionType, ControlType } from '../schema/types.ts';
+
+/**
+ * 1. 処理名: ウィジェット標準挙動仕様型
+ * 2. 処理概要: コントロール種別ごとの表示名と標準挙動ルール配列を保持する
+ * 3. 実装理由: 第4章へ使用中ウィジェット種別の標準挙動リファレンスをデータ駆動で出力するため
+ */
+export interface WidgetBehaviorSpec {
+  title: string;
+  rules: readonly string[];
+}
+
+/**
+ * 1. 処理名: アクションI/O仕様型
+ * 2. 処理概要: アクションコマンドの発火タイミング・ペイロード型/値域・備考を保持する
+ * 3. 実装理由: 第5章でゲーム側実装者が迷わずI/Fを実装できるテーブルを生成するため
+ */
+export interface ActionIOSpec {
+  timing: string;
+  payload: string;
+  notes: string;
+}
+
+const TIMING_PRESS_ONCE = '押下時1回 (`onPress`)';
+const TIMING_HOLD_FRAME = '押下中毎フレーム (`onHold`)';
+const TIMING_TAP_OR_PRESS = '押下時1回 (`onPress`) / 短タップ時1回 (`onTap`)';
+const TIMING_STICK_FRAME = '操作中毎フレーム (`onMove`) + 離上時0復帰1回';
+const TIMING_AIM_ACTION = 'ドラッグ離上時1回 (`onAimRelease`) / 短タップ時1回 (`onTap`)';
+const TIMING_STATE_CHANGE = '押下／項目選択時1回';
+
+const PAYLOAD_NONE = '`なし` (`{}`)';
+const PAYLOAD_STICK_VEC =
+  '`{ dx: number, dy: number, mag: number }` (`dx, dy ∈ [-1.0, 1.0]`, `mag ∈ [0.0, 1.0]`, Y軸下向き正)';
+const PAYLOAD_AIM_OPT = '`{ dx?: number, dy?: number, mag?: number }` (未指定時は現在の照準/移動向きを使用)';
+const PAYLOAD_STATE_KEY = '`params.key: string`';
+
+/**
+ * 1. 処理名: ウィジェット種別標準挙動辞書
+ * 2. 処理概要: 全9種別のウィジェットに対するMW非依存の標準操作挙動・既定値・視覚規約を定義する
+ * 3. 実装理由: 設計書に出力するウィジェット挙動仕様を1箇所で管理し、使用中種別のみ抽出可能にするため
+ */
+export const WIDGET_BEHAVIOR_SPECS: Record<ControlType, WidgetBehaviorSpec> = {
+  ui_move_stick: {
+    title: '移動スティック (`ui_move_stick`)',
+    rules: [
+      '`floating: true` 時: `behavior.touchArea` 内のタッチ開始座標をスティック中心（原点）として動的に移動し、`touchArea` 内にクランプして追従する。離上時はニュートラル値（`dx=0, dy=0, mag=0`）を1回通知して初期配置位置へ復帰する。',
+      '`floating: false` 時: 初期配置位置を固定原点として中心からの相対ベクトルで入力を算出する。',
+      '`deadzone` 既定値: `0.14`（スティック半径 `r` に対する正規化大きさ `mag < deadzone` は無入力 `{ dx: 0, dy: 0, mag: 0 }` とする）。',
+      '`moveMode`: `"follow_direction"`（移動と向きを同期・既定）、`"move_only"`（移動のみ行い向きを変更しない）、`"direction_only"`（移動せず向きのみ変更）。',
+    ],
+  },
+  ui_aim_stick: {
+    title: '照準スティック (`ui_aim_stick`)',
+    rules: [
+      'ドラッグ中の方向ベクトルで照準向き（`aimAngle`）を更新し、`onMove` を発火する（`deadzone` 既定値 `0.14`）。',
+      '`outerFireThreshold`（既定 `0.62`）以上倒している間（`mag >= outerFireThreshold`）は、`onOuterHold` を毎フレーム継続発火する。',
+      '`tapAutoAim: true` 時: 短時間かつ微小移動（`< 240ms` かつ `mag < 0.24`）の離上で `onTap`（オートエイム）を発火する。',
+      '`releaseFire: true` 時: キャンセル条件を満たさず `mag >= 0.18` で離上した際に `onAimRelease` を発火する。',
+    ],
+  },
+  ui_button: {
+    title: 'ボタン (`ui_button`)',
+    rules: [
+      '`onPress` と `onHold` の併用規則: 押下直後に `onPress` を1回発火し、指を離すまで `onHold` を毎フレーム継続発火する。`onRelease` は離上時に毎回発火する。',
+      '`onTap` 併用時は指移動量がドラッグ閾値（`10px`）未満かつ `tapMaxMs`（既定 `260ms`）以内の離上で `onTap` を1回発火する。',
+      '`behavior.holdable: true` は長押し継続入力（押下維持中の視覚フィードバックおよび毎フレーム継続判定対象）であることを示す。',
+      '`appearance.primary: true` は主アクション強調表示、`appearance.contextMode: true` は接近等の文脈変容ハイライト表示を行う。',
+      '`appearance.annotation` は設計意図メモであり、**実機プレイUI上には描画しない（非表示）**。',
+    ],
+  },
+  ui_slider: {
+    title: 'スライダー (`ui_slider`)',
+    rules: [
+      '`axis`（既定 `"x"`）方向のドラッグ位置から生比率 `rawRatio ∈ [0.0, 1.0]` を算出し、押下中毎フレーム `onValueChange` を通知する。',
+      '`fullRatio`（例: `0.75`）指定時は、`rawRatio >= fullRatio` の領域（右端 `1 - fullRatio` 部分）をすべて `1.0`（FULL出力）へクランプし、`0 <= rawRatio < fullRatio` を `rawRatio / fullRatio` で `0.0..1.0` に正規化する。',
+      '離上時は出力値を `0.0` へ復帰する。`showPedalGlyph: true` はペダル風グリフ装飾を描画する。',
+    ],
+  },
+  ui_gesture_zone: {
+    title: '全面ジェスチャー領域 (`ui_gesture_zone`)',
+    rules: [
+      '他部品のタッチ領域外で機能し、1指でドラッグ移動（`> 90ms`）・フリック（`<= flickMaxMs` 既定 `230ms` かつ `>= flickMinDist` 既定 `34px`）・短タップ（`<= tapMaxMs` 既定 `260ms` かつ `< 18px`）・長押しチャージ離上（`>= holdChargeMs` 既定 `380ms`）を排他判定する。',
+    ],
+  },
+  ui_cancel_zone: {
+    title: 'キャンセル領域 (`ui_cancel_zone`)',
+    rules: [
+      '`cancelMode: "zone"` の照準ドラッグ中にこの領域内（半径 `r + 12px` 以内）へ指を運んで離上した場合、発射アクションをキャンセルする。単体タップの対象にはしない。',
+    ],
+  },
+  ui_menu_button: {
+    title: 'オプションメニューボタン (`ui_menu_button`)',
+    rules: [
+      'タップ（`onPress` / `open_options_menu`）で `behavior.menuItems` をオーバーレイ展開する。',
+      'メニュー展開中は背景のゲーム操作入力をすべてブロックし、メニュー項目タップ時は該当アクションを実行してメニューを閉じる（項目外タップ時はアクションを実行せず閉じる）。',
+      '`state.paused` との連動: メニュー展開中はゲーム進行を一時停止状態として扱い、`menuItems` 内の `set_state` 等による `state.paused` 明示制御と協調する。',
+    ],
+  },
+  ui_inventory_slots: {
+    title: 'インベントリスロット (`ui_inventory_slots`)',
+    rules: [
+      '並び方向: `slotLayout`（`"horizontal"` 水平 / `"diagonal"` 斜め / `"fan"` 扇形、既定 `"horizontal"`）に従いスロットを配置する。',
+      '`visibleSlots < maxSlots` 時: 水平ドラッグ（横スワイプ、移動量 `> 12px`）でスロット表示窓をスクロールし、移動量 `<= 12px` の短タップ離上で該当 `slotIndex`（0始まり）の `onTap` を発火する。',
+    ],
+  },
+  ui_hud: {
+    title: 'HUDウィジェット (`ui_hud`)',
+    rules: ['情報表示専用の非インタラクティブ部品であり、タップ・ドラッグのヒットテスト対象から除外する。'],
+  },
+};
+
+/**
+ * 1. 処理名: アクションI/O仕様辞書
+ * 2. 処理概要: 全40種の組み込みアクションに対する発火タイミング・引数ペイロード・備考を定義する
+ * 3. 実装理由: 第5章のアクション一覧をMW非依存の厳密なI/F契約テーブルとして出力するため
+ */
+export const ACTION_IO_SPECS: Record<ActionType, ActionIOSpec> = {
+  move: {
+    timing: TIMING_STICK_FRAME,
+    payload: `${PAYLOAD_STICK_VEC} + \`{ moveMode?: 'follow_direction' | 'move_only' | 'direction_only' }\``,
+    notes: 'deadzone未満は `(0,0)`。リマップ不要（必要に応じゲーム側で実施）',
+  },
+  move_or_steer: {
+    timing: TIMING_STICK_FRAME,
+    payload: `${PAYLOAD_STICK_VEC} + \`{ moveMode?: MoveStickMode }\``,
+    notes: '徒歩時は移動ベクトル、車両乗車時（`moveMode` 未指定）は `dx` をステアリング入力（`-1.0..1.0`）として解釈',
+  },
+  steer_button: {
+    timing: TIMING_HOLD_FRAME,
+    payload: '`params.dir?: number` (`-1` 左 / `1` 右) または `{ dx?: number }`',
+    notes: 'ステアリングボタン押下中の操舵入力',
+  },
+  gas_button: {
+    timing: TIMING_HOLD_FRAME,
+    payload: PAYLOAD_NONE,
+    notes: '車両スロットル `1.0` として扱う',
+  },
+  reverse_button: {
+    timing: TIMING_HOLD_FRAME,
+    payload: PAYLOAD_NONE,
+    notes: '車両後退スロットル（例: `-0.6`）として扱う',
+  },
+  analog_throttle: {
+    timing: '操作中毎フレーム (`onValueChange`) + 離上時 `0.0` 復帰',
+    payload: '`{ value: number }` (`0.0 .. 1.0`, `fullRatio` 以上は `1.0` クランプ)',
+    notes: 'アナログスロットル出力値',
+  },
+  brake: {
+    timing: TIMING_HOLD_FRAME,
+    payload: PAYLOAD_NONE,
+    notes: '車両ブレーキ入力（スロットルを `0` に抑制）',
+  },
+  handbrake: {
+    timing: TIMING_HOLD_FRAME,
+    payload: PAYLOAD_NONE,
+    notes: '車両ハンドブレーキ／ドリフト入力',
+  },
+  dash_roll: {
+    timing: TIMING_TAP_OR_PRESS,
+    payload: PAYLOAD_NONE,
+    notes: '現在の移動向き方向へ回避ダッシュを実行',
+  },
+  jump: {
+    timing: TIMING_PRESS_ONCE,
+    payload: PAYLOAD_NONE,
+    notes: 'ジャンプアクションを実行',
+  },
+  toggle_vehicle: {
+    timing: TIMING_PRESS_ONCE,
+    payload: PAYLOAD_NONE,
+    notes: '近接車両への乗車／降車と `state.inVehicle` の切替を実行',
+  },
+  fire_auto: {
+    timing: TIMING_TAP_OR_PRESS,
+    payload: PAYLOAD_NONE,
+    notes: '最寄りの敵方向へオートエイム射撃を実行',
+  },
+  fire_manual: {
+    timing: '押下時1回 (`onPress`) / 閾値超過中毎フレーム (`onOuterHold`) / 離上時1回 (`onAimRelease`)',
+    payload: PAYLOAD_AIM_OPT,
+    notes: '`onOuterHold` 時は `mag >= outerFireThreshold` 中継続通知（連射間隔はゲーム側クールダウンで制御）',
+  },
+  fire_spread: {
+    timing: TIMING_AIM_ACTION,
+    payload: `${PAYLOAD_AIM_OPT}, \`params.count?: number\` (既定 \`3\`)`,
+    notes: '扇状拡散弾を発射',
+  },
+  fire_aoe: {
+    timing: TIMING_AIM_ACTION,
+    payload: '`{ dx: number, dy: number, mag: number }` (着弾相対ベクトル)',
+    notes: '指定地点へ範囲攻撃を発射',
+  },
+  melee_combo: {
+    timing: TIMING_TAP_OR_PRESS,
+    payload: PAYLOAD_NONE,
+    notes: '近接コンボ攻撃を段階進行で実行',
+  },
+  charge_shot: {
+    timing: '長押し離上時1回 (`onLongHoldRelease`)',
+    payload: PAYLOAD_NONE,
+    notes: 'チャージ完了後の強化射撃を実行',
+  },
+  ult_burst: {
+    timing: TIMING_AIM_ACTION,
+    payload: PAYLOAD_AIM_OPT,
+    notes: '必殺ゲージ満タン時に全周囲／指定方向へ必殺技を発動',
+  },
+  rotate_vision: {
+    timing: TIMING_STICK_FRAME,
+    payload:
+      '`{ dx: number, dy: number, mag: number }` (`angle = atan2(dy, dx)`, 単位: ラジアン `[-π, π]`, `0 rad` = 右向き `+X`, 画面座標系時計回り正)',
+    notes: '視界コーンおよび照準向き `aimAngle` を回転更新',
+  },
+  reload: {
+    timing: TIMING_PRESS_ONCE,
+    payload: PAYLOAD_NONE,
+    notes: '弾薬を最大値へリロード',
+  },
+  heal: {
+    timing: TIMING_PRESS_ONCE,
+    payload: PAYLOAD_NONE,
+    notes: 'HPを回復',
+  },
+  toggle_stealth: {
+    timing: TIMING_PRESS_ONCE,
+    payload: PAYLOAD_NONE,
+    notes: 'ステルス状態（`state.stealth`）を反転',
+  },
+  scan_vision: {
+    timing: TIMING_PRESS_ONCE,
+    payload: PAYLOAD_NONE,
+    notes: '周囲の索敵スキャンを実行',
+  },
+  turbo_dual: {
+    timing: TIMING_HOLD_FRAME,
+    payload: PAYLOAD_NONE,
+    notes: '移動中はダッシュ加速、停止中は攻撃速度強化として機能',
+  },
+  cycle_weapon: {
+    timing: TIMING_PRESS_ONCE,
+    payload: PAYLOAD_NONE,
+    notes: '所持武器リストを順送り／逆送り切替',
+  },
+  select_inventory_slot: {
+    timing: 'スロット短タップ離上時1回 (`onTap`, 移動量 `<= 12px`)',
+    payload: '`{ slotIndex: number }` (**0始まり**整数, `0 .. maxSlots - 1`)',
+    notes: '選択中スロットを切り替え',
+  },
+  horn: {
+    timing: TIMING_PRESS_ONCE,
+    payload: PAYLOAD_NONE,
+    notes: '車両クラクションを鳴動',
+  },
+  swap_character: {
+    timing: TIMING_PRESS_ONCE,
+    payload: PAYLOAD_NONE,
+    notes: '操作キャラクターを切替',
+  },
+  interact_or_attack: {
+    timing: TIMING_PRESS_ONCE,
+    payload: PAYLOAD_NONE,
+    notes: '近接対象があればインタラクト、なければ攻撃を実行',
+  },
+  interact_nearest: {
+    timing: TIMING_PRESS_ONCE,
+    payload: PAYLOAD_NONE,
+    notes: '最寄りのインタラクト対象を操作',
+  },
+  gather_or_attack: {
+    timing: TIMING_PRESS_ONCE,
+    payload: PAYLOAD_NONE,
+    notes: '資源採取または攻撃を実行',
+  },
+  toggle_auto: {
+    timing: TIMING_PRESS_ONCE,
+    payload: PAYLOAD_NONE,
+    notes: 'オート行動モード（`state.autoMode`）を反転',
+  },
+  toggle_build_mode: {
+    timing: TIMING_PRESS_ONCE,
+    payload: PAYLOAD_NONE,
+    notes: '建築モード（`state.buildMode`）を反転',
+  },
+  select_building: {
+    timing: TIMING_PRESS_ONCE,
+    payload: "`params.buildingKind?: 'wall' | 'turret'`",
+    notes: '建築物の種別を選択',
+  },
+  place_building: {
+    timing: TIMING_PRESS_ONCE,
+    payload: PAYLOAD_NONE,
+    notes: '選択中の建築物を自機前方に配置',
+  },
+  toggle_pause: {
+    timing: TIMING_PRESS_ONCE,
+    payload: PAYLOAD_NONE,
+    notes: 'ポーズ状態（`state.paused`）を反転',
+  },
+  open_options_menu: {
+    timing: TIMING_PRESS_ONCE,
+    payload: PAYLOAD_NONE,
+    notes: 'オプションメニューオーバーレイを展開（展開中は背景入力ブロック）',
+  },
+  toggle_state: {
+    timing: TIMING_STATE_CHANGE,
+    payload: PAYLOAD_STATE_KEY,
+    notes: '指定状態フラグの真偽を反転',
+  },
+  set_state: {
+    timing: TIMING_STATE_CHANGE,
+    payload: '`params: { key: string, value: boolean | number | string }`',
+    notes: '指定状態キーへ値を直接設定',
+  },
+  cycle_state: {
+    timing: TIMING_STATE_CHANGE,
+    payload: '`params: { key: string, values: (boolean | number | string)[] }`',
+    notes: '候補リストから次の値へ循環切替',
+  },
+};
