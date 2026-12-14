@@ -1,6 +1,6 @@
 import type { DragEvent } from 'react';
-import { createDefaultLayers, DEFAULT_LAYER_ID } from '../schema/presets.ts';
-import type { ActorType, ControlLayer, ControlNode, ControlType, UILayer } from '../schema/types.ts';
+import { createDefaultLayers, createDefaultStateMachine, DEFAULT_LAYER_ID } from '../schema/presets.ts';
+import type { ActorType, ControlLayer, ControlNode, ControlType, UILayer, VPadStateMachine } from '../schema/types.ts';
 import { useEditorStore } from './store/editorStore.ts';
 
 const ANCHOR_OPTIONS: Array<{ value: ControlLayer; shortLabel: string; label: string }> = [
@@ -192,6 +192,7 @@ interface LayerCardProps {
   layer: UILayer;
   allLayers: UILayer[];
   items: ControlNode[];
+  stateMachine?: VPadStateMachine;
   isActive: boolean;
   isRunning: boolean;
   selectedControlIds: string[];
@@ -199,15 +200,30 @@ interface LayerCardProps {
 }
 
 /**
+ * 1. 処理名: レイヤー表示ステート切替ヘルパー
+ * 2. 処理概要: レイヤーの visibleInStates 配列に指定ステートIDを追加または削除する
+ * 3. 実装理由: LayerCard の認知的複雑度を10以下に抑えるため
+ *
+ * @param current 現在の visibleInStates
+ * @param stateId 対象ステートID
+ * @returns 更新後の visibleInStates（空配列なら undefined）
+ */
+function toggleLayerStateId(current: string[] | undefined, stateId: string): string[] | undefined {
+  const list = current ?? [];
+  const next = list.includes(stateId) ? list.filter((id) => id !== stateId) : [...list, stateId];
+  return next.length > 0 ? next : undefined;
+}
+
+/**
  * 1. 処理名: レイヤーカードコンポーネント
- * 2. 処理概要: レイヤー名・エディタ表示切替・Visible When 条件式・所属コントロール一覧を表示・編集する
- * 3. 実装理由: レイヤー単位の表示条件定義とエディタ上での表示切替をリスト上で直感的に操作できるようにするため
+ * 2. 処理概要: レイヤー名・エディタ表示切替・ステートマシン参照・Visible When・所属コントロール一覧を表示・編集する
+ * 3. 実装理由: レイヤー単位の表示条件定義とステートマシン参照をリスト上で直感的に操作できるようにするため
  *
  * @param props LayerCardProps
  * @returns JSX要素
  */
 function LayerCard(props: LayerCardProps) {
-  const { layer, allLayers, items, isActive, isRunning, selectedControlIds, hasControlSelection } = props;
+  const { layer, allLayers, items, stateMachine, isActive, isRunning, selectedControlIds, hasControlSelection } = props;
   const selectLayer = useEditorStore((s) => s.selectLayer);
   const updateLayer = useEditorStore((s) => s.updateLayer);
   const deleteLayer = useEditorStore((s) => s.deleteLayer);
@@ -254,17 +270,32 @@ function LayerCard(props: LayerCardProps) {
         )}
       </div>
 
-      <div className="mb-1.5 flex items-center gap-1 px-0.5">
-        <span className="shrink-0 text-[9px] font-semibold text-slate-500">Visible When</span>
-        <input
-          type="text"
-          disabled={isRunning}
-          value={layer.visibleWhen ?? ''}
-          placeholder="常時表示 (例: state.inVehicle)"
-          onChange={(e) => updateLayer(layer.id, { visibleWhen: e.target.value || undefined })}
-          className="min-w-0 flex-1 rounded border border-slate-800 bg-slate-900 px-1.5 py-0.5 font-mono text-[10px] text-sky-200 placeholder:text-slate-600 focus:border-sky-500 focus:outline-none"
-        />
-      </div>
+      {stateMachine && stateMachine.states.length > 0 && (
+        <div className="mb-1.5 flex flex-wrap items-center gap-1 px-0.5">
+          <span className="text-[9px] font-semibold text-slate-500">表示ステート:</span>
+          {stateMachine.states.map((st) => {
+            const checked = Boolean(layer.visibleInStates?.includes(st.id));
+            return (
+              <button
+                key={st.id}
+                type="button"
+                disabled={isRunning}
+                onClick={() =>
+                  updateLayer(layer.id, { visibleInStates: toggleLayerStateId(layer.visibleInStates, st.id) })
+                }
+                className={`rounded border px-1.5 py-0.5 text-[9px] ${
+                  checked
+                    ? 'border-sky-500/70 bg-sky-500/20 text-sky-200'
+                    : 'border-slate-800 bg-slate-900 text-slate-500 hover:text-slate-300'
+                }`}
+                title="クリックで表示ステートに含める/外す（全て未選択時は全ステート表示）"
+              >
+                {st.name}
+              </button>
+            );
+          })}
+        </div>
+      )}
 
       <div className="space-y-1">
         {items.map((ctrl) => (
@@ -283,6 +314,112 @@ function LayerCard(props: LayerCardProps) {
 }
 
 /**
+ * 1. 処理名: ステートマシンパネルセクション
+ * 2. 処理概要: エディタ側でコントローラ表示・アクター制御に関わるステートマシンを定義・プレビュー切替する
+ * 3. 実装理由: ゲーム状態に依存するUI切替をエディタ上で宣言的に定義・検証できるようにするため
+ *
+ * @returns JSX要素
+ */
+function StateMachineSection() {
+  const isRunning = useEditorStore((s) => s.isRunning);
+  const stateMachine = useEditorStore((s) => s.draftDocument.stateMachine);
+  const activePreviewStateId = useEditorStore((s) => s.activePreviewStateId);
+  const setPreviewStateId = useEditorStore((s) => s.setPreviewStateId);
+  const updateStateMachine = useEditorStore((s) => s.updateStateMachine);
+  const addStateMachineState = useEditorStore((s) => s.addStateMachineState);
+  const removeStateMachineState = useEditorStore((s) => s.removeStateMachineState);
+
+  if (!stateMachine) {
+    return (
+      <section className="mb-4 rounded border border-slate-800 bg-slate-950/60 p-2">
+        <div className="flex items-center justify-between">
+          <h2 className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">ステートマシン</h2>
+          <button
+            type="button"
+            disabled={isRunning}
+            onClick={() => updateStateMachine(createDefaultStateMachine())}
+            className="rounded border border-slate-700 bg-slate-800 px-1.5 py-0.5 text-[10px] text-sky-300 hover:border-sky-500 disabled:opacity-50"
+          >
+            + 定義を作成
+          </button>
+        </div>
+      </section>
+    );
+  }
+
+  return (
+    <section className="mb-4 rounded border border-slate-800 bg-slate-950/60 p-2">
+      <div className="mb-1.5 flex items-center justify-between">
+        <h2 className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+          ステートマシン ({stateMachine.states.length})
+        </h2>
+        <button
+          type="button"
+          disabled={isRunning}
+          onClick={() => addStateMachineState()}
+          className="rounded border border-slate-700 bg-slate-800 px-1.5 py-0.5 text-[10px] text-sky-300 hover:border-sky-500 disabled:opacity-50"
+        >
+          + 状態追加
+        </button>
+      </div>
+      <div className="space-y-1">
+        {stateMachine.states.map((st) => {
+          const isPreview = (activePreviewStateId || stateMachine.initialStateId) === st.id;
+          const isInit = stateMachine.initialStateId === st.id;
+          return (
+            <div key={st.id} className="flex items-center gap-1 rounded bg-slate-900/90 px-1.5 py-1">
+              <button
+                type="button"
+                disabled={isRunning}
+                onClick={() => setPreviewStateId(st.id)}
+                className={`rounded px-1.5 py-0.5 text-[9px] ${
+                  isPreview ? 'bg-sky-600 text-white' : 'bg-slate-800 text-slate-400 hover:text-white'
+                }`}
+                title="エディタ上でこの状態をプレビュー表示"
+              >
+                {isPreview ? '表示中' : '表示'}
+              </button>
+              <input
+                type="text"
+                disabled={isRunning}
+                value={st.name}
+                onChange={(e) => {
+                  const nextStates = stateMachine.states.map((item) =>
+                    item.id === st.id ? { ...item, name: e.target.value } : item,
+                  );
+                  updateStateMachine({ ...stateMachine, states: nextStates });
+                }}
+                className="min-w-0 flex-1 bg-transparent text-[10px] text-slate-200 focus:outline-none"
+              />
+              <button
+                type="button"
+                disabled={isRunning || isInit}
+                onClick={() => updateStateMachine({ ...stateMachine, initialStateId: st.id })}
+                className={`rounded px-1 text-[9px] ${
+                  isInit ? 'text-emerald-400' : 'text-slate-500 hover:text-slate-300'
+                }`}
+                title="初期ステートに設定"
+              >
+                {isInit ? '初期' : 'Init'}
+              </button>
+              <button
+                type="button"
+                disabled={isRunning}
+                onClick={() => removeStateMachineState(st.id)}
+                className="px-1 text-[10px] text-slate-500 hover:text-red-400"
+                title="ステート削除"
+              >
+                ×
+              </button>
+            </div>
+          );
+        })}
+      </div>
+    </section>
+  );
+}
+
+/**
  * 1. 処理名: 左側レイヤー・アセットパネル
  * 2. 処理概要: 「ダミーアクター」「コントローラUI」のD&D追加パレットとレイヤー一覧・配置済み階層を表示・操作する
  * 3. 実装理由: docs/specs/editor-ui.md のレイヤーパネル要件とレイヤー単位の表示条件・エディタ表示切替を満たすため
@@ -294,6 +431,7 @@ export function LayerPanel() {
   const actors = useEditorStore((s) => s.draftDocument.actors);
   const controls = useEditorStore((s) => s.draftDocument.controls);
   const rawLayers = useEditorStore((s) => s.draftDocument.layers);
+  const stateMachine = useEditorStore((s) => s.draftDocument.stateMachine);
   const activeLayerId = useEditorStore((s) => s.activeLayerId);
   const selection = useEditorStore((s) => s.selection);
   const selectItem = useEditorStore((s) => s.selectItem);
@@ -393,6 +531,8 @@ export function LayerPanel() {
         </div>
       </section>
 
+      <StateMachineSection />
+
       <section>
         <div className="mb-1.5 flex items-center justify-between">
           <h2 className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
@@ -416,6 +556,7 @@ export function LayerPanel() {
                 layer={layer}
                 allLayers={layers}
                 items={items}
+                stateMachine={stateMachine}
                 isActive={activeLayerId === layer.id}
                 isRunning={isRunning}
                 selectedControlIds={selection.kind === 'control' ? selection.ids : []}

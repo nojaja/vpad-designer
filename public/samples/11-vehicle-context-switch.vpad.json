@@ -30,9 +30,21 @@
     ],
     "allowOrientationSwitch": true
   },
+  "stateMachine": {
+    "initialStateId": "on_foot",
+    "states": [
+      {
+        "id": "on_foot",
+        "name": "徒歩"
+      },
+      {
+        "id": "in_vehicle",
+        "name": "車両乗車"
+      }
+    ]
+  },
   "initialState": {
-    "leftHanded": false,
-    "inVehicle": false
+    "leftHanded": false
   },
   "actors": [
     {
@@ -41,6 +53,12 @@
       "name": "プレイヤー",
       "x": 260,
       "y": 220,
+      "visibleInStates": [
+        "on_foot"
+      ],
+      "controllableInStates": [
+        "on_foot"
+      ],
       "props": {
         "speed": 185,
         "maxHp": 100,
@@ -54,6 +72,13 @@
       "x": 320,
       "y": 210,
       "angle": 0,
+      "visibleInStates": [
+        "on_foot",
+        "in_vehicle"
+      ],
+      "controllableInStates": [
+        "in_vehicle"
+      ],
       "props": {
         "maxSpeed": 320,
         "steerRate": 2.9
@@ -69,7 +94,11 @@
         "maxHp": 60,
         "patrolSpeed": 45,
         "respawn": true
-      }
+      },
+      "visibleInStates": [
+        "on_foot",
+        "in_vehicle"
+      ]
     }
   ],
   "controls": [
@@ -370,19 +399,25 @@
       },
       "actions": {
         "onPress": {
-          "type": "toggle_vehicle"
+          "type": "transition_state",
+          "params": {
+            "toggleStates": [
+              "on_foot",
+              "in_vehicle"
+            ]
+          }
         }
       },
       "stateOverrides": [
         {
-          "when": "near('vehicle', 95) && !state.inVehicle",
+          "when": "near('vehicle', 95) && state.currentState == 'on_foot'",
           "patch": {
             "appearance.subLabel": "NEAR!",
             "appearance.contextMode": true
           }
         },
         {
-          "when": "state.inVehicle",
+          "when": "state.currentState == 'in_vehicle'",
           "patch": {
             "transform.y": -208,
             "appearance.label": "降車",
@@ -400,19 +435,27 @@
     {
       "id": "layer_default",
       "name": "基本レイヤー",
-      "editorVisible": true
+      "editorVisible": true,
+      "visibleInStates": [
+        "on_foot",
+        "in_vehicle"
+      ]
     },
     {
       "id": "layer_onfoot",
       "name": "徒歩UI",
-      "visibleWhen": "!state.inVehicle",
-      "editorVisible": true
+      "editorVisible": true,
+      "visibleInStates": [
+        "on_foot"
+      ]
     },
     {
       "id": "layer_vehicle",
       "name": "車両UI",
-      "visibleWhen": "state.inVehicle",
-      "editorVisible": true
+      "editorVisible": true,
+      "visibleInStates": [
+        "in_vehicle"
+      ]
     }
   ]
 }

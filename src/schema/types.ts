@@ -47,6 +47,7 @@ export interface VPadCanvasConfig {
   height: number;
   safeArea: SafeAreaInsets;
   hudClearanceZones: RectBounds[];
+  notchPolicy?: 'exclude' | 'include';
 }
 
 /**
@@ -99,6 +100,8 @@ export interface ActorNode {
   angle?: number;
   visible?: boolean;
   locked?: boolean;
+  visibleInStates?: string[];
+  controllableInStates?: string[];
   props: ActorProps;
 }
 
@@ -124,7 +127,7 @@ export type MoveStickMode = 'follow_direction' | 'move_only' | 'direction_only';
 export interface UILayer {
   id: string;
   name: string;
-  visibleWhen?: string;
+  visibleInStates?: string[];
   editorVisible?: boolean;
 }
 
@@ -203,7 +206,8 @@ export type ActionType =
   | 'open_options_menu'
   | 'toggle_state'
   | 'set_state'
-  | 'cycle_state';
+  | 'cycle_state'
+  | 'transition_state';
 
 /**
  * 1. 処理名: アクションバインディング型
@@ -292,6 +296,7 @@ export interface ControlBehavior {
   visionConeOnly?: boolean;
   cancelMode?: 'none' | 'center' | 'zone';
   holdable?: boolean;
+  hitSlop?: number;
   axis?: 'x' | 'y';
   fullRatio?: number;
   showPedalGlyph?: boolean;
@@ -304,6 +309,7 @@ export interface ControlBehavior {
   maxSlots?: number;
   slotLayout?: InventorySlotLayoutMode;
   slotAngle?: number;
+  mirrorSlotOrder?: boolean;
   fanRadius?: number;
   fanStartAngle?: number;
   fanSweepAngle?: number;
@@ -335,12 +341,52 @@ export interface ControlNode {
   zIndex?: number;
   visible?: boolean;
   locked?: boolean;
+  ignoreHudClearance?: boolean;
   visibleWhen?: string;
   transform: ControlTransform;
   appearance: ControlAppearance;
   behavior?: ControlBehavior;
   actions: Partial<Record<ActionTrigger, ActionBinding>>;
   stateOverrides?: StateOverrideRule[];
+}
+
+/**
+ * 1. 処理名: ステートマシン状態定義型
+ * 2. 処理概要: エディタ側で定義するUI表示切替・アクター制御用の1つの状態（ステート）を表す
+ * 3. 実装理由: コントローラ内部の状態遷移を持たせず、ゲーム側の状態遷移をデータとして表現するため
+ */
+export interface StateMachineState {
+  id: string;
+  name: string;
+  description?: string;
+}
+
+/**
+ * 1. 処理名: VPadステートマシン定義型
+ * 2. 処理概要: コントローラ表示とダミーアクター操作対象を切り替えるステートマシン全体を保持する
+ * 3. 実装理由: レイヤー表示・アクター表示/操作対象・アクション遷移を一元的に参照するため
+ */
+export interface VPadStateMachine {
+  initialStateId: string;
+  states: StateMachineState[];
+}
+
+/**
+ * 1. 処理名: 状態変数所有権型
+ * 2. 処理概要: 状態変数の真実のソース（SSOT）と変更主体（VPad UI / ゲーム側 / 外部設定）を定義する
+ * 3. 実装理由: 設計書出力および Lint における状態所有権の明文化と未トリガー誤検知の防止のため
+ */
+export type StateOwner = 'vpad' | 'game' | 'external';
+
+/**
+ * 1. 処理名: 状態変数メタデータ型
+ * 2. 処理概要: initialState 各キーの所有権（owner）・許容値域（allowedValues）・補足説明を保持する
+ * 3. 実装理由: ゲーム側SSOT状態や外部設定画面からの注入状態・値域をスキーマ上で宣言可能にするため
+ */
+export interface StateVariableMeta {
+  owner?: StateOwner;
+  allowedValues?: StatePrimitive[];
+  description?: string;
 }
 
 /**
@@ -359,7 +405,9 @@ export interface VPadProject {
   schemaVersion: '1.0.0';
   meta: VPadMeta;
   canvas: VPadCanvasConfig;
+  stateMachine?: VPadStateMachine;
   initialState: Record<string, StatePrimitive>;
+  stateMeta?: Record<string, StateVariableMeta>;
   layers?: UILayer[];
   actors: ActorNode[];
   controls: ControlNode[];

@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { computeInventorySlotPositions } from '../schema/layout.ts';
+import { computeInventorySlotPositions, computeNotchRect } from '../schema/layout.ts';
 import type { ActiveGestureVisual, ActiveStickVisual, InputVisualState } from './InputRouter.ts';
 import {
   addCircleFill,
@@ -30,7 +30,7 @@ import {
  * 3. 実装理由: 同一の Three.js WebGL キャンバス上で編集ガイドも統合描画するため
  */
 export interface EditOverlayData {
-  boxes: Array<{ x: number; y: number; w: number; h: number }>;
+  boxes: Array<{ x: number; y: number; w: number; h: number; rotationDeg?: number }>;
   guideX: number | null;
   guideY: number | null;
 }
@@ -258,13 +258,9 @@ function buildNotchOverlay(
   cache: TextTextureCache,
 ): void {
   const isPortrait = orientation === 'portrait';
-  const notchW = isPortrait ? Math.min(126, w * 0.34) : Math.min(34, w * 0.065);
-  const notchH = isPortrait ? Math.min(34, h * 0.065) : Math.min(126, h * 0.34);
-  const left = isPortrait ? (w - notchW) / 2 : 8;
-  const top = isPortrait ? 8 : (h - notchH) / 2;
+  const { x: left, y: top, w: notchW, h: notchH, radius } = computeNotchRect(w, h, orientation);
   const centerX = left + notchW / 2;
   const centerY = top + notchH / 2;
-  const radius = Math.min(notchW, notchH) / 2;
 
   // 外側セーフエリア干渉警戒ガイド
   addRoundRectLine(scene, left - 4, top - 4, notchW + 8, notchH + 8, radius + 3, 19.2, '#ef4444', 0.65, true);
@@ -454,7 +450,8 @@ function buildWireframeCar(
  */
 function buildActorEntities(scene: THREE.Scene, runtime: VPadRuntime, cache: TextTextureCache): void {
   for (const actor of runtime.actors) {
-    if ((actor.type === 'actor_enemy' || actor.type === 'actor_resource') && actor.hp <= 0) continue;
+    const isDepleted = (actor.type === 'actor_enemy' || actor.type === 'actor_resource') && actor.hp <= 0;
+    if (!runtime.isActorVisible(actor) || isDepleted) continue;
     if (actor.type === 'actor_vehicle') {
       if (!runtime.player.inVehicle) {
         buildWireframeCar(scene, actor.x, actor.y, actor.angle, false, cache);
@@ -1119,7 +1116,7 @@ interface InventorySlotDrawParams {
  * @param params スロット描画パラメータ
  * @returns なし
  */
-function buildSingleInventorySlot(scene: THREE.Scene, params: InventorySlotDrawParams): void {
+function buildSingleInventorySlot(scene: THREE.Object3D, params: InventorySlotDrawParams): void {
   const {
     slotIndex,
     slotLeft,
@@ -1189,7 +1186,7 @@ function buildSingleInventorySlot(scene: THREE.Scene, params: InventorySlotDrawP
  * @returns なし
  */
 function buildInventorySlotList(
-  scene: THREE.Scene,
+  scene: THREE.Object3D,
   slots: ReturnType<typeof computeInventorySlotPositions>['slots'],
   playerInfo: InventoryPlayerInfo,
   selectedIdx: number,
@@ -1281,6 +1278,77 @@ function buildNonHorizontalInventoryGuides(
  * @param cache テキストキャッシュ
  * @returns なし
  */
+/**
+ * 1. 処理名: バー型インベントリ本体描画ヘルパー
+ * 2. 処理概要: 指定座標中心に水平バー（外枠・スロット群・スクロールサム）を描画する
+ * 3. 実装理由: horizontal と diagonal（Group回転）でバー描画処理を完全共通化するため
+ *
+ * @param parent 描画先 Object3D（Scene または回転 Group）
+ * @param cx ローカル中心X
+ * @param cy ローカル中心Y
+ * @param ctrl 解決済みコントロール
+ * @param scrollX 横スクロール量
+ * @param playerInfo プレイヤー武器・残弾情報
+ * @param accentColor アクセント色
+ * @param cache テキストキャッシュ
+ * @returns なし
+ */
+function buildInventoryBarElements(
+  parent: THREE.Object3D,
+  cx: number,
+  cy: number,
+  ctrl: ResolvedControl,
+  scrollX: number,
+  playerInfo: InventoryPlayerInfo,
+  accentColor: string,
+  cache: TextTextureCache,
+): void {
+  const localGeom = computeInventorySlotPositions(
+    { ...ctrl.behavior, slotLayout: 'horizontal' },
+    cx,
+    cy,
+    scrollX,
+    ctrl.transform.w,
+    ctrl.transform.h,
+  );
+  const { layout, slots } = localGeom;
+  const selectedIdx = Math.max(0, Math.min(layout.maxSlots - 1, playerInfo.weaponIdx));
+  const left = cx - layout.barWidth / 2;
+  const top = cy - layout.barHeight / 2;
+  const innerLeft = left + layout.padding;
+  const innerRight = left + layout.barWidth - layout.padding;
+  const clampedScroll = Math.max(0, Math.min(layout.maxScrollX, scrollX));
+
+  addRoundRectFill(parent, left, top, layout.barWidth, layout.barHeight, 10, 8, COLORS.bg, 0.9, {
+    kind: 'inventory_bar',
+  });
+  addThickRoundRectLine(parent, left, top, layout.barWidth, layout.barHeight, 10, 8.1, COLORS.inkSub, 1.5, {
+    kind: 'inventory_bar_outline',
+  });
+  buildInventorySlotList(parent, slots, playerInfo, selectedIdx, accentColor, innerLeft, innerRight, cache);
+
+  if (layout.maxScrollX > 0) {
+    const trackW = Math.max(12, innerRight - innerLeft);
+    const thumbW = Math.max(10, trackW * (layout.barWidth / layout.contentWidth));
+    const thumbX = innerLeft + (clampedScroll / layout.maxScrollX) * (trackW - thumbW);
+    addRoundRectFill(parent, thumbX, top + layout.barHeight - 3, thumbW, 2, 1, 8.6, accentColor, 0.85, {
+      kind: 'inventory_scroll_thumb',
+    });
+  }
+}
+
+/**
+ * 1. 処理名: インベントリスロット部品構築
+ * 2. 処理概要: 表示スロット数・最大スロット数・配置モード（水平/斜め/扇形）に応じてスロット群を構築する
+ * 3. 実装理由: 横スクロールおよび斜め・扇形配置インベントリUIを3画面共通で描画するため
+ *
+ * @param scene 追加先シーン
+ * @param ctrl 解決済みコントロール
+ * @param scrollX 現在の横スクロール量（px）
+ * @param playerInfo プレイヤー武器・残弾情報
+ * @param cache テキストキャッシュ
+ * @returns なし
+ */
 function buildInventorySlotsControl(
   scene: THREE.Scene,
   ctrl: ResolvedControl,
@@ -1301,28 +1369,15 @@ function buildInventorySlotsControl(
   const selectedIdx = Math.max(0, Math.min(layout.maxSlots - 1, playerInfo.weaponIdx));
 
   if (layoutMode === 'horizontal') {
-    const left = ctrl.transform.x - layout.barWidth / 2;
-    const top = ctrl.transform.y - layout.barHeight / 2;
-    const innerLeft = left + layout.padding;
-    const innerRight = left + layout.barWidth - layout.padding;
-    const clampedScroll = Math.max(0, Math.min(layout.maxScrollX, scrollX));
-
-    addRoundRectFill(scene, left, top, layout.barWidth, layout.barHeight, 10, 8, COLORS.bg, 0.9, {
-      kind: 'inventory_bar',
-    });
-    addThickRoundRectLine(scene, left, top, layout.barWidth, layout.barHeight, 10, 8.1, COLORS.inkSub, 1.5, {
-      kind: 'inventory_bar_outline',
-    });
-    buildInventorySlotList(scene, slots, playerInfo, selectedIdx, accentColor, innerLeft, innerRight, cache);
-
-    if (layout.maxScrollX > 0) {
-      const trackW = Math.max(12, innerRight - innerLeft);
-      const thumbW = Math.max(10, trackW * (layout.barWidth / layout.contentWidth));
-      const thumbX = innerLeft + (clampedScroll / layout.maxScrollX) * (trackW - thumbW);
-      addRoundRectFill(scene, thumbX, top + layout.barHeight - 3, thumbW, 2, 1, 8.6, accentColor, 0.85, {
-        kind: 'inventory_scroll_thumb',
-      });
-    }
+    buildInventoryBarElements(scene, ctrl.transform.x, ctrl.transform.y, ctrl, scrollX, playerInfo, accentColor, cache);
+    return;
+  }
+  if (layoutMode === 'diagonal') {
+    const group = new THREE.Group();
+    group.position.set(ctrl.transform.x, ctrl.transform.y, 0);
+    group.rotation.z = (geom.angleDeg * Math.PI) / 180;
+    buildInventoryBarElements(group, 0, 0, ctrl, scrollX, playerInfo, accentColor, cache);
+    scene.add(group);
     return;
   }
 
@@ -1575,6 +1630,15 @@ function buildOptionsMenuOverlay(
  */
 function buildEditOverlay(scene: THREE.Scene, overlay: EditOverlayData, w: number, h: number): void {
   for (const box of overlay.boxes) {
+    if (box.rotationDeg) {
+      const group = new THREE.Group();
+      group.position.set(box.x + box.w / 2, box.y + box.h / 2, 0);
+      group.rotation.z = (box.rotationDeg * Math.PI) / 180;
+      addRoundRectLine(group, -box.w / 2 - 2, -box.h / 2 - 2, box.w + 4, box.h + 4, 2, 48, COLORS.primary, 1);
+      addRectFill(group, box.w / 2 - 3, box.h / 2 - 3, 8, 8, 49, COLORS.primary, 1);
+      scene.add(group);
+      continue;
+    }
     addRoundRectLine(scene, box.x - 2, box.y - 2, box.w + 4, box.h + 4, 2, 48, COLORS.primary, 1);
     addRectFill(scene, box.x + box.w - 3, box.y + box.h - 3, 8, 8, 49, COLORS.primary, 1);
   }

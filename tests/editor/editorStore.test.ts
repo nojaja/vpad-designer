@@ -132,9 +132,9 @@ describe('editorStore', () => {
     const newLayer = afterAdd[afterAdd.length - 1];
     expect(newLayer.name).toBe('車両レイヤー');
 
-    store.updateLayer(newLayer.id, { visibleWhen: 'state.inVehicle', editorVisible: false });
+    store.updateLayer(newLayer.id, { visibleInStates: ['in_vehicle'], editorVisible: false });
     const updatedLayer = (useEditorStore.getState().draftDocument.layers ?? []).find((l) => l.id === newLayer.id);
-    expect(updatedLayer?.visibleWhen).toBe('state.inVehicle');
+    expect(updatedLayer?.visibleInStates).toEqual(['in_vehicle']);
     expect(updatedLayer?.editorVisible).toBe(false);
 
     store.selectLayer(newLayer.id);
@@ -186,5 +186,21 @@ describe('editorStore', () => {
     expect(pastedActor.id).not.toBe(origActor.id);
     expect(pastedActor.x).toBe(origActor.x + 20);
     expect(afterActorState.selection).toEqual({ kind: 'actor', ids: [pastedActor.id] });
+  });
+
+  test('updateInitialState で変数を削除すると stateMeta の該当キーも連動削除される', () => {
+    const store = useEditorStore.getState();
+    store.loadProject({
+      ...store.draftDocument,
+      initialState: { leftHanded: false, obsoleteFlag: true },
+      stateMeta: {
+        leftHanded: { owner: 'external' },
+        obsoleteFlag: { owner: 'external' },
+      },
+    });
+    store.updateInitialState({ leftHanded: false });
+    const updated = useEditorStore.getState().draftDocument;
+    expect(updated.initialState).toEqual({ leftHanded: false });
+    expect(updated.stateMeta).toEqual({ leftHanded: { owner: 'external' } });
   });
 });

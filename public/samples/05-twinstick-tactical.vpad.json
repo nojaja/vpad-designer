@@ -50,7 +50,13 @@
           "Rifle",
           "Shotgun"
         ]
-      }
+      },
+      "visibleInStates": [
+        "default"
+      ],
+      "controllableInStates": [
+        "default"
+      ]
     },
     {
       "id": "enemy_1",
@@ -62,7 +68,10 @@
         "maxHp": 60,
         "patrolSpeed": 45,
         "respawn": true
-      }
+      },
+      "visibleInStates": [
+        "default"
+      ]
     }
   ],
   "controls": [
@@ -96,7 +105,8 @@
           "type": "move"
         }
       },
-      "layer": "left"
+      "layer": "left",
+      "layerId": "layer_default"
     },
     {
       "id": "ts_aim",
@@ -128,7 +138,8 @@
           "type": "fire_manual"
         }
       },
-      "layer": "right"
+      "layer": "right",
+      "layerId": "layer_default"
     },
     {
       "id": "ts_crouch",
@@ -159,7 +170,8 @@
           }
         }
       ],
-      "layer": "left"
+      "layer": "left",
+      "layerId": "layer_default"
     },
     {
       "id": "ts_reload",
@@ -181,7 +193,8 @@
           "type": "reload"
         }
       },
-      "layer": "right"
+      "layer": "right",
+      "layerId": "layer_default"
     },
     {
       "id": "ts_dodge",
@@ -203,7 +216,8 @@
           "type": "dash_roll"
         }
       },
-      "layer": "right"
+      "layer": "right",
+      "layerId": "layer_default"
     },
     {
       "id": "ts_nade",
@@ -225,7 +239,8 @@
           "type": "fire_aoe"
         }
       },
-      "layer": "right"
+      "layer": "right",
+      "layerId": "layer_default"
     },
     {
       "id": "ts_wep",
@@ -248,7 +263,27 @@
           "type": "cycle_weapon"
         }
       },
-      "layer": "right"
+      "layer": "right",
+      "layerId": "layer_default"
+    }
+  ],
+  "stateMachine": {
+    "initialStateId": "default",
+    "states": [
+      {
+        "id": "default",
+        "name": "通常"
+      }
+    ]
+  },
+  "layers": [
+    {
+      "id": "layer_default",
+      "name": "基本レイヤー",
+      "visibleInStates": [
+        "default"
+      ],
+      "editorVisible": true
     }
   ]
 }

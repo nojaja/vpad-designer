@@ -14,6 +14,7 @@ import type {
   MoveStickMode,
   UILayer,
 } from '../schema/types.ts';
+import { resolveOrientedCanvasSize } from './canvasGeometry.ts';
 import { useEditorStore } from './store/editorStore.ts';
 
 const ACTOR_TYPE_LABELS: Record<ActorType, string> = {
@@ -78,6 +79,7 @@ const ACTION_TYPE_LABELS: Record<ActionType, string> = {
   toggle_state: '状態フラグ反転',
   set_state: '状態フラグ設定',
   cycle_state: '状態フラグ循環切替',
+  transition_state: 'ステートマシン状態遷移',
 };
 
 const ACTION_TYPES: ActionType[] = Object.keys(ACTION_TYPE_LABELS) as ActionType[];
@@ -131,32 +133,82 @@ function CanvasInspector() {
   const initialState = useEditorStore((s) => s.draftDocument.initialState);
   const updateCanvas = useEditorStore((s) => s.updateCanvas);
   const updateInitialState = useEditorStore((s) => s.updateInitialState);
+  const allowSwitch = canvas.allowOrientationSwitch !== false;
 
   const toggleOrientation = () => {
     const nextOrientation = canvas.orientation === 'portrait' ? 'landscape' : 'portrait';
     updateCanvas({ orientation: nextOrientation, width: canvas.height, height: canvas.width });
   };
 
+  const selectFixedOrientation = (target: 'portrait' | 'landscape') => {
+    const resolved = resolveOrientedCanvasSize(canvas.width, canvas.height, target, false, target);
+    updateCanvas(resolved);
+  };
+
+  const handleToggleAllowSwitch = (checked: boolean) => {
+    if (checked) {
+      updateCanvas({ allowOrientationSwitch: true });
+      return;
+    }
+    const resolved = resolveOrientedCanvasSize(
+      canvas.width,
+      canvas.height,
+      canvas.orientation,
+      false,
+      canvas.orientation,
+    );
+    updateCanvas({ allowOrientationSwitch: false, ...resolved });
+  };
+
+  const applyCanvasDimensions = (nextW: number, nextH: number) => {
+    const resolved = resolveOrientedCanvasSize(nextW, nextH, canvas.orientation, allowSwitch, canvas.orientation);
+    updateCanvas(resolved);
+  };
+
   return (
     <div className="space-y-4">
       <div>
         <h3 className="mb-2 text-xs font-semibold text-slate-200">Canvas / Device Frame</h3>
-        <button
-          type="button"
-          onClick={toggleOrientation}
-          className="mb-2 w-full rounded border border-slate-700 bg-slate-800 py-1.5 text-xs font-medium text-sky-300 hover:bg-slate-700"
-        >
-          向き切替: {canvas.orientation === 'portrait' ? '縦持ち (Portrait)' : '横持ち (Landscape)'}
-        </button>
 
         <label className="mb-2 flex items-center gap-2 text-xs text-slate-300">
-          <input
-            type="checkbox"
-            checked={canvas.allowOrientationSwitch !== false}
-            onChange={(e) => updateCanvas({ allowOrientationSwitch: e.target.checked })}
-          />
+          <input type="checkbox" checked={allowSwitch} onChange={(e) => handleToggleAllowSwitch(e.target.checked)} />
           <span>クライアント側での縦横切り替えを許可</span>
         </label>
+
+        {allowSwitch ? (
+          <button
+            type="button"
+            onClick={toggleOrientation}
+            className="mb-2 w-full rounded border border-slate-700 bg-slate-800 py-1.5 text-xs font-medium text-sky-300 hover:bg-slate-700"
+          >
+            向き切替: {canvas.orientation === 'portrait' ? '縦持ち (Portrait)' : '横持ち (Landscape)'}
+          </button>
+        ) : (
+          <div className="mb-2 grid grid-cols-2 gap-1.5">
+            <button
+              type="button"
+              onClick={() => selectFixedOrientation('portrait')}
+              className={`rounded border py-1.5 text-xs font-medium transition-colors ${
+                canvas.orientation === 'portrait'
+                  ? 'border-sky-500 bg-sky-600/30 text-sky-200'
+                  : 'border-slate-700 bg-slate-800 text-slate-400 hover:bg-slate-700'
+              }`}
+            >
+              縦のみ
+            </button>
+            <button
+              type="button"
+              onClick={() => selectFixedOrientation('landscape')}
+              className={`rounded border py-1.5 text-xs font-medium transition-colors ${
+                canvas.orientation === 'landscape'
+                  ? 'border-sky-500 bg-sky-600/30 text-sky-200'
+                  : 'border-slate-700 bg-slate-800 text-slate-400 hover:bg-slate-700'
+              }`}
+            >
+              横のみ
+            </button>
+          </div>
+        )}
 
         <Field label="端末プリセット">
           <select
@@ -164,7 +216,16 @@ function CanvasInspector() {
             value=""
             onChange={(e) => {
               const preset = DEVICE_PRESETS.find((p) => p.id === e.target.value);
-              if (preset) updateCanvas({ orientation: preset.orientation, width: preset.width, height: preset.height });
+              if (preset) {
+                const resolved = resolveOrientedCanvasSize(
+                  preset.width,
+                  preset.height,
+                  preset.orientation,
+                  allowSwitch,
+                  canvas.orientation,
+                );
+                updateCanvas(resolved);
+              }
             }}
           >
             <option value="" disabled>
@@ -177,6 +238,17 @@ function CanvasInspector() {
             ))}
           </select>
         </Field>
+
+        <Field label="ノッチ領域の扱い">
+          <select
+            className={INPUT_CLS}
+            value={canvas.notchPolicy ?? 'include'}
+            onChange={(e) => updateCanvas({ notchPolicy: e.target.value as 'exclude' | 'include' })}
+          >
+            <option value="include">ノッチを含めた範囲で構成（従来基準・警告なし）</option>
+            <option value="exclude">ノッチを除いた範囲で構成（ノッチ除外起点）</option>
+          </select>
+        </Field>
       </div>
 
       <div className="grid grid-cols-2 gap-2">
@@ -185,7 +257,7 @@ function CanvasInspector() {
             type="number"
             className={INPUT_CLS}
             value={canvas.width}
-            onChange={(e) => updateCanvas({ width: Math.max(200, Number(e.target.value) || 390) })}
+            onChange={(e) => applyCanvasDimensions(Math.max(200, Number(e.target.value) || 390), canvas.height)}
           />
         </Field>
         <Field label="Height (px)">
@@ -193,7 +265,7 @@ function CanvasInspector() {
             type="number"
             className={INPUT_CLS}
             value={canvas.height}
-            onChange={(e) => updateCanvas({ height: Math.max(200, Number(e.target.value) || 440) })}
+            onChange={(e) => applyCanvasDimensions(canvas.width, Math.max(200, Number(e.target.value) || 440))}
           />
         </Field>
       </div>
@@ -224,6 +296,65 @@ function CanvasInspector() {
  */
 interface ActorInspectorProps {
   actor: ActorNode;
+}
+
+/**
+ * 1. 処理名: ステート別アクター設定コンポーネント
+ * 2. 処理概要: ステートマシンの各ステートに対するアクターの表示有無と操作対象化を編集する
+ * 3. 実装理由: ステートごとにダミーアクターの出現・操作対象（車両乗車等）を切り替えられるようにするため
+ *
+ * @param props 選択中アクターを含むプロパティ
+ * @returns JSX要素（ステートマシン未定義時は null）
+ */
+function ActorStateSettings(props: ActorInspectorProps) {
+  const { actor } = props;
+  const stateMachine = useEditorStore((s) => s.draftDocument.stateMachine);
+  const updateActor = useEditorStore((s) => s.updateActor);
+  if (!stateMachine || stateMachine.states.length === 0) return null;
+
+  const toggleId = (list: string[] | undefined, stateId: string): string[] | undefined => {
+    const cur = list ?? [];
+    const next = cur.includes(stateId) ? cur.filter((id) => id !== stateId) : [...cur, stateId];
+    return next.length > 0 ? next : undefined;
+  };
+
+  return (
+    <div className="space-y-1.5 border-t border-slate-800 pt-2">
+      <div className="text-[10px] font-semibold uppercase text-slate-400">ステート別設定 (表示 / 操作対象)</div>
+      {stateMachine.states.map((st) => {
+        const visible = !actor.visibleInStates?.length || actor.visibleInStates.includes(st.id);
+        const controllable = Boolean(actor.controllableInStates?.includes(st.id));
+        return (
+          <div key={st.id} className="flex items-center justify-between rounded bg-slate-900/70 px-2 py-1 text-[11px]">
+            <span className="truncate text-slate-200">{st.name}</span>
+            <div className="flex items-center gap-2 text-[10px]">
+              <label className="flex items-center gap-1 text-slate-300">
+                <input
+                  type="checkbox"
+                  checked={visible}
+                  onChange={() => {
+                    const base = actor.visibleInStates ?? stateMachine.states.map((s) => s.id);
+                    updateActor(actor.id, { visibleInStates: toggleId(base, st.id) });
+                  }}
+                />
+                表示
+              </label>
+              <label className="flex items-center gap-1 text-sky-300">
+                <input
+                  type="checkbox"
+                  checked={controllable}
+                  onChange={() =>
+                    updateActor(actor.id, { controllableInStates: toggleId(actor.controllableInStates, st.id) })
+                  }
+                />
+                操作対象
+              </label>
+            </div>
+          </div>
+        );
+      })}
+    </div>
+  );
 }
 
 /**
@@ -304,6 +435,7 @@ function ActorInspector(props: ActorInspectorProps) {
           </select>
         </Field>
       )}
+      <ActorStateSettings actor={actor} />
     </div>
   );
 }
@@ -452,6 +584,91 @@ interface ControlInspectorProps {
  * @param props 選択中コントロール・アクター一覧・レイヤー一覧を含むプロパティ
  * @returns JSX要素
  */
+/**
+ * 1. 処理名: ControlActionFields プロパティ型
+ * 2. 処理概要: アクション編集セクションに必要なコントロールと更新関数を定義する
+ * 3. 実装理由: JSDocおよび複雑度要件を満たしつつアクションUIを分離するため
+ */
+interface ControlActionFieldsProps {
+  control: ControlNode;
+  updateControl: (id: string, patch: Partial<ControlNode>) => void;
+}
+
+/**
+ * 1. 処理名: コントロールアクション設定セクション
+ * 2. 処理概要: トリガーごとのアクション種別および transition_state の遷移先ステートを編集する
+ * 3. 実装理由: ステートマシン遷移を含むアクション結線をプロパティパネルから設定可能にするため
+ *
+ * @param props ControlActionFieldsProps
+ * @returns JSX要素
+ */
+function ControlActionFields(props: ControlActionFieldsProps) {
+  const { control, updateControl } = props;
+  const stateMachine = useEditorStore((s) => s.draftDocument.stateMachine);
+
+  return (
+    <section className="space-y-2 border-b border-slate-800 pb-3">
+      <div className="text-[10px] font-semibold uppercase text-slate-500">Actions</div>
+      {ACTION_TRIGGERS.map(({ key: trigger, label }) => {
+        const binding = control.actions[trigger];
+        const targetStateId = typeof binding?.params?.targetStateId === 'string' ? binding.params.targetStateId : '';
+        return (
+          <Field key={trigger} label={label}>
+            <select
+              className={INPUT_CLS}
+              value={binding?.type ?? ''}
+              onChange={(e) => {
+                const nextActions = { ...control.actions };
+                if (e.target.value) {
+                  nextActions[trigger] = { type: e.target.value as ActionType };
+                } else {
+                  delete nextActions[trigger];
+                }
+                updateControl(control.id, { actions: nextActions });
+              }}
+            >
+              <option value="">(なし)</option>
+              {ACTION_TYPES.map((at) => (
+                <option key={at} value={at}>
+                  {ACTION_TYPE_LABELS[at]}
+                </option>
+              ))}
+            </select>
+            {binding?.type === 'transition_state' && stateMachine && stateMachine.states.length > 0 && (
+              <select
+                className={`${INPUT_CLS} mt-1`}
+                value={targetStateId}
+                onChange={(e) => {
+                  const nextActions = {
+                    ...control.actions,
+                    [trigger]: { type: 'transition_state' as ActionType, params: { targetStateId: e.target.value } },
+                  };
+                  updateControl(control.id, { actions: nextActions });
+                }}
+              >
+                <option value="">遷移先ステートを選択...</option>
+                {stateMachine.states.map((st) => (
+                  <option key={st.id} value={st.id}>
+                    → {st.name} ({st.id})
+                  </option>
+                ))}
+              </select>
+            )}
+          </Field>
+        );
+      })}
+    </section>
+  );
+}
+
+/**
+ * 1. 処理名: コントロールインスペクタ
+ * 2. 処理概要: 選択中の ControlNode の配置アンカー・所属レイヤー・座標・外観・挙動・アクション・オーバーライドを編集する
+ * 3. 実装理由: 部品の全プロパティを右ペインから型安全に編集できるようにするため
+ *
+ * @param props ControlInspectorProps
+ * @returns JSX要素
+ */
 function ControlInspector(props: ControlInspectorProps) {
   const { control, actors, layers } = props;
   const updateControl = useEditorStore((s) => s.updateControl);
@@ -488,7 +705,7 @@ function ControlInspector(props: ControlInspectorProps) {
             {layers.map((l) => (
               <option key={l.id} value={l.id}>
                 {l.name}
-                {l.visibleWhen ? ` [${l.visibleWhen}]` : ''}
+                {l.visibleInStates?.length ? ` [${l.visibleInStates.join(', ')}]` : ''}
               </option>
             ))}
           </select>
@@ -558,6 +775,14 @@ function ControlInspector(props: ControlInspectorProps) {
             onChange={(e) => patchTransform({ mirrorOnLeftHanded: e.target.checked })}
           />
           Mirror on Left-Handed (左利き反転)
+        </label>
+        <label className="flex items-center gap-2 text-xs text-slate-300">
+          <input
+            type="checkbox"
+            checked={Boolean(control.ignoreHudClearance)}
+            onChange={(e) => updateControl(control.id, { ignoreHudClearance: e.target.checked })}
+          />
+          HUD非干渉チェックを除外 (ignoreHudClearance)
         </label>
       </section>
 
@@ -690,43 +915,17 @@ function ControlInspector(props: ControlInspectorProps) {
         )}
       </section>
 
-      <section className="space-y-2 border-b border-slate-800 pb-3">
-        <div className="text-[10px] font-semibold uppercase text-slate-500">Actions</div>
-        {ACTION_TRIGGERS.map(({ key: trigger, label }) => (
-          <Field key={trigger} label={label}>
-            <select
-              className={INPUT_CLS}
-              value={control.actions[trigger]?.type ?? ''}
-              onChange={(e) => {
-                const nextActions = { ...control.actions };
-                if (e.target.value) {
-                  nextActions[trigger] = { type: e.target.value as ActionType };
-                } else {
-                  delete nextActions[trigger];
-                }
-                updateControl(control.id, { actions: nextActions });
-              }}
-            >
-              <option value="">(なし)</option>
-              {ACTION_TYPES.map((at) => (
-                <option key={at} value={at}>
-                  {ACTION_TYPE_LABELS[at]}
-                </option>
-              ))}
-            </select>
-          </Field>
-        ))}
-      </section>
+      <ControlActionFields control={control} updateControl={updateControl} />
 
       <section className="space-y-2">
         <div className="text-[10px] font-semibold uppercase text-slate-500">Visibility &amp; Overrides</div>
         <div className="rounded border border-slate-800 bg-slate-950/60 px-2 py-1.5 text-[11px] text-slate-400">
-          表示条件 (Visible When) は左側のレイヤー一覧でレイヤー単位に設定します。
-          {currentLayer?.visibleWhen && (
+          表示条件（ステートマシン参照）は左側のレイヤー一覧でレイヤー単位に設定します。
+          {currentLayer?.visibleInStates?.length ? (
             <div className="mt-1 font-mono text-[10px] text-sky-300">
-              現在のレイヤー条件: {currentLayer.visibleWhen}
+              表示ステート: {currentLayer.visibleInStates.join(', ')}
             </div>
-          )}
+          ) : null}
         </div>
         <Field label="State Overrides (JSON)">
           <textarea

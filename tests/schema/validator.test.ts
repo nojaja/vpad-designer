@@ -123,6 +123,13 @@ describe('validateProject', () => {
         layers: [{ id: '', name: 'Base' }],
       },
     ],
+    [
+      'stateMeta.ownerの不正値',
+      {
+        ...validBaseProject,
+        stateMeta: { flag: { owner: 'invalid_owner' } },
+      },
+    ],
   ])('不正なプロジェクト (%s) をエラーとして拒否する', (_label, invalidInput) => {
     const result = validateProject(invalidInput);
     expect(result.ok).toBe(false);
@@ -142,4 +149,13 @@ describe('validateProject', () => {
       expect(result.ok).toBe(true);
     },
   );
+
+  test.each(['vpad', 'game', 'external'] as const)('stateMeta.owner (%s) を有効な値として受理する', (owner) => {
+    const candidate = {
+      ...validBaseProject,
+      stateMeta: { flag: { owner, description: 'test' } },
+    };
+    const result = validateProject(candidate);
+    expect(result.ok).toBe(true);
+  });
 });

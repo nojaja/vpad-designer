@@ -1,4 +1,4 @@
-import { computeInventorySlotPositions } from '../schema/layout.ts';
+import { computeInventorySlotPositions, resolveHitSlop } from '../schema/layout.ts';
 import type { ActionBinding } from '../schema/types.ts';
 import { type ActionPayload, computeOptionsMenuLayout, type ResolvedControl, type VPadRuntime } from './VPadRuntime.ts';
 
@@ -72,7 +72,47 @@ interface PointerSession {
   initialScrollX?: number;
 }
 
-const TOUCH_SLOP = 6;
+/**
+ * 1. 処理名: バーローカル座標変換ヘルパー
+ * 2. 処理概要: 回転角 angleDeg のバー中心 (cx, cy) を基準にポインタ座標を逆回転して水平バー座標系へ変換する
+ * 3. 実装理由: diagonal 配置インベントリバーのヒットテスト・タップ位置計算を horizontal と共通化するため
+ *
+ * @param x ポインタX座標
+ * @param y ポインタY座標
+ * @param cx バー中心X座標
+ * @param cy バー中心Y座標
+ * @param angleDeg 回転角（度）
+ * @returns 逆回転後の座標
+ */
+function toBarLocalPoint(x: number, y: number, cx: number, cy: number, angleDeg: number): { x: number; y: number } {
+  if (angleDeg === 0) return { x, y };
+  const rad = (-angleDeg * Math.PI) / 180;
+  const cosA = Math.cos(rad);
+  const sinA = Math.sin(rad);
+  const dx = x - cx;
+  const dy = y - cy;
+  return { x: cx + dx * cosA - dy * sinA, y: cy + dx * sinA + dy * cosA };
+}
+
+/**
+ * 1. 処理名: インベントリ幾何情報取得ヘルパー
+ * 2. 処理概要: ResolvedControl から現在のスクロール量を反映したインベントリ幾何情報を算出する
+ * 3. 実装理由: ヒット判定・スクロール・タップ処理での computeInventorySlotPositions 呼び出し重複を排除するため
+ *
+ * @param ctrl 解決済みコントロール
+ * @param scrollX 横スクロール量
+ * @returns インベントリ幾何情報
+ */
+function getInventoryGeometry(ctrl: ResolvedControl, scrollX = 0) {
+  return computeInventorySlotPositions(
+    ctrl.behavior,
+    ctrl.transform.x,
+    ctrl.transform.y,
+    scrollX,
+    ctrl.transform.w,
+    ctrl.transform.h,
+  );
+}
 
 /**
  * 1. 処理名: コントロールヒット判定ヘルパー
@@ -86,27 +126,22 @@ const TOUCH_SLOP = 6;
  */
 function hitTestControl(ctrl: ResolvedControl, x: number, y: number): boolean {
   if (ctrl.type === 'ui_cancel_zone' || ctrl.type === 'ui_hud') return false;
+  const hitSlop = resolveHitSlop(ctrl);
   if (ctrl.type === 'ui_inventory_slots') {
-    const geom = computeInventorySlotPositions(
-      ctrl.behavior,
-      ctrl.transform.x,
-      ctrl.transform.y,
-      0,
-      ctrl.transform.w,
-      ctrl.transform.h,
-    );
-    if (geom.layoutMode === 'horizontal') {
+    const geom = getInventoryGeometry(ctrl);
+    if (geom.layoutMode === 'horizontal' || geom.layoutMode === 'diagonal') {
+      const local = toBarLocalPoint(x, y, ctrl.transform.x, ctrl.transform.y, geom.angleDeg);
       return (
-        Math.abs(x - ctrl.transform.x) <= geom.layout.barWidth / 2 + TOUCH_SLOP &&
-        Math.abs(y - ctrl.transform.y) <= geom.layout.barHeight / 2 + TOUCH_SLOP
+        Math.abs(local.x - ctrl.transform.x) <= geom.layout.barWidth / 2 + hitSlop &&
+        Math.abs(local.y - ctrl.transform.y) <= geom.layout.barHeight / 2 + hitSlop
       );
     }
     return geom.slots.some(
       (slot) =>
-        x >= slot.left - TOUCH_SLOP &&
-        x <= slot.left + slot.size + TOUCH_SLOP &&
-        y >= slot.top - TOUCH_SLOP &&
-        y <= slot.top + slot.size + TOUCH_SLOP,
+        x >= slot.left - hitSlop &&
+        x <= slot.left + slot.size + hitSlop &&
+        y >= slot.top - hitSlop &&
+        y <= slot.top + slot.size + hitSlop,
     );
   }
   if (ctrl.type === 'ui_move_stick' && ctrl.behavior?.floating && ctrl.behavior.touchArea) {
@@ -120,11 +155,11 @@ function hitTestControl(ctrl: ResolvedControl, x: number, y: number): boolean {
     appearance.shape === 'rect' ||
     appearance.shape === 'pill'
   ) {
-    const w = (transform.w ?? (transform.r ?? 30) * 2) + TOUCH_SLOP * 2;
-    const h = (transform.h ?? (transform.r ?? 30) * 2) + TOUCH_SLOP * 2;
+    const w = (transform.w ?? (transform.r ?? 30) * 2) + hitSlop * 2;
+    const h = (transform.h ?? (transform.r ?? 30) * 2) + hitSlop * 2;
     return Math.abs(x - transform.x) <= w / 2 && Math.abs(y - transform.y) <= h / 2;
   }
-  const r = (transform.r ?? 30) + TOUCH_SLOP;
+  const r = (transform.r ?? 30) + hitSlop;
   return Math.hypot(x - transform.x, y - transform.y) <= r;
 }
 
@@ -527,16 +562,11 @@ export class InputRouter {
    */
   private applyInventoryScroll(session: PointerSession): void {
     const ctrl = session.control;
-    const geom = computeInventorySlotPositions(
-      ctrl.behavior,
-      ctrl.transform.x,
-      ctrl.transform.y,
-      0,
-      ctrl.transform.w,
-      ctrl.transform.h,
-    );
-    if (geom.layoutMode !== 'horizontal' || geom.layout.maxScrollX <= 0) return;
-    const dx = session.startX - session.currentX;
+    const geom = getInventoryGeometry(ctrl);
+    if ((geom.layoutMode !== 'horizontal' && geom.layoutMode !== 'diagonal') || geom.layout.maxScrollX <= 0) return;
+    const rad = (geom.angleDeg * Math.PI) / 180;
+    const dx =
+      (session.startX - session.currentX) * Math.cos(rad) + (session.startY - session.currentY) * Math.sin(rad);
     const nextScroll = Math.max(0, Math.min(geom.layout.maxScrollX, (session.initialScrollX ?? 0) + dx));
     this.inventoryScrollX.set(ctrl.id, nextScroll);
   }
@@ -555,17 +585,11 @@ export class InputRouter {
     if (Math.hypot(x - session.startX, y - session.startY) > 12) return;
     const ctrl = session.control;
     const scrollX = this.inventoryScrollX.get(ctrl.id) ?? 0;
-    const geom = computeInventorySlotPositions(
-      ctrl.behavior,
-      ctrl.transform.x,
-      ctrl.transform.y,
-      scrollX,
-      ctrl.transform.w,
-      ctrl.transform.h,
-    );
-    if (geom.layoutMode === 'horizontal') {
+    const geom = getInventoryGeometry(ctrl, scrollX);
+    if (geom.layoutMode === 'horizontal' || geom.layoutMode === 'diagonal') {
+      const local = toBarLocalPoint(x, y, ctrl.transform.x, ctrl.transform.y, geom.angleDeg);
       const barLeft = ctrl.transform.x - geom.layout.barWidth / 2;
-      const relX = x - (barLeft + geom.layout.padding) + scrollX;
+      const relX = local.x - (barLeft + geom.layout.padding) + scrollX;
       const step = geom.layout.slotSize + geom.layout.slotGap;
       const slotIndex = Math.max(0, Math.min(geom.layout.maxSlots - 1, Math.floor(relX / step)));
       this.dispatchIfBound(ctrl.actions.onTap, { slotIndex });
