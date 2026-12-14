@@ -1,5 +1,10 @@
-import { computeInventorySlotPositions, toAbsolutePosition } from '../schema/layout.ts';
-import type { ActorNode, ControlNode, RectBounds } from '../schema/types.ts';
+import {
+  computeInventorySlotPositions,
+  getLayerAnchor,
+  getUsableBounds,
+  toAbsolutePosition,
+} from '../schema/layout.ts';
+import type { ActorNode, ControlLayer, ControlNode, RectBounds, VPadCanvasConfig } from '../schema/types.ts';
 
 /**
  * 1. 処理名: 選択ボックス矩形型
@@ -92,9 +97,27 @@ function isPointInSelectionBox(x: number, y: number, box: SelectionBox): boolean
 }
 
 /**
+ * 1. 処理名: コントロールヒットテスト優先順ソートヘルパー
+ * 2. 処理概要: zIndex 降順（同一 zIndex は配列後ろ優先）の走査順配列を返す
+ * 3. 実装理由: 画面全面を覆う部品の zIndex を下げた際に手前の部品を確実に選択できるようにするため
+ *
+ * @param controls コントロール配列
+ * @returns 優先度順（先頭が最前面）のコントロール配列
+ */
+function sortControlsByHitOrder(controls: ControlNode[]): ControlNode[] {
+  return controls
+    .map((ctrl, idx) => ({ ctrl, idx }))
+    .sort((a, b) => {
+      const dz = (b.ctrl.zIndex ?? 0) - (a.ctrl.zIndex ?? 0);
+      return dz !== 0 ? dz : b.idx - a.idx;
+    })
+    .map((entry) => entry.ctrl);
+}
+
+/**
  * 1. 処理名: 編集モードコントロール検索
  * 2. 処理概要: クリック座標に重なる最前面のコントロールを検索する
- * 3. 実装理由: hitTestEditorElements の認知的複雑度を10以下に保つため
+ * 3. 実装理由: zIndex と描画順に基づいて直感的なクリック選択を実現するため
  *
  * @param x 論理X座標
  * @param y 論理Y座標
@@ -102,7 +125,7 @@ function isPointInSelectionBox(x: number, y: number, box: SelectionBox): boolean
  * @param canvasWidth キャンバス幅
  * @param canvasHeight キャンバス高さ
  * @param usableArea 配置可能エリア矩形
- * @returns ヒット結果（なければ null）
+ * @returns ヒットしたコントロール（なければ null）
  */
 function findHitControl(
   x: number,
@@ -111,13 +134,12 @@ function findHitControl(
   canvasWidth: number,
   canvasHeight: number,
   usableArea?: RectBounds,
-): CanvasHitResult {
-  for (let i = controls.length - 1; i >= 0; i -= 1) {
-    const ctrl = controls[i];
+): ControlNode | null {
+  for (const ctrl of sortControlsByHitOrder(controls)) {
     if (ctrl.visible === false || ctrl.locked) continue;
     const box = getControlBox(ctrl, canvasWidth, canvasHeight, usableArea);
     if (isPointInSelectionBox(x, y, box)) {
-      return { kind: 'control', id: ctrl.id };
+      return ctrl;
     }
   }
   return null;
@@ -167,7 +189,13 @@ export function hitTestEditorElements(
   canvasHeight = 440,
   usableArea?: RectBounds,
 ): CanvasHitResult {
-  return findHitControl(x, y, controls, canvasWidth, canvasHeight, usableArea) ?? findHitActor(x, y, actors);
+  const hitControl = findHitControl(x, y, controls, canvasWidth, canvasHeight, usableArea);
+  if (hitControl && hitControl.type !== 'ui_gesture_zone') {
+    return { kind: 'control', id: hitControl.id };
+  }
+  const hitActor = findHitActor(x, y, actors);
+  if (hitActor) return hitActor;
+  return hitControl ? { kind: 'control', id: hitControl.id } : null;
 }
 
 /**
@@ -287,4 +315,40 @@ export function resolveOrientedCanvasSize(
   return fixedOrientation === 'landscape'
     ? { width: longSide, height: shortSide, orientation: 'landscape' }
     : { width: shortSide, height: longSide, orientation: 'portrait' };
+}
+
+/**
+ * 1. 処理名: SafeArea フィット座標・サイズ算出
+ * 2. 処理概要: キャンバスの safeArea 内側に厳密に収まる中心座標(アンカー相対)と幅・高さを算出する
+ * 3. 実装理由: 全面ジェスチャー領域の「画面にフィット」実行時にキャンバス外・SafeArea外 Lint 警告を防ぐため
+ *
+ * @param canvas キャンバス設定
+ * @param layer 配置起点アンカー
+ * @returns アンカー相対座標 (x, y) と幅・高さ (w, h)
+ */
+export function computeSafeAreaFitTransform(
+  canvas: VPadCanvasConfig,
+  layer: ControlLayer | undefined,
+): { x: number; y: number; w: number; h: number } {
+  const usable = getUsableBounds(canvas.width, canvas.height, canvas.orientation, canvas.notchPolicy);
+  const anchor = getLayerAnchor(layer, canvas.width, canvas.height, usable);
+  const safeLeft = Math.ceil(canvas.safeArea.left);
+  const safeTop = Math.ceil(canvas.safeArea.top);
+  const safeRight = Math.floor(canvas.width - canvas.safeArea.right);
+  const safeBottom = Math.floor(canvas.height - canvas.safeArea.bottom);
+
+  const x = Math.round((safeLeft + safeRight) / 2 - anchor.x);
+  const y = Math.round((safeTop + safeBottom) / 2 - anchor.y);
+  const centerX = anchor.x + x;
+  const centerY = anchor.y + y;
+
+  const maxHalfW = Math.max(12, Math.min(centerX - safeLeft, safeRight - centerX));
+  const maxHalfH = Math.max(12, Math.min(centerY - safeTop, safeBottom - centerY));
+
+  return {
+    x,
+    y,
+    w: Math.max(24, Math.floor(maxHalfW * 2)),
+    h: Math.max(24, Math.floor(maxHalfH * 2)),
+  };
 }

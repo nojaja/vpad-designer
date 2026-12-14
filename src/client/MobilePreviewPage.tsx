@@ -5,7 +5,7 @@ import { VPadRuntime } from '../runtime/VPadRuntime.ts';
 import type { VPadProject } from '../schema/types.ts';
 import type { SyncDisplayOptions } from '../sync/protocol.ts';
 import { type ClientConnectionStatus, TrysteroClientSession } from '../sync/trysteroClient.ts';
-import { resolveInitialReconnectRoomId, saveLastRoomId } from './clientConnection.ts';
+import { resolveInitialActiveRoomId, resolveInitialReconnectRoomId, saveLastRoomId } from './clientConnection.ts';
 import { QrScannerPanel } from './QrScannerPanel.tsx';
 
 /**
@@ -257,13 +257,13 @@ export function MobilePreviewPage(props: MobilePreviewPageProps) {
     showThumbZone: true,
     showAnnotations: true,
     showHud: true,
-    showNotch: true,
+    showSafeArea: true,
   });
 
   const [reconnectRoomId, setReconnectRoomId] = useState<string | null>(() =>
     resolveInitialReconnectRoomId(initialRoomId),
   );
-  const [activeRoomId, setActiveRoomId] = useState<string | null>(null);
+  const [activeRoomId, setActiveRoomId] = useState<string | null>(() => resolveInitialActiveRoomId(initialRoomId));
   const [isScanning, setIsScanning] = useState(false);
   const [status, setStatus] = useState<ClientConnectionStatus>('disconnected');
   const [rev, setRev] = useState<number | null>(null);

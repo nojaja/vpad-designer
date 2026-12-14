@@ -4,6 +4,7 @@ import {
   LAST_ROOM_STORAGE_KEY,
   loadLastRoomId,
   parseClientModeFromSearch,
+  resolveInitialActiveRoomId,
   resolveInitialReconnectRoomId,
   saveLastRoomId,
 } from '../../src/client/clientConnection.ts';
@@ -70,5 +71,13 @@ describe('clientConnection', () => {
 
     expect(resolveInitialReconnectRoomId('urlRoom2', storage)).toBe('urlRoom2');
     expect(loadLastRoomId(storage)).toBe('urlRoom2');
+  });
+
+  test('resolveInitialActiveRoomId は有効なURLルームIDのみ自動接続先として返す', () => {
+    expect(resolveInitialActiveRoomId('shareRoom1')).toBe('shareRoom1');
+    expect(resolveInitialActiveRoomId('  room_99  ')).toBe('room_99');
+    expect(resolveInitialActiveRoomId(null)).toBeNull();
+    expect(resolveInitialActiveRoomId('  ')).toBeNull();
+    expect(resolveInitialActiveRoomId('invalid room!')).toBeNull();
   });
 });

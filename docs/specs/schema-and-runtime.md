@@ -103,7 +103,16 @@ export type ControlType =
   | 'ui_inventory_slots'
   | 'ui_hud';
 
-export type ControlLayer = 'left' | 'right' | 'center' | 'top-left' | 'top-center' | 'top-right';
+export type ControlLayer =
+  | 'top-left'
+  | 'top-center'
+  | 'top-right'
+  | 'middle-left'
+  | 'middle-center'
+  | 'middle-right'
+  | 'left'
+  | 'center'
+  | 'right';
 
 export interface ControlNode {
   id: string;

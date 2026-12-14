@@ -87,6 +87,18 @@ describe('validateProject', () => {
     expect(result.ok).toBe(false);
   });
 
+  test.each(['middle-left', 'middle-center', 'middle-right'] as const)(
+    '中段配置起点アンカー %s を有効な layer として受理する',
+    (layer) => {
+      const candidate = {
+        ...validBaseProject,
+        controls: [{ ...validBaseProject.controls[0], layer }],
+      };
+      const result = validateProject(candidate);
+      expect(result.ok).toBe(true);
+    },
+  );
+
   test.each([
     ['null入力', null],
     ['schemaVersion不正', { ...validBaseProject, schemaVersion: '2.0.0' }],

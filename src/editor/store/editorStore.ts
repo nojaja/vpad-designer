@@ -36,7 +36,7 @@ export interface EditorDisplayOptions {
   showThumbZone: boolean;
   showAnnotations: boolean;
   showHud: boolean;
-  showNotch: boolean;
+  showSafeArea: boolean;
 }
 
 /**
@@ -89,6 +89,12 @@ export interface EditorStoreState {
   commitHistorySnapshot: (beforeDoc: VPadProject) => void;
   deleteControls: (ids: string[]) => void;
   reorderControl: (id: string, direction: 'up' | 'down') => void;
+  moveControlOrder: (draggedId: string, targetId: string) => void;
+  moveControlToLayer: (controlId: string, targetLayerId: string) => void;
+  bringControlToFront: (id: string) => void;
+  sendControlToBack: (id: string) => void;
+  moveActorOrder: (draggedId: string, targetId: string) => void;
+  toggleAllActorsVisible: () => void;
   duplicateSelection: () => void;
   pasteClipboardPayload: (payload: VPadClipboardPayload) => void;
   selectCanvas: () => void;
@@ -169,6 +175,54 @@ function reorderControlsList(controls: ControlNode[], id: string, direction: 'up
   const [moved] = copy.splice(idx, 1);
   copy.splice(targetIdx, 0, moved);
   return copy.map((ctrl, i) => ({ ...ctrl, zIndex: i }));
+}
+
+/**
+ * 1. 処理名: 配列要素ドラッグ並び替えヘルパー
+ * 2. 処理概要: 指定IDの要素をターゲットIDの位置へ移動した新しい配列を返す
+ * 3. 実装理由: コントロールとアクターのドラッグ並び替えロジックを共通化し重複を排除するため
+ *
+ * @param items 対象配列
+ * @param draggedId 移動元ID
+ * @param targetId 移動先ID
+ * @returns 移動後の配列（変更不要時は null）
+ */
+function moveItemById<T extends { id: string }>(items: T[], draggedId: string, targetId: string): T[] | null {
+  if (draggedId === targetId) return null;
+  const fromIdx = items.findIndex((item) => item.id === draggedId);
+  const toIdx = items.findIndex((item) => item.id === targetId);
+  if (fromIdx < 0 || toIdx < 0) return null;
+  const copy = [...items];
+  const [moved] = copy.splice(fromIdx, 1);
+  copy.splice(toIdx, 0, moved);
+  return copy;
+}
+
+/**
+ * 1. 処理名: コントロール最前面/最背面移動ヘルパー
+ * 2. 処理概要: 指定コントロールの zIndex を他要素の最大+1または最小-1へ更新し配列端へ移動する
+ * 3. 実装理由: 全面ジェスチャー等の重なり順をワンクリックで最前面・最背面へ切り替えられるようにするため
+ *
+ * @param controls コントロール配列
+ * @param id 対象コントロールID
+ * @param edge 移動先（front: 最前面 / back: 最背面）
+ * @returns 更新後のコントロール配列
+ */
+function moveControlToEdge(controls: ControlNode[], id: string, edge: 'front' | 'back'): ControlNode[] {
+  const idx = controls.findIndex((c) => c.id === id);
+  if (idx < 0) return controls;
+  const others = controls.filter((c) => c.id !== id);
+  const zValues = others.map((c) => c.zIndex ?? 0);
+  const nextZ =
+    edge === 'front'
+      ? zValues.length > 0
+        ? Math.max(...zValues) + 1
+        : 1
+      : zValues.length > 0
+        ? Math.min(...zValues) - 1
+        : -1;
+  const updated: ControlNode = { ...controls[idx], zIndex: nextZ };
+  return edge === 'front' ? [...others, updated] : [updated, ...others];
 }
 
 /**
@@ -284,7 +338,7 @@ export const useEditorStore = create<EditorStoreState>((set, get) => ({
   isRunning: false,
   activeTool: 'select',
   snapToGrid: true,
-  displayOptions: { showGrid: true, showThumbZone: true, showAnnotations: true, showHud: true, showNotch: true },
+  displayOptions: { showGrid: true, showThumbZone: true, showAnnotations: true, showHud: true, showSafeArea: true },
   selection: { kind: 'canvas' },
   activeLayerId: DEFAULT_LAYER_ID,
   activePreviewStateId: '',
@@ -512,6 +566,61 @@ export const useEditorStore = create<EditorStoreState>((set, get) => ({
     set((state) => {
       const next = cloneProject(state.draftDocument);
       next.controls = reorderControlsList(next.controls, id, direction);
+      return commitDraft(state, next, true);
+    }),
+
+  moveControlOrder: (draggedId, targetId) =>
+    set((state) => {
+      const next = cloneProject(state.draftDocument);
+      const targetCtrl = next.controls.find((c) => c.id === targetId);
+      const reordered = moveItemById(next.controls, draggedId, targetId);
+      if (!reordered || !targetCtrl) return {};
+      next.controls = reordered.map((ctrl, i) =>
+        ctrl.id === draggedId
+          ? { ...ctrl, layerId: targetCtrl.layerId ?? ctrl.layerId, zIndex: i }
+          : { ...ctrl, zIndex: i },
+      );
+      return commitDraft(state, next, true);
+    }),
+
+  moveControlToLayer: (controlId, targetLayerId) =>
+    set((state) => {
+      const next = cloneProject(state.draftDocument);
+      const target = next.controls.find((c) => c.id === controlId);
+      if (!target || target.layerId === targetLayerId) return {};
+      next.controls = next.controls.map((c) => (c.id === controlId ? { ...c, layerId: targetLayerId } : c));
+      return commitDraft(state, next, true);
+    }),
+
+  bringControlToFront: (id) =>
+    set((state) => {
+      const next = cloneProject(state.draftDocument);
+      next.controls = moveControlToEdge(next.controls, id, 'front');
+      return commitDraft(state, next, true);
+    }),
+
+  sendControlToBack: (id) =>
+    set((state) => {
+      const next = cloneProject(state.draftDocument);
+      next.controls = moveControlToEdge(next.controls, id, 'back');
+      return commitDraft(state, next, true);
+    }),
+
+  moveActorOrder: (draggedId, targetId) =>
+    set((state) => {
+      const next = cloneProject(state.draftDocument);
+      const reordered = moveItemById(next.actors, draggedId, targetId);
+      if (!reordered) return {};
+      next.actors = reordered;
+      return commitDraft(state, next, true);
+    }),
+
+  toggleAllActorsVisible: () =>
+    set((state) => {
+      const next = cloneProject(state.draftDocument);
+      if (next.actors.length === 0) return {};
+      const anyVisible = next.actors.some((a) => a.visible !== false);
+      next.actors = next.actors.map((a) => ({ ...a, visible: !anyVisible }));
       return commitDraft(state, next, true);
     }),
 

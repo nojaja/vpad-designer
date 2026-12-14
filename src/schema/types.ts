@@ -107,10 +107,19 @@ export interface ActorNode {
 
 /**
  * 1. 処理名: コントローラUI所属レイヤー型
- * 2. 処理概要: コントローラUIの配置起点（左下・中央下・右下・左上・中央上・右上）を決定する6アンカーを定義する
- * 3. 実装理由: クライアント端末ごとの画面サイズ差に対して上下左右の起点基準で柔軟に配置するため
+ * 2. 処理概要: コントローラUIの配置起点（9アンカー：上中下×左中央右）を定義する
+ * 3. 実装理由: クライアント端末ごとの画面サイズ差に対して上下左右・中央の起点基準で柔軟に配置するため
  */
-export type ControlLayer = 'left' | 'right' | 'center' | 'top-left' | 'top-center' | 'top-right';
+export type ControlLayer =
+  | 'top-left'
+  | 'top-center'
+  | 'top-right'
+  | 'middle-left'
+  | 'middle-center'
+  | 'middle-right'
+  | 'left'
+  | 'center'
+  | 'right';
 
 /**
  * 1. 処理名: 移動スティック動作方式型

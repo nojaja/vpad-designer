@@ -3,6 +3,7 @@ import {
   computeInventoryBarWidth,
   computeInventorySlotLayout,
   computeInventorySlotPositions,
+  computeThumbZoneSpecs,
   getLayerAnchor,
   getUsableBounds,
   inferLayerFromPoint,
@@ -18,11 +19,17 @@ describe('schema/layout レイヤー起点座標計算', () => {
   const TOP_LEFT_LAYER = 'top-left' as const;
   const TOP_CENTER_LAYER = 'top-center' as const;
   const TOP_RIGHT_LAYER = 'top-right' as const;
+  const MIDDLE_LEFT_LAYER = 'middle-left' as const;
+  const MIDDLE_CENTER_LAYER = 'middle-center' as const;
+  const MIDDLE_RIGHT_LAYER = 'middle-right' as const;
 
   test.each([
     ['left', 0, H],
     ['center', W / 2, H],
     ['right', W, H],
+    [MIDDLE_LEFT_LAYER, 0, H / 2],
+    [MIDDLE_CENTER_LAYER, W / 2, H / 2],
+    [MIDDLE_RIGHT_LAYER, W, H / 2],
     [TOP_LEFT_LAYER, 0, 0],
     [TOP_CENTER_LAYER, W / 2, 0],
     [TOP_RIGHT_LAYER, W, 0],
@@ -69,13 +76,36 @@ describe('schema/layout レイヤー起点座標計算', () => {
     expect(inferLayerFromX(650, W)).toBe('right');
   });
 
-  test('ドロップXY座標から上下6起点の適切なレイヤーを推定できる', () => {
+  test('ドロップXY座標から9起点の適切なレイヤーを推定できる', () => {
     expect(inferLayerFromPoint(100, 350, W, H)).toBe('left');
     expect(inferLayerFromPoint(380, 350, W, H)).toBe('center');
     expect(inferLayerFromPoint(650, 350, W, H)).toBe('right');
+    expect(inferLayerFromPoint(100, 220, W, H)).toBe(MIDDLE_LEFT_LAYER);
+    expect(inferLayerFromPoint(380, 220, W, H)).toBe(MIDDLE_CENTER_LAYER);
+    expect(inferLayerFromPoint(650, 220, W, H)).toBe(MIDDLE_RIGHT_LAYER);
     expect(inferLayerFromPoint(100, 80, W, H)).toBe(TOP_LEFT_LAYER);
     expect(inferLayerFromPoint(380, 80, W, H)).toBe(TOP_CENTER_LAYER);
     expect(inferLayerFromPoint(650, 80, W, H)).toBe(TOP_RIGHT_LAYER);
+  });
+
+  test('サムゾーンが縦持ち（片手1基点）と横持ち（両手2基点）で端末サイズに応じて適切に算出される', () => {
+    const portrait = computeThumbZoneSpecs(390, 680, true);
+    expect(portrait).toHaveLength(1);
+    expect(portrait[0].originX).toBeCloseTo(390 * 0.98, 2);
+    expect(portrait[0].originY).toBeCloseTo(680 * 0.91, 2);
+    expect(portrait[0].comfortR).toBeCloseTo(390 * 0.68, 2);
+    expect(portrait[0].stretchR).toBeGreaterThan(portrait[0].comfortR);
+
+    const landscape = computeThumbZoneSpecs(760, 440, false);
+    expect(landscape).toHaveLength(2);
+    expect(landscape[0].originX).toBeLessThan(landscape[1].originX);
+    expect(landscape[0].originY).toBeCloseTo(440 * 0.86, 2);
+    expect(landscape[0].comfortR).toBeCloseTo(440 * 0.48, 2);
+
+    // タブレットなど大画面では物理親指長上限でクランプされる
+    const tablet = computeThumbZoneSpecs(1024, 768, false);
+    expect(tablet[0].comfortR).toBe(230);
+    expect(tablet[0].stretchR).toBe(320);
   });
 
   test('インベントリスロットの表示数と最大スロット数からバー幅とスクロール上限を算出できる', () => {
