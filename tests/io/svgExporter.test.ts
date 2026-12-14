@@ -103,4 +103,28 @@ describe('svgExporter', () => {
     expect(svg).toContain('width="148.0" height="52.0"');
     expect(svg).toContain('3/6 ›');
   });
+
+  test('ui_inventory_slots の diagonal 配置は水平バー形状を保ったまま rotate() で傾けて出力する', () => {
+    const base = createEmptyProject();
+    const project: VPadProject = {
+      ...base,
+      controls: [
+        {
+          id: 'inv_diag',
+          type: 'ui_inventory_slots',
+          name: '斜めアイテム欄',
+          layer: 'right',
+          transform: { x: -120, y: -80, w: 148, h: 52 },
+          appearance: { shape: 'rect', label: 'INV' },
+          behavior: { visibleSlots: 3, maxSlots: 6, slotLayout: 'diagonal', slotAngle: -25 },
+          actions: { onTap: { type: 'select_inventory_slot' } },
+        },
+      ],
+    };
+
+    const svg = generateControlsSvg(project);
+    expect(svg).toContain('transform="rotate(-25 640 360)"');
+    expect(svg).toContain('<clipPath id="clip-on_foot-inv_diag">');
+    expect(svg).toContain('3/6 ›');
+  });
 });

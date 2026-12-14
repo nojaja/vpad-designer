@@ -59,6 +59,16 @@ function LintIssueCard(props: LintIssueCardProps) {
             {issue.controlId}
           </button>
         )}
+        {issue.relatedControlIds?.map((relId) => (
+          <button
+            key={relId}
+            type="button"
+            onClick={() => onSelectControl(relId)}
+            className="rounded bg-slate-700 px-1.5 py-0.5 font-mono text-[11px] text-sky-300 hover:bg-slate-600"
+          >
+            {relId}
+          </button>
+        ))}
         {issue.condition && <span className="font-mono text-[10px] text-slate-400">条件: {issue.condition}</span>}
       </div>
       <div className="text-slate-100">{issue.message}</div>

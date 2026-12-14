@@ -29,9 +29,82 @@ const LAYER_ANCHOR_FACTORS: Record<ControlLayer, { xFactor: number; yFactor: num
  * @param height キャンバス高さ
  * @returns 起点座標
  */
-export function getLayerAnchor(layer: ControlLayer | undefined, width: number, height: number): Point2D {
+/**
+ * 1. 処理名: ノッチ方針に基づく配置可能エリア算出
+ * 2. 処理概要: notchPolicy が 'exclude' の場合はノッチ領域を除いた配置可能矩形を返し、それ以外は全面を返す
+ * 3. 実装理由: ノッチ除外モード時にアンカー起点および左利きミラー反転をノッチ除外領域基準で行うため
+ *
+ * @param width キャンバス幅
+ * @param height キャンバス高さ
+ * @param orientation 画面の向き
+ * @param notchPolicy ノッチ領域の扱い
+ * @returns 配置可能エリア矩形
+ */
+export function getUsableBounds(
+  width: number,
+  height: number,
+  orientation: 'portrait' | 'landscape',
+  notchPolicy?: 'exclude' | 'include',
+): RectBounds {
+  if (notchPolicy !== 'exclude') {
+    return { x: 0, y: 0, w: width, h: height };
+  }
+  const notch = computeNotchRect(width, height, orientation);
+  if (orientation === 'portrait') {
+    const top = notch.y + notch.h;
+    return { x: 0, y: top, w: width, h: Math.max(0, height - top) };
+  }
+  const left = notch.x + notch.w;
+  return { x: left, y: 0, w: Math.max(0, width - left), h: height };
+}
+
+/**
+ * 1. 処理名: 配置可能エリア基準の点左右反転
+ * 2. 処理概要: 配置可能エリア [x, x + w] の範囲内で絶対X座標を左右対称反転する
+ * 3. 実装理由: ノッチ除外時に左利き反転した部品がノッチ領域へ侵入するのを防ぐため
+ *
+ * @param absX 絶対X座標
+ * @param usableArea 配置可能エリア矩形
+ * @returns 反転後の絶対X座標
+ */
+export function mirrorXInUsableArea(absX: number, usableArea: RectBounds): number {
+  return usableArea.x + (usableArea.x + usableArea.w) - absX;
+}
+
+/**
+ * 1. 処理名: 配置可能エリア基準の矩形左右反転
+ * 2. 処理概要: 配置可能エリア [x, x + w] の範囲内で矩形の左端X座標を左右対称反転する
+ * 3. 実装理由: ノッチ除外時に左利き反転した touchArea がノッチ領域へ侵入するのを防ぐため
+ *
+ * @param rectX 矩形左端X座標
+ * @param rectW 矩形幅
+ * @param usableArea 配置可能エリア矩形
+ * @returns 反転後の矩形左端X座標
+ */
+export function mirrorRectXInUsableArea(rectX: number, rectW: number, usableArea: RectBounds): number {
+  return usableArea.x + (usableArea.x + usableArea.w) - (rectX + rectW);
+}
+
+/**
+ * 1. 処理名: レイヤー配置起点取得
+ * 2. 処理概要: 所属レイヤーとキャンバスサイズ（または配置可能エリア）から配置起点座標を算出する
+ * 3. 実装理由: 実機端末サイズやノッチ除外設定に応じて上下左右端・中央基準でUIを整列させるため
+ *
+ * @param layer 所属レイヤー（省略時は left）
+ * @param width キャンバス幅
+ * @param height キャンバス高さ
+ * @param usableArea 配置可能エリア（省略時は全面）
+ * @returns 起点座標
+ */
+export function getLayerAnchor(
+  layer: ControlLayer | undefined,
+  width: number,
+  height: number,
+  usableArea?: RectBounds,
+): Point2D {
   const factor = LAYER_ANCHOR_FACTORS[layer ?? 'left'] ?? LAYER_ANCHOR_FACTORS.left;
-  return { x: width * factor.xFactor, y: height * factor.yFactor };
+  const area = usableArea ?? { x: 0, y: 0, w: width, h: height };
+  return { x: area.x + area.w * factor.xFactor, y: area.y + area.h * factor.yFactor };
 }
 
 /**
@@ -44,6 +117,7 @@ export function getLayerAnchor(layer: ControlLayer | undefined, width: number, h
  * @param layer 所属レイヤー
  * @param width キャンバス幅
  * @param height キャンバス高さ
+ * @param usableArea 配置可能エリア（省略時は全面）
  * @returns キャンバス絶対座標
  */
 export function toAbsolutePosition(
@@ -52,8 +126,9 @@ export function toAbsolutePosition(
   layer: ControlLayer | undefined,
   width: number,
   height: number,
+  usableArea?: RectBounds,
 ): Point2D {
-  const anchor = getLayerAnchor(layer, width, height);
+  const anchor = getLayerAnchor(layer, width, height, usableArea);
   return { x: anchor.x + x, y: anchor.y + y };
 }
 
@@ -67,6 +142,7 @@ export function toAbsolutePosition(
  * @param layer 所属レイヤー
  * @param width キャンバス幅
  * @param height キャンバス高さ
+ * @param usableArea 配置可能エリア（省略時は全面）
  * @returns レイヤー起点からの相対座標
  */
 export function toLayerRelativePosition(
@@ -75,8 +151,9 @@ export function toLayerRelativePosition(
   layer: ControlLayer | undefined,
   width: number,
   height: number,
+  usableArea?: RectBounds,
 ): Point2D {
-  const anchor = getLayerAnchor(layer, width, height);
+  const anchor = getLayerAnchor(layer, width, height, usableArea);
   return { x: absX - anchor.x, y: absY - anchor.y };
 }
 
@@ -89,6 +166,7 @@ export function toLayerRelativePosition(
  * @param layer 所属レイヤー
  * @param width キャンバス幅
  * @param height キャンバス高さ
+ * @param usableArea 配置可能エリア（省略時は全面）
  * @returns 絶対座標の矩形領域
  */
 export function resolveTouchArea(
@@ -96,8 +174,9 @@ export function resolveTouchArea(
   layer: ControlLayer | undefined,
   width: number,
   height: number,
+  usableArea?: RectBounds,
 ): RectBounds {
-  const pos = toAbsolutePosition(touchArea.x, touchArea.y, layer, width, height);
+  const pos = toAbsolutePosition(touchArea.x, touchArea.y, layer, width, height, usableArea);
   return {
     x: pos.x,
     y: pos.y,
@@ -237,6 +316,7 @@ export interface InventorySlotItemPosition {
  */
 export interface InventorySlotsGeometry {
   layoutMode: InventorySlotLayoutMode;
+  angleDeg: number;
   layout: InventorySlotLayout;
   slots: InventorySlotItemPosition[];
   bounds: RectBounds;
@@ -284,30 +364,69 @@ function computeBoundsFromSlots(slots: InventorySlotItemPosition[], padding: num
  * @param absY 中心Y座標
  * @returns スロット位置配列
  */
-function buildDiagonalSlotPositions(
-  count: number,
-  slotSize: number,
-  slotGap: number,
+/**
+ * 1. 処理名: 回転バー最小包含矩形算出ヘルパー
+ * 2. 処理概要: 中心 (absX, absY)・幅 barWidth・高さ barHeight・角度 angleDeg の回転長方形を囲む軸並行矩形を返す
+ * 3. 実装理由: diagonal 配置時の選択枠・Linter境界判定を実際の傾き形状に合わせるため
+ *
+ * @param barWidth バー幅
+ * @param barHeight バー高さ
+ * @param angleDeg 回転角（度）
+ * @param absX 中心X座標
+ * @param absY 中心Y座標
+ * @returns 最小包含矩形
+ */
+function buildRotatedBarBounds(
+  barWidth: number,
+  barHeight: number,
+  angleDeg: number,
+  absX: number,
+  absY: number,
+): RectBounds {
+  const rad = (angleDeg * Math.PI) / 180;
+  const cosA = Math.abs(Math.cos(rad));
+  const sinA = Math.abs(Math.sin(rad));
+  const w = barWidth * cosA + barHeight * sinA;
+  const h = barWidth * sinA + barHeight * cosA;
+  return { x: absX - w / 2, y: absY - h / 2, w, h };
+}
+
+/**
+ * 1. 処理名: バー型スロット座標算出ヘルパー
+ * 2. 処理概要: horizontal / diagonal 共通の水平バー基準座標から角度 angleDeg を適用した各スロット座標を算出する
+ * 3. 実装理由: diagonal 配置でも水平バーと同じ内部レイアウト・スクロール仕様を維持するため
+ *
+ * @param layout 算出済みインベントリレイアウト
+ * @param scrollX 横スクロール量
+ * @param angleDeg 回転角（度、horizontal時は0）
+ * @param absX 中心X座標
+ * @param absY 中心Y座標
+ * @returns スロット位置配列
+ */
+function buildBarSlotPositions(
+  layout: InventorySlotLayout,
+  scrollX: number,
   angleDeg: number,
   absX: number,
   absY: number,
 ): InventorySlotItemPosition[] {
-  const step = slotSize + slotGap;
   const rad = (angleDeg * Math.PI) / 180;
   const cosA = Math.cos(rad);
   const sinA = Math.sin(rad);
+  const clampedScroll = Math.max(0, Math.min(layout.maxScrollX, scrollX));
+  const startLocalX = -layout.barWidth / 2 + layout.padding;
   const slots: InventorySlotItemPosition[] = [];
-  for (let i = 0; i < count; i += 1) {
-    const offset = (i - (count - 1) / 2) * step;
-    const centerX = absX + cosA * offset;
-    const centerY = absY + sinA * offset;
+  for (let i = 0; i < layout.maxSlots; i += 1) {
+    const localCenterX = startLocalX + i * (layout.slotSize + layout.slotGap) - clampedScroll + layout.slotSize / 2;
+    const centerX = absX + localCenterX * cosA;
+    const centerY = absY + localCenterX * sinA;
     slots.push({
       index: i,
       centerX,
       centerY,
-      left: centerX - slotSize / 2,
-      top: centerY - slotSize / 2,
-      size: slotSize,
+      left: centerX - layout.slotSize / 2,
+      top: centerY - layout.slotSize / 2,
+      size: layout.slotSize,
     });
   }
   return slots;
@@ -379,15 +498,15 @@ export function computeInventorySlotPositions(
   const layout = computeInventorySlotLayout(behavior?.visibleSlots, behavior?.maxSlots, widthProp, heightProp);
 
   if (layoutMode === 'diagonal') {
-    const slots = buildDiagonalSlotPositions(
-      layout.visibleSlots,
-      layout.slotSize,
-      layout.slotGap,
-      behavior?.slotAngle ?? -30,
-      absX,
-      absY,
-    );
-    return { layoutMode, layout, slots, bounds: computeBoundsFromSlots(slots, layout.padding) };
+    const angleDeg = behavior?.slotAngle ?? -30;
+    const slots = buildBarSlotPositions(layout, scrollX, angleDeg, absX, absY);
+    return {
+      layoutMode,
+      angleDeg,
+      layout,
+      slots,
+      bounds: buildRotatedBarBounds(layout.barWidth, layout.barHeight, angleDeg, absX, absY),
+    };
   }
 
   if (layoutMode === 'fan') {
@@ -401,30 +520,38 @@ export function computeInventorySlotPositions(
       absX,
       absY,
     );
-    return { layoutMode, layout, slots, bounds: computeBoundsFromSlots(slots, layout.padding) };
+    return { layoutMode, angleDeg: 0, layout, slots, bounds: computeBoundsFromSlots(slots, layout.padding) };
   }
 
-  const left = absX - layout.barWidth / 2;
-  const top = absY - layout.barHeight / 2;
-  const innerLeft = left + layout.padding;
-  const clampedScroll = Math.max(0, Math.min(layout.maxScrollX, scrollX));
-  const slots: InventorySlotItemPosition[] = [];
-  for (let i = 0; i < layout.maxSlots; i += 1) {
-    const slotLeft = innerLeft + i * (layout.slotSize + layout.slotGap) - clampedScroll;
-    const slotTop = top + layout.padding;
-    slots.push({
-      index: i,
-      centerX: slotLeft + layout.slotSize / 2,
-      centerY: slotTop + layout.slotSize / 2,
-      left: slotLeft,
-      top: slotTop,
-      size: layout.slotSize,
-    });
-  }
+  const slots = buildBarSlotPositions(layout, scrollX, 0, absX, absY);
   return {
     layoutMode,
+    angleDeg: 0,
     layout,
     slots,
-    bounds: { x: left, y: top, w: layout.barWidth, h: layout.barHeight },
+    bounds: { x: absX - layout.barWidth / 2, y: absY - layout.barHeight / 2, w: layout.barWidth, h: layout.barHeight },
   };
+}
+
+/**
+ * 1. 処理名: ノッチ領域矩形算出
+ * 2. 処理概要: 画面サイズと向き（縦/横）に応じてノッチ／Dynamic Island シルエット矩形と角丸半径を算出する
+ * 3. 実装理由: WireframeRenderer のオーバーレイ描画と Linter のノッチ衝突判定で同一の幾何定義を共有するため
+ *
+ * @param width キャンバス幅
+ * @param height キャンバス高さ
+ * @param orientation 画面の向き
+ * @returns ノッチ領域矩形と角丸半径
+ */
+export function computeNotchRect(
+  width: number,
+  height: number,
+  orientation: 'portrait' | 'landscape',
+): RectBounds & { radius: number } {
+  const isPortrait = orientation === 'portrait';
+  const w = isPortrait ? Math.min(126, width * 0.34) : Math.min(34, width * 0.065);
+  const h = isPortrait ? Math.min(34, height * 0.065) : Math.min(126, height * 0.34);
+  const x = isPortrait ? (width - w) / 2 : 8;
+  const y = isPortrait ? 8 : (height - h) / 2;
+  return { x, y, w, h, radius: Math.min(w, h) / 2 };
 }

@@ -139,6 +139,7 @@ describe('specExporter', () => {
     expect(md).toContain('`state.leftHanded`');
     expect(md).toContain('左手親指用の基準スティック');
     expect(md).toContain('`fullRatio`: `0.75`');
+    expect(md).toContain('| `interact_or_attack` | 押下時1回 (`onPress`) |');
     expect(md).toContain("near('actor_chest', 72)");
     expect(md).toContain('`actor_chest`');
     expect(md).toContain('72px');
@@ -304,9 +305,14 @@ describe('specExporter', () => {
     expect(ch4).toContain('3. `state.leftHanded === true`');
     expect(ch4).toContain('4. 短辺基準スケール');
     expect(ch4).toContain('大きさ `mag` を含むベクトル');
+    expect(ch4).toContain('mag = Math.min(1.0, dist / (r * scale))');
+    expect(ch4).toContain('中心距離 `<= r * scale`（拡張なし）');
+    expect(ch4).not.toContain('tapAutoAim');
+    expect(ch4).not.toContain('releaseFire');
     expect(ch4).toContain('`!` > 比較 > `&&` > `||`');
     expect(ch4).toContain('所属レイヤーの `visibleInStates`（設定時）に `state.currentState` が含まれ');
     expect(ch5AndCh6).toContain('ゲーム側インタラクション距離定数へマッピング');
+    expect(ch5AndCh6).toContain('| `fire_manual` | 閾値超過中毎フレーム (`onOuterHold`) / 押下時1回 (`onPress`) |');
     expect(ch6).toContain(
       'レイヤー `layer_default` (基本レイヤー): 全ステート（`on_foot`, `in_vehicle`）を通じて表示および入力可能状態を維持すること。',
     );

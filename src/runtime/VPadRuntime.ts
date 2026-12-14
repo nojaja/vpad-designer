@@ -1,4 +1,10 @@
-import { resolveTouchArea, toAbsolutePosition } from '../schema/layout.ts';
+import {
+  getUsableBounds,
+  mirrorRectXInUsableArea,
+  mirrorXInUsableArea,
+  resolveTouchArea,
+  toAbsolutePosition,
+} from '../schema/layout.ts';
 import type {
   ActionBinding,
   ActionType,
@@ -6,6 +12,7 @@ import type {
   ControlNode,
   MenuButtonItem,
   MoveStickMode,
+  RectBounds,
   StatePrimitive,
   UILayer,
   VPadProject,
@@ -687,12 +694,19 @@ export class VPadRuntime {
 
     const ctrl = cloneControl(rawCtrl);
     this.applyOverrides(ctrl, ctx);
+    const usable = getUsableBounds(
+      this.viewportWidth,
+      this.viewportHeight,
+      this.project.canvas.orientation,
+      this.project.canvas.notchPolicy,
+    );
     const absPos = toAbsolutePosition(
       ctrl.transform.x,
       ctrl.transform.y,
       ctrl.layer,
       this.viewportWidth,
       this.viewportHeight,
+      usable,
     );
     ctrl.transform.x = absPos.x;
     ctrl.transform.y = absPos.y;
@@ -702,12 +716,13 @@ export class VPadRuntime {
         ctrl.layer,
         this.viewportWidth,
         this.viewportHeight,
+        usable,
       );
     }
     ctrl.appearance.subLabel = formatSubLabel(ctrl.appearance.subLabel, this.player);
 
     if (leftHanded && ctrl.transform.mirrorOnLeftHanded) {
-      this.applyMirrorTransform(ctrl, this.viewportWidth);
+      this.applyMirrorTransform(ctrl, usable);
     }
     return { ...ctrl, resolvedVisible: true };
   }
@@ -738,13 +753,17 @@ export class VPadRuntime {
    * 3. 実装理由: leftHanded モード時の片手/両手対称レイアウトを自動生成するため
    *
    * @param ctrl 複製済みコントロール
-   * @param canvasW キャンバス幅
+   * @param usableArea 配置可能エリア矩形
    * @returns なし
    */
-  private applyMirrorTransform(ctrl: ControlNode, canvasW: number): void {
-    ctrl.transform.x = canvasW - ctrl.transform.x;
+  private applyMirrorTransform(ctrl: ControlNode, usableArea: RectBounds): void {
+    ctrl.transform.x = mirrorXInUsableArea(ctrl.transform.x, usableArea);
     if (ctrl.behavior?.touchArea) {
-      ctrl.behavior.touchArea.x = canvasW - (ctrl.behavior.touchArea.x + ctrl.behavior.touchArea.w);
+      ctrl.behavior.touchArea.x = mirrorRectXInUsableArea(
+        ctrl.behavior.touchArea.x,
+        ctrl.behavior.touchArea.w,
+        usableArea,
+      );
     }
   }
 

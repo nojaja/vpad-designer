@@ -4,9 +4,9 @@ import { InputRouter } from '../runtime/InputRouter.ts';
 import { startRuntimeLoop } from '../runtime/runLoop.ts';
 import { VPadRuntime } from '../runtime/VPadRuntime.ts';
 import { type EditOverlayData, WireframeRenderer } from '../runtime/WireframeRenderer.ts';
-import { toAbsolutePosition, toLayerRelativePosition } from '../schema/layout.ts';
+import { getUsableBounds, toAbsolutePosition, toLayerRelativePosition } from '../schema/layout.ts';
 import { DEVICE_PRESETS } from '../schema/presets.ts';
-import type { ActorType, ControlNode, ControlType, UILayer, VPadProject } from '../schema/types.ts';
+import type { ActorType, ControlNode, ControlType, RectBounds, UILayer, VPadProject } from '../schema/types.ts';
 import {
   computeFittedCanvasSize,
   computeSmartSnap,
@@ -128,7 +128,15 @@ function createDragSession(
   }
   const ctrl = doc.controls.find((c) => c.id === id);
   if (!ctrl) return null;
-  const abs = toAbsolutePosition(ctrl.transform.x, ctrl.transform.y, ctrl.layer, doc.canvas.width, doc.canvas.height);
+  const usable = getUsableBounds(doc.canvas.width, doc.canvas.height, doc.canvas.orientation, doc.canvas.notchPolicy);
+  const abs = toAbsolutePosition(
+    ctrl.transform.x,
+    ctrl.transform.y,
+    ctrl.layer,
+    doc.canvas.width,
+    doc.canvas.height,
+    usable,
+  );
   return {
     mode,
     kind,
@@ -172,13 +180,14 @@ function getEditorVisibleControls(controls: ControlNode[], layers: UILayer[] | u
 function buildEditOverlayData(doc: VPadProject, selection: EditorSelection, guides: GuideCoords): EditOverlayData {
   const boxes: EditOverlayData['boxes'] = [];
   if (selection.kind === 'control') {
+    const usable = getUsableBounds(doc.canvas.width, doc.canvas.height, doc.canvas.orientation, doc.canvas.notchPolicy);
     const visibleIds = new Set(getEditorVisibleControls(doc.controls, doc.layers).map((c) => c.id));
     for (const id of selection.ids) {
       if (!visibleIds.has(id)) continue;
       const ctrl = doc.controls.find((c) => c.id === id);
       if (!ctrl) continue;
-      const box = getControlBox(ctrl, doc.canvas.width, doc.canvas.height);
-      boxes.push({ x: box.x, y: box.y, w: box.w, h: box.h });
+      const box = getControlBox(ctrl, doc.canvas.width, doc.canvas.height, usable);
+      boxes.push({ x: box.x, y: box.y, w: box.w, h: box.h, rotationDeg: box.rotationDeg });
     }
   }
   return { boxes, guideX: guides.x, guideY: guides.y };
@@ -337,6 +346,7 @@ function handleEditorKeyDown(e: KeyboardEvent, store: EditorStoreState): void {
  * @param controls コントロール配列
  * @param canvasW 論理キャンバス幅
  * @param canvasH 論理キャンバス高さ
+ * @param usableArea 配置可能エリア矩形
  * @returns ヒットしたコントロールID（なければ null）
  */
 function hitTestResizeHandle(
@@ -345,11 +355,12 @@ function hitTestResizeHandle(
   controls: ControlNode[],
   canvasW: number,
   canvasH: number,
+  usableArea?: RectBounds,
 ): string | null {
   if (selection.kind !== 'control' || selection.ids.length !== 1) return null;
   const ctrl = controls.find((c) => c.id === selection.ids[0]);
   if (!ctrl) return null;
-  const box = getControlBox(ctrl, canvasW, canvasH);
+  const box = getControlBox(ctrl, canvasW, canvasH, usableArea);
   return Math.hypot(pt.x - (box.x + box.w), pt.y - (box.y + box.h)) <= 10 ? ctrl.id : null;
 }
 
@@ -410,11 +421,13 @@ interface DeviceToolbarProps {
   height: number;
   orientation: 'portrait' | 'landscape';
   allowOrientationSwitch: boolean;
+  leftHanded: boolean;
   zoom: number;
   isRunning: boolean;
   onSelectPreset: (w: number, h: number, orientation: 'portrait' | 'landscape') => void;
   onChangeSize: (w: number, h: number) => void;
   onToggleOrientation: () => void;
+  onToggleLeftHanded: () => void;
   onChangeZoom: (zoom: number) => void;
 }
 
@@ -432,11 +445,13 @@ function DeviceToolbar(props: DeviceToolbarProps) {
     height,
     orientation,
     allowOrientationSwitch,
+    leftHanded,
     zoom,
     isRunning,
     onSelectPreset,
     onChangeSize,
     onToggleOrientation,
+    onToggleLeftHanded,
     onChangeZoom,
   } = props;
   const matchedPreset =
@@ -501,6 +516,20 @@ function DeviceToolbar(props: DeviceToolbarProps) {
           : orientation === 'portrait'
             ? '縦固定'
             : '横固定'}
+      </button>
+
+      <button
+        type="button"
+        disabled={isRunning}
+        onClick={onToggleLeftHanded}
+        className={`rounded border px-2 py-0.5 text-xs transition-colors disabled:opacity-50 ${
+          leftHanded
+            ? 'border-amber-500/70 bg-amber-500/20 text-amber-200'
+            : 'border-slate-700 bg-slate-800 text-slate-300 hover:bg-slate-700'
+        }`}
+        title="左利き反転プレビュー切替 (initialState.leftHanded)"
+      >
+        ⇄ 左利き: {leftHanded ? 'ON' : 'OFF'}
       </button>
 
       <select
@@ -654,15 +683,16 @@ export function CanvasViewport() {
     }
 
     const { width: cw, height: ch } = draftDocument.canvas;
+    const usable = getUsableBounds(cw, ch, draftDocument.canvas.orientation, draftDocument.canvas.notchPolicy);
     const visibleControls = getEditorVisibleControls(draftDocument.controls, draftDocument.layers);
-    const resizeId = hitTestResizeHandle(ctxPt.pt, selection, visibleControls, cw, ch);
+    const resizeId = hitTestResizeHandle(ctxPt.pt, selection, visibleControls, cw, ch, usable);
     if (resizeId) {
       ctxPt.canvas.setPointerCapture(e.pointerId);
       dragRef.current = createDragSession('resize', 'control', resizeId, ctxPt.pt, draftDocument);
       return;
     }
 
-    const hit = hitTestEditorElements(ctxPt.pt.x, ctxPt.pt.y, visibleControls, draftDocument.actors, cw, ch);
+    const hit = hitTestEditorElements(ctxPt.pt.x, ctxPt.pt.y, visibleControls, draftDocument.actors, cw, ch, usable);
     if (!hit) {
       store.selectCanvas();
       return;
@@ -698,7 +728,8 @@ export function CanvasViewport() {
     const ctrl = draftDocument.controls.find((c) => c.id === drag.id);
     if (!ctrl) return;
     if (drag.mode === 'move') {
-      const { width: cw, height: ch } = draftDocument.canvas;
+      const { width: cw, height: ch, orientation, notchPolicy } = draftDocument.canvas;
+      const usable = getUsableBounds(cw, ch, orientation, notchPolicy);
       const visibleControls = getEditorVisibleControls(draftDocument.controls, draftDocument.layers);
       const smart = computeSmartSnap(
         drag.id,
@@ -707,9 +738,10 @@ export function CanvasViewport() {
         visibleControls,
         cw,
         ch,
+        usable,
       );
       setGuides({ x: smart.guideX, y: smart.guideY });
-      const rel = toLayerRelativePosition(smart.x, smart.y, ctrl.layer, cw, ch);
+      const rel = toLayerRelativePosition(smart.x, smart.y, ctrl.layer, cw, ch, usable);
       store.updateControl(drag.id, { transform: { ...ctrl.transform, x: rel.x, y: rel.y } }, false);
     } else {
       applyControlResize(ctrl, drag, dx, dy, store.updateControl);
@@ -742,6 +774,7 @@ export function CanvasViewport() {
         height={draftDocument.canvas.height}
         orientation={draftDocument.canvas.orientation}
         allowOrientationSwitch={allowOrientationSwitch}
+        leftHanded={Boolean(draftDocument.initialState.leftHanded)}
         zoom={zoom}
         isRunning={isRunning}
         onSelectPreset={(width, height, orientation) =>
@@ -773,6 +806,7 @@ export function CanvasViewport() {
             height: draftDocument.canvas.width,
           })
         }
+        onToggleLeftHanded={() => store.updateInitialState({ leftHanded: !draftDocument.initialState.leftHanded })}
         onChangeZoom={setZoom}
       />
 

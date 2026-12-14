@@ -76,6 +76,24 @@ function validateMeta(meta: unknown, errors: string[]): void {
 }
 
 /**
+ * 1. 処理名: キャンバス任意オプション検証ヘルパー
+ * 2. 処理概要: allowOrientationSwitch および notchPolicy が指定されている場合の型・値域を検証する
+ * 3. 実装理由: validateCanvas の認知的複雑度を10以下に抑えるため
+ *
+ * @param canvas 検証対象キャンバスオブジェクト
+ * @param errors エラーメッセージ格納先配列
+ * @returns なし
+ */
+function validateCanvasOptions(canvas: Record<string, unknown>, errors: string[]): void {
+  if (canvas.allowOrientationSwitch !== undefined && typeof canvas.allowOrientationSwitch !== 'boolean') {
+    errors.push('canvas.allowOrientationSwitch must be a boolean');
+  }
+  if (canvas.notchPolicy !== undefined && !['exclude', 'include'].includes(String(canvas.notchPolicy))) {
+    errors.push('canvas.notchPolicy must be "exclude" or "include"');
+  }
+}
+
+/**
  * 1. 処理名: キャンバス設定検証
  * 2. 処理概要: canvas の向き・幅・高さ・セーフエリア・HUD領域の妥当性を検証する
  * 3. 実装理由: 論理座標系が0以下になる不正データの混入を防止するため
@@ -92,9 +110,7 @@ function validateCanvas(canvas: unknown, errors: string[]): void {
   if (canvas.orientation !== 'portrait' && canvas.orientation !== 'landscape') {
     errors.push('canvas.orientation must be portrait or landscape');
   }
-  if (canvas.allowOrientationSwitch !== undefined && typeof canvas.allowOrientationSwitch !== 'boolean') {
-    errors.push('canvas.allowOrientationSwitch must be a boolean');
-  }
+  validateCanvasOptions(canvas, errors);
   if (typeof canvas.width !== 'number' || canvas.width <= 0) {
     errors.push('canvas.width must be a positive number');
   }

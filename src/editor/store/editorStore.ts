@@ -1,5 +1,10 @@
 import { create } from 'zustand';
-import { inferLayerFromPoint, toAbsolutePosition, toLayerRelativePosition } from '../../schema/layout.ts';
+import {
+  getUsableBounds,
+  inferLayerFromPoint,
+  toAbsolutePosition,
+  toLayerRelativePosition,
+} from '../../schema/layout.ts';
 import {
   createDefaultActor,
   createDefaultControl,
@@ -431,9 +436,10 @@ export const useEditorStore = create<EditorStoreState>((set, get) => ({
   addControl: (type, absX, absY, targetLayer) =>
     set((state) => {
       const next = cloneProject(state.draftDocument);
-      const { width, height } = next.canvas;
+      const { width, height, orientation, notchPolicy } = next.canvas;
+      const usable = getUsableBounds(width, height, orientation, notchPolicy);
       const layer = targetLayer ?? inferLayerFromPoint(absX, absY, width, height);
-      const rel = toLayerRelativePosition(absX, absY, layer, width, height);
+      const rel = toLayerRelativePosition(absX, absY, layer, width, height, usable);
       const id = `${type}_${Date.now().toString(36)}`;
       const layers = next.layers ?? createDefaultLayers();
       let targetLayerId = layers.some((l) => l.id === state.activeLayerId)
@@ -459,11 +465,12 @@ export const useEditorStore = create<EditorStoreState>((set, get) => ({
   changeControlLayer: (id, newLayer) =>
     set((state) => {
       const next = cloneProject(state.draftDocument);
-      const { width, height } = next.canvas;
+      const { width, height, orientation, notchPolicy } = next.canvas;
+      const usable = getUsableBounds(width, height, orientation, notchPolicy);
       next.controls = next.controls.map((c) => {
         if (c.id !== id) return c;
-        const abs = toAbsolutePosition(c.transform.x, c.transform.y, c.layer, width, height);
-        const rel = toLayerRelativePosition(abs.x, abs.y, newLayer, width, height);
+        const abs = toAbsolutePosition(c.transform.x, c.transform.y, c.layer, width, height, usable);
+        const rel = toLayerRelativePosition(abs.x, abs.y, newLayer, width, height, usable);
         return {
           ...c,
           layer: newLayer,

@@ -1,5 +1,10 @@
 import { evaluateExpression } from '../schema/expressionEval.ts';
-import { computeInventorySlotPositions, resolveTouchArea, toAbsolutePosition } from '../schema/layout.ts';
+import {
+  computeInventorySlotPositions,
+  getUsableBounds,
+  resolveTouchArea,
+  toAbsolutePosition,
+} from '../schema/layout.ts';
 import type { ControlNode, StatePrimitive, UILayer, VPadProject } from '../schema/types.ts';
 
 const DEFAULT_INK = '#0f172a';
@@ -102,12 +107,13 @@ function resolveControlForSvg(
       applyPatchPath(ctrl as unknown as Record<string, unknown>, path, val);
     }
   }
-  const { width, height } = project.canvas;
-  const abs = toAbsolutePosition(ctrl.transform.x, ctrl.transform.y, ctrl.layer, width, height);
+  const { width, height, orientation, notchPolicy } = project.canvas;
+  const usable = getUsableBounds(width, height, orientation, notchPolicy);
+  const abs = toAbsolutePosition(ctrl.transform.x, ctrl.transform.y, ctrl.layer, width, height, usable);
   ctrl.transform.x = abs.x;
   ctrl.transform.y = abs.y;
   if (ctrl.behavior?.touchArea) {
-    ctrl.behavior.touchArea = resolveTouchArea(ctrl.behavior.touchArea, ctrl.layer, width, height);
+    ctrl.behavior.touchArea = resolveTouchArea(ctrl.behavior.touchArea, ctrl.layer, width, height, usable);
   }
   return ctrl;
 }
@@ -245,8 +251,14 @@ function renderGestureZoneSvg(ctrl: ControlNode): string {
 function renderInventorySvg(ctrl: ControlNode, idPrefix: string): string {
   const { x, y, w, h } = ctrl.transform;
   const geom = computeInventorySlotPositions(ctrl.behavior, x, y, 0, w, h);
-  const { bounds: b, layout } = geom;
-  const slotsSvg = geom.slots
+  const { layout } = geom;
+  const isBar = geom.layoutMode === 'horizontal' || geom.layoutMode === 'diagonal';
+  const barGeom = isBar
+    ? computeInventorySlotPositions({ ...ctrl.behavior, slotLayout: 'horizontal' }, x, y, 0, w, h)
+    : geom;
+  const b = barGeom.bounds;
+
+  const slotsSvg = barGeom.slots
     .map(
       (slot) =>
         `<rect x="${slot.left.toFixed(1)}" y="${slot.top.toFixed(1)}" width="${slot.size}" height="${slot.size}" rx="6" fill="#ffffff" fill-opacity="0.82" stroke="${DEFAULT_INK}" stroke-width="1.6"/>` +
@@ -255,7 +267,7 @@ function renderInventorySvg(ctrl: ControlNode, idPrefix: string): string {
     .join('');
 
   const parts: string[] = [];
-  if (geom.layoutMode === 'horizontal') {
+  if (isBar) {
     const clipId = `clip-${idPrefix}${escapeXml(ctrl.id)}`;
     parts.push(
       `<defs><clipPath id="${clipId}"><rect x="${b.x.toFixed(1)}" y="${b.y.toFixed(1)}" width="${b.w.toFixed(1)}" height="${b.h.toFixed(1)}" rx="8"/></clipPath></defs>`,
@@ -274,7 +286,8 @@ function renderInventorySvg(ctrl: ControlNode, idPrefix: string): string {
     );
   }
 
-  return parts.join('');
+  const content = parts.join('');
+  return geom.layoutMode === 'diagonal' ? `<g transform="rotate(${geom.angleDeg} ${x} ${y})">${content}</g>` : content;
 }
 
 /**

@@ -402,4 +402,76 @@ describe('lintProject', () => {
     expect(overlap?.condition).toContain('leftHanded=true');
     expect(overlap?.message).toContain('約12px重なっています');
   });
+
+  it('floating: false の ui_move_stick は touchArea 重複を判定せず、複数状態の共通条件積集合を出力する', () => {
+    const project = createBaseProject();
+    project.initialState = { floatingStick: true, layoutVariant: 'tablet' };
+    project.controls = [
+      {
+        id: 'stick_move',
+        type: 'ui_move_stick',
+        name: '移動スティック',
+        layer: 'left',
+        transform: { x: 120, y: -100, r: 56, knobR: 22 },
+        appearance: { shape: 'circle', label: 'MOVE' },
+        behavior: {
+          floating: true,
+          touchArea: { x: 0, y: -300, w: 300, h: 300 },
+        },
+        actions: { onMove: { type: 'move' } },
+        stateOverrides: [{ when: '!state.floatingStick', patch: { 'behavior.floating': false } }],
+      },
+      makeButton('btn_inner', {
+        layer: 'left',
+        transform: { x: 40, y: -220, r: 22 },
+        stateOverrides: [{ when: "state.layoutVariant == 'phone'", patch: { 'transform.x': 400 } }],
+      }),
+    ];
+
+    const report = lintProject(project, { touchAreaOverlapSeverity: 'info' });
+    const touchIssue = report.issues.find(
+      (i) => i.ruleId === RULE_CONTROL_OVERLAP && i.controlId === 'stick_move' && i.message.includes('btn_inner'),
+    );
+    expect(touchIssue).toBeDefined();
+    expect(touchIssue?.condition).toBe('state.floatingStick=true, state.layoutVariant="tablet" (他1状態)');
+    expect(touchIssue?.relatedControlIds).toEqual(['btn_inner']);
+  });
+
+  it('ノッチ領域と重なる通常部品を notch-overlap (warning) として検知し、ui_hud と ui_gesture_zone は除外する', () => {
+    const project = createBaseProject();
+    project.controls = [
+      makeButton('btn_notch_hit', {
+        layer: 'left',
+        transform: { x: 30, y: -220, r: 22 },
+      }),
+      {
+        id: 'hud_notch',
+        type: 'ui_hud',
+        name: 'HUD',
+        layer: 'left',
+        transform: { x: 25, y: -220, w: 30, h: 30 },
+        appearance: { shape: 'rect', label: 'HUD' },
+        actions: {},
+      },
+      {
+        id: 'gesture_notch',
+        type: 'ui_gesture_zone',
+        name: 'Gesture',
+        layer: 'center',
+        transform: { x: 0, y: -220, w: 760, h: 440 },
+        appearance: { shape: 'rect', label: 'G' },
+        actions: {},
+      },
+    ];
+
+    const report = lintProject(project);
+    const notchIssues = report.issues.filter((i) => i.ruleId === 'notch-overlap');
+    expect(notchIssues).toHaveLength(1);
+    expect(notchIssues[0]?.severity).toBe('warning');
+    expect(notchIssues[0]?.controlId).toBe('btn_notch_hit');
+
+    project.canvas.notchPolicy = 'include';
+    const reportInclude = lintProject(project);
+    expect(reportInclude.issues.filter((i) => i.ruleId === 'notch-overlap')).toHaveLength(0);
+  });
 });

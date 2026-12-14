@@ -238,6 +238,17 @@ function CanvasInspector() {
             ))}
           </select>
         </Field>
+
+        <Field label="ノッチ領域の扱い">
+          <select
+            className={INPUT_CLS}
+            value={canvas.notchPolicy ?? 'include'}
+            onChange={(e) => updateCanvas({ notchPolicy: e.target.value as 'exclude' | 'include' })}
+          >
+            <option value="include">ノッチを含めた範囲で構成（従来基準・警告なし）</option>
+            <option value="exclude">ノッチを除いた範囲で構成（ノッチ除外起点）</option>
+          </select>
+        </Field>
       </div>
 
       <div className="grid grid-cols-2 gap-2">

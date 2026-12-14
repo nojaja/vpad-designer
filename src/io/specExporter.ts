@@ -1,4 +1,4 @@
-import { getLayerAnchor, toAbsolutePosition } from '../schema/layout.ts';
+import { getLayerAnchor, getUsableBounds, toAbsolutePosition } from '../schema/layout.ts';
 import { type LintReport, lintProject } from '../schema/linter.ts';
 import type {
   ActionBinding,
@@ -7,6 +7,7 @@ import type {
   ControlLayer,
   ControlNode,
   ControlType,
+  RectBounds,
   UILayer,
   VPadProject,
 } from '../schema/types.ts';
@@ -116,8 +117,9 @@ function buildLintSummarySection(report: LintReport, includeDetails: boolean): s
  */
 function buildOverviewSection(project: VPadProject): string {
   const { meta, canvas } = project;
+  const usable = getUsableBounds(canvas.width, canvas.height, canvas.orientation, canvas.notchPolicy);
   const anchorLines = ANCHOR_DEFINITIONS.map(({ key, label }) => {
-    const pt = getLayerAnchor(key, canvas.width, canvas.height);
+    const pt = getLayerAnchor(key, canvas.width, canvas.height, usable);
     return `- \`${key}\`: \`(${pt.x}, ${pt.y})\`（${label}アンカー起点）`;
   });
 
@@ -134,6 +136,7 @@ function buildOverviewSection(project: VPadProject): string {
     `- **作成者 / タグ:** ${meta.author || '未設定'} / ${(meta.tags ?? []).join(', ') || SECTION_NONE}`,
     `- **基準論理解像度:** \`${canvas.width} x ${canvas.height}\`（向き: \`${canvas.orientation}\`）`,
     `- **縦横切替許可:** \`allowOrientationSwitch\`: \`${canvas.allowOrientationSwitch !== false}\``,
+    `- **ノッチ領域の扱い:** \`notchPolicy\`: \`${canvas.notchPolicy ?? 'include'}\`（${canvas.notchPolicy === 'exclude' ? 'ノッチを除いた範囲でUIを構成' : 'ノッチを含めた範囲でUIを構成'}）`,
     `- **セーフエリア (px):** top=${canvas.safeArea.top}, right=${canvas.safeArea.right}, bottom=${canvas.safeArea.bottom}, left=${canvas.safeArea.left}`,
     '',
     '### 座標系とアンカー配置規約',
@@ -538,12 +541,19 @@ function formatControlLayerInfo(layerId: string | undefined, layers: UILayer[]):
  * @param width 基準キャンバス幅
  * @param height 基準キャンバス高さ
  * @param layers プロジェクトの表示レイヤー一覧
+ * @param usableArea 配置可能エリア矩形
  * @returns コントロール詳細Markdown文字列
  */
-function formatControlDetail(ctrl: ControlNode, width: number, height: number, layers: UILayer[]): string {
+function formatControlDetail(
+  ctrl: ControlNode,
+  width: number,
+  height: number,
+  layers: UILayer[],
+  usableArea?: RectBounds,
+): string {
   const anchorKey = ctrl.layer ?? 'left';
-  const anchor = getLayerAnchor(anchorKey, width, height);
-  const abs = toAbsolutePosition(ctrl.transform.x, ctrl.transform.y, anchorKey, width, height);
+  const anchor = getLayerAnchor(anchorKey, width, height, usableArea);
+  const abs = toAbsolutePosition(ctrl.transform.x, ctrl.transform.y, anchorKey, width, height, usableArea);
   const sizeParts = formatControlSize(ctrl);
 
   const lines: string[] = [
@@ -753,8 +763,14 @@ function buildControlsSection(project: VPadProject): string {
     return lines.join('\n');
   }
 
+  const usable = getUsableBounds(
+    project.canvas.width,
+    project.canvas.height,
+    project.canvas.orientation,
+    project.canvas.notchPolicy,
+  );
   for (const ctrl of project.controls) {
-    lines.push(formatControlDetail(ctrl, project.canvas.width, project.canvas.height, layers));
+    lines.push(formatControlDetail(ctrl, project.canvas.width, project.canvas.height, layers, usable));
   }
   return lines.join('\n');
 }
@@ -787,6 +803,43 @@ function collectUsedWidgetTypes(controls: ControlNode[]): ControlType[] {
  * @param controls コントロール配列
  * @returns リファレンス行配列
  */
+/**
+ * 1. 処理名: 照準スティックルール絞り込みヘルパー
+ * 2. 処理概要: プロジェクト内で実際に使用されているオプション（outerFireThreshold / tapAutoAim / releaseFire）のみにルールを絞る
+ * 3. 実装理由: 未使用オプションの記述による設計書ノイズを防ぐため
+ *
+ * @param rules 辞書上の全ルール配列
+ * @param controls コントロール配列
+ * @returns 絞り込み後のルール配列
+ */
+function filterAimStickRules(rules: readonly string[], controls: ControlNode[]): readonly string[] {
+  const aimSticks = controls.filter((c) => c.type === 'ui_aim_stick');
+  const hasOuterFire = aimSticks.some(
+    (c) =>
+      c.behavior?.outerFireThreshold !== undefined ||
+      Boolean(c.actions.onOuterHold) ||
+      (c.stateOverrides ?? []).some(
+        (ov) => 'behavior.outerFireThreshold' in ov.patch || 'actions.onOuterHold' in ov.patch,
+      ),
+  );
+  const hasTapAutoAim = aimSticks.some((c) => Boolean(c.behavior?.tapAutoAim));
+  const hasReleaseFire = aimSticks.some((c) => Boolean(c.behavior?.releaseFire));
+  return rules.filter((rule) => {
+    if (rule.includes('outerFireThreshold') && !hasOuterFire) return false;
+    if (rule.includes('tapAutoAim') && !hasTapAutoAim) return false;
+    if (rule.includes('releaseFire') && !hasReleaseFire) return false;
+    return true;
+  });
+}
+
+/**
+ * 1. 処理名: 使用中ウィジェット標準挙動リファレンス生成ヘルパー
+ * 2. 処理概要: 使用中のウィジェット種別ごとに標準挙動・既定値・例外規定をMarkdown化する
+ * 3. 実装理由: buildRuntimeRulesSection の複雑度を下げつつ、未使用ウィジェット・未使用オプションのノイズを出力しないため
+ *
+ * @param controls コントロール配列
+ * @returns リファレンス行配列
+ */
 function buildWidgetReferenceLines(controls: ControlNode[]): string[] {
   const usedTypes = collectUsedWidgetTypes(controls);
   const lines: string[] = ['', '### 使用中ウィジェット標準挙動リファレンス'];
@@ -796,8 +849,9 @@ function buildWidgetReferenceLines(controls: ControlNode[]): string[] {
   }
   for (const type of usedTypes) {
     const spec = WIDGET_BEHAVIOR_SPECS[type];
+    const rules = type === 'ui_aim_stick' ? filterAimStickRules(spec.rules, controls) : spec.rules;
     lines.push(`#### ${spec.title}`);
-    for (const rule of spec.rules) {
+    for (const rule of rules) {
       lines.push(`- ${rule}`);
     }
   }
@@ -1009,34 +1063,125 @@ function formatActorRow(actor: ActorNode): string {
  * @param controls コントロール配列
  * @returns ソート済みアクション種別配列
  */
-function collectUsedActionTypes(controls: ControlNode[]): string[] {
-  const used = new Set<string>();
-  for (const ctrl of controls) {
-    for (const binding of Object.values(ctrl.actions)) {
-      if (binding) used.add(binding.type);
-    }
-    for (const item of ctrl.behavior?.menuItems ?? []) {
-      used.add(item.action.type);
+const ACTION_TRIGGER_TIMING_MAP: Record<string, string> = {
+  onPress: '押下時1回 (`onPress`)',
+  onHold: '押下中毎フレーム (`onHold`)',
+  onRelease: '離上時1回 (`onRelease`)',
+  onTap: '短タップ時1回 (`onTap`)',
+  onMove: '操作中毎フレーム (`onMove`) + 離上時0復帰1回',
+  onOuterHold: '閾値超過中毎フレーム (`onOuterHold`)',
+  onAimRelease: 'ドラッグ離上時1回 (`onAimRelease`)',
+  onLongHoldRelease: '長押し離上時1回 (`onLongHoldRelease`)',
+  onFlick: 'フリック時1回 (`onFlick`)',
+  onValueChange: '操作中毎フレーム (`onValueChange`) + 離上時 `0.0` 復帰',
+  menuItem: '項目選択時1回',
+};
+
+/**
+ * 1. 処理名: アクション別結線トリガー追記ヘルパー
+ * 2. 処理概要: アクション種別ごとの結線トリガー集合へトリガー名を追加する
+ * 3. 実装理由: collectUsedActionTriggers の複雑度を抑え、重複コードを防ぐため
+ *
+ * @param map 収集先マップ
+ * @param actionType アクション種別
+ * @param trigger トリガー名
+ * @returns なし
+ */
+function addActionTrigger(map: Map<string, Set<string>>, actionType: string, trigger: string): void {
+  const set = map.get(actionType) ?? new Set<string>();
+  set.add(trigger);
+  map.set(actionType, set);
+}
+
+/**
+ * 1. 処理名: stateOverrides 内アクション結線収集ヘルパー
+ * 2. 処理概要: stateOverrides[].patch に含まれる actions.* 上書きからアクション種別とトリガーを収集する
+ * 3. 実装理由: collectUsedActionTriggers の認知的複雑度を10以下に抑えるため
+ *
+ * @param overrides 状態上書き配列
+ * @param map 収集先マップ
+ * @returns なし
+ */
+function collectOverrideActionTriggers(overrides: ControlNode['stateOverrides'], map: Map<string, Set<string>>): void {
+  for (const ov of overrides ?? []) {
+    for (const [key, val] of Object.entries(ov.patch)) {
+      if (!key.startsWith('actions.') || typeof val !== 'object' || val === null || !('type' in val)) continue;
+      const actionType = (val as { type: unknown }).type;
+      if (typeof actionType === 'string') {
+        addActionTrigger(map, actionType, key.slice('actions.'.length));
+      }
     }
   }
-  return Array.from(used).sort();
+}
+
+/**
+ * 1. 処理名: 単一コントロール内アクション結線収集ヘルパー
+ * 2. 処理概要: 1つのコントロールの actions / menuItems / stateOverrides から結線トリガーを収集する
+ * 3. 実装理由: collectUsedActionTriggers の認知的複雑度を10以下に抑えるため
+ *
+ * @param ctrl 対象コントロール
+ * @param map 収集先マップ
+ * @returns なし
+ */
+function collectControlActionTriggers(ctrl: ControlNode, map: Map<string, Set<string>>): void {
+  for (const [trigger, binding] of Object.entries(ctrl.actions)) {
+    if (binding) addActionTrigger(map, binding.type, trigger);
+  }
+  for (const item of ctrl.behavior?.menuItems ?? []) {
+    addActionTrigger(map, item.action.type, 'menuItem');
+  }
+  collectOverrideActionTriggers(ctrl.stateOverrides, map);
+}
+
+/**
+ * 1. 処理名: 使用アクション種別・結線トリガー収集ヘルパー
+ * 2. 処理概要: 全コントロールの actions / menuItems / stateOverrides から ActionType ごとの結線トリガー集合を収集する
+ * 3. 実装理由: 第5章のアクション表へ設計書内で実際に結線されているトリガーのみを出力するため
+ *
+ * @param controls コントロール配列
+ * @returns ソート済みアクション種別と結線トリガー集合のペア配列
+ */
+function collectUsedActionTriggers(controls: ControlNode[]): Array<[string, Set<string>]> {
+  const map = new Map<string, Set<string>>();
+  for (const ctrl of controls) {
+    collectControlActionTriggers(ctrl, map);
+  }
+  return Array.from(map.entries()).sort(([a], [b]) => a.localeCompare(b));
+}
+
+/**
+ * 1. 処理名: 結線トリガー発火タイミング整形ヘルパー
+ * 2. 処理概要: 実際に結線されているトリガー集合から発火タイミング文字列を組み立てる
+ * 3. 実装理由: 未結線トリガーのノイズを第5章アクション表から除去するため
+ *
+ * @param triggers 結線トリガー集合
+ * @param fallback 辞書既定タイミング
+ * @returns 整形済み発火タイミング文字列
+ */
+function formatBoundTiming(triggers: Set<string>, fallback: string): string {
+  const labels = Array.from(triggers)
+    .map((t) => ACTION_TRIGGER_TIMING_MAP[t] ?? `\`${t}\``)
+    .filter((v, idx, arr) => arr.indexOf(v) === idx);
+  return labels.length > 0 ? labels.join(' / ') : fallback;
 }
 
 /**
  * 1. 処理名: アクションコマンドI/Oテーブル行生成ヘルパー
- * 2. 処理概要: ActionType に対応する発火タイミング・ペイロード仕様をMarkdownテーブル行に整形する
+ * 2. 処理概要: ActionType に対応する結線済み発火タイミング・ペイロード仕様をMarkdownテーブル行に整形する
  * 3. 実装理由: buildActorsAndInterfaceSection の認知的複雑度を抑え、アクション仕様表を統一出力するため
  *
  * @param actionType アクション種別名
+ * @param triggers 実際に結線されているトリガー集合
  * @returns テーブル行文字列
  */
-function formatActionIOTableRow(actionType: string): string {
+function formatActionIOTableRow(actionType: string, triggers: Set<string>): string {
   const spec = ACTION_IO_SPECS[actionType as ActionType];
   if (!spec) {
-    return `| \`${actionType}\` | 定義イベント発火時 | \`{}\` | カスタムアクション |`;
+    return `| \`${actionType}\` | ${formatBoundTiming(triggers, '定義イベント発火時')} | \`{}\` | カスタムアクション |`;
   }
   const safePayload = spec.payload.replaceAll('|', '\\|');
-  return `| \`${actionType}\` | ${spec.timing} | ${safePayload} | ${spec.notes} |`;
+  const timing = formatBoundTiming(triggers, spec.timing);
+  return `| \`${actionType}\` | ${timing} | ${safePayload} | ${spec.notes} |`;
 }
 
 /**
@@ -1189,12 +1334,12 @@ function buildInterfaceRequirementsSection(project: VPadProject): string {
     lines.push(`- ${SECTION_NONE}`);
   }
 
-  const usedActions = collectUsedActionTypes(project.controls);
+  const usedActions = collectUsedActionTriggers(project.controls);
   lines.push('', '### ゲーム側で実装すべきアクションコマンド');
   if (usedActions.length > 0) {
     lines.push('| コマンド名 | 発火タイミング | 引数ペイロード（型・値域・座標系） | 備考 |');
     lines.push(TABLE_SEP_4COLS);
-    lines.push(...usedActions.map(formatActionIOTableRow));
+    lines.push(...usedActions.map(([actionType, triggers]) => formatActionIOTableRow(actionType, triggers)));
   } else {
     lines.push(`- ${SECTION_NONE}`);
   }

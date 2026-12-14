@@ -1,5 +1,13 @@
 import { evaluateExpression } from './expressionEval.ts';
-import { computeInventorySlotPositions, resolveTouchArea, toAbsolutePosition } from './layout.ts';
+import {
+  computeInventorySlotPositions,
+  computeNotchRect,
+  getUsableBounds,
+  mirrorRectXInUsableArea,
+  mirrorXInUsableArea,
+  resolveTouchArea,
+  toAbsolutePosition,
+} from './layout.ts';
 import type { ActionBinding, ControlNode, RectBounds, StatePrimitive, UILayer, VPadProject } from './types.ts';
 
 /**
@@ -24,6 +32,7 @@ export type LintRuleId =
   | 'out-of-bounds'
   | 'safe-area-breach'
   | 'hud-clearance-overlap'
+  | 'notch-overlap'
   | 'invalid-shape-dimensions'
   | 'holdable-action-mismatch'
   | 'control-overlap'
@@ -39,6 +48,7 @@ export interface LintIssue {
   ruleId: LintRuleId;
   severity: LintSeverity;
   controlId?: string;
+  relatedControlIds?: string[];
   layerId?: string;
   condition?: string;
   message: string;
@@ -124,6 +134,7 @@ const RULE_UNUSED_STATE: LintRuleId = 'unused-state';
 const RULE_OOB: LintRuleId = 'out-of-bounds';
 const RULE_SAFE_AREA_BREACH: LintRuleId = 'safe-area-breach';
 const RULE_HUD: LintRuleId = 'hud-clearance-overlap';
+const RULE_NOTCH: LintRuleId = 'notch-overlap';
 const RULE_SHAPE: LintRuleId = 'invalid-shape-dimensions';
 const RULE_HOLDABLE_MISMATCH: LintRuleId = 'holdable-action-mismatch';
 const RULE_OVERLAP: LintRuleId = 'control-overlap';
@@ -513,6 +524,7 @@ function isVisibleInEnv(rawCtrl: ControlNode, layerMap: Map<string, UILayer>, en
  * @param env 状態環境
  * @param width キャンバス幅
  * @param height キャンバス高さ
+ * @param usableArea 配置可能エリア矩形
  * @returns 解決済みコントロール情報（非表示時は null）
  */
 function resolveControlInEnv(
@@ -521,23 +533,27 @@ function resolveControlInEnv(
   env: StateEnv,
   width: number,
   height: number,
+  usableArea?: RectBounds,
 ): LintResolvedControl | null {
   if (!isVisibleInEnv(rawCtrl, layerMap, env)) return null;
 
   const ctrl = JSON.parse(JSON.stringify(rawCtrl)) as ControlNode;
   applyMatchingOverrides(ctrl, env);
 
-  const abs = toAbsolutePosition(ctrl.transform.x, ctrl.transform.y, ctrl.layer, width, height);
+  const area = usableArea ?? { x: 0, y: 0, w: width, h: height };
+  const abs = toAbsolutePosition(ctrl.transform.x, ctrl.transform.y, ctrl.layer, width, height, area);
   ctrl.transform.x = abs.x;
   ctrl.transform.y = abs.y;
-  let touchArea = ctrl.behavior?.touchArea
-    ? resolveTouchArea(ctrl.behavior.touchArea, ctrl.layer, width, height)
-    : undefined;
+  const usesTouchArea = ctrl.type !== 'ui_move_stick' || Boolean(ctrl.behavior?.floating);
+  let touchArea =
+    usesTouchArea && ctrl.behavior?.touchArea
+      ? resolveTouchArea(ctrl.behavior.touchArea, ctrl.layer, width, height, area)
+      : undefined;
 
   if (env.state.leftHanded && ctrl.transform.mirrorOnLeftHanded) {
-    ctrl.transform.x = width - ctrl.transform.x;
+    ctrl.transform.x = mirrorXInUsableArea(ctrl.transform.x, area);
     if (touchArea) {
-      touchArea = { ...touchArea, x: width - (touchArea.x + touchArea.w) };
+      touchArea = { ...touchArea, x: mirrorRectXInUsableArea(touchArea.x, touchArea.w, area) };
     }
   }
 
@@ -558,18 +574,44 @@ function resolveControlInEnv(
  * @param initialState 初期状態
  * @returns 条件説明文字列
  */
-function formatEnvCondition(env: StateEnv, initialState: Record<string, StatePrimitive>): string {
+/**
+ * 1. 処理名: 発生条件スナップショット型
+ * 2. 処理概要: 単一状態の差分条件文字列と全状態変数の文字列表現配列を保持する
+ * 3. 実装理由: 複数状態で同一指摘が発生した際に初期値を含む共通条件の積集合を算出するため
+ */
+interface CondSnapshot {
+  diffCond: string;
+  fullEntries: string[];
+}
+
+/**
+ * 1. 処理名: 状態条件スナップショット生成
+ * 2. 処理概要: StateEnv の差分条件と全変数エントリ配列を生成する
+ * 3. 実装理由: 単一状態時の簡潔な表示と複数状態時の共通条件積集合表示を両立するため
+ *
+ * @param env 状態環境
+ * @param initialState 初期状態
+ * @returns 発生条件スナップショット
+ */
+function formatEnvCondition(env: StateEnv, initialState: Record<string, StatePrimitive>): CondSnapshot {
   const diffs: string[] = [];
+  const fullEntries: string[] = [];
   for (const [k, v] of Object.entries(env.state)) {
+    const entry = `state.${k}=${JSON.stringify(v)}`;
+    fullEntries.push(entry);
     if (initialState[k] !== v) {
-      diffs.push(`state.${k}=${JSON.stringify(v)}`);
+      diffs.push(entry);
     }
   }
   for (const [k, v] of Object.entries(env.nearValues)) {
-    if (v) diffs.push(`${k}=true`);
+    const entry = `${k}=${String(v)}`;
+    fullEntries.push(entry);
+    if (v) diffs.push(entry);
   }
-  if (diffs.length > 0) return diffs.join(', ');
-  return '初期状態';
+  return {
+    diffCond: diffs.length > 0 ? diffs.join(', ') : '初期状態',
+    fullEntries,
+  };
 }
 
 /**
@@ -865,9 +907,10 @@ function buildLocalEnvsForControl(
  * 3. 実装理由: checkBoundsAndHud から単一部品評価ヘルパーへ引数を簡潔に渡すため
  */
 interface BoundsHudCollectors {
-  oobCanvasMap: Map<string, string[]>;
-  oobSafeMap: Map<string, string[]>;
-  hudMap: Map<string, { zoneIdx: number; conds: string[] }>;
+  oobCanvasMap: Map<string, CondSnapshot[]>;
+  oobSafeMap: Map<string, CondSnapshot[]>;
+  hudMap: Map<string, { zoneIdx: number; conds: CondSnapshot[] }>;
+  notchMap: Map<string, CondSnapshot[]>;
 }
 
 /**
@@ -917,8 +960,8 @@ function checkHudOverlapInEnv(
   rawCtrl: ControlNode,
   box: RectBounds,
   hudClearanceZones: RectBounds[],
-  cond: string,
-  hudMap: Map<string, { zoneIdx: number; conds: string[] }>,
+  cond: CondSnapshot,
+  hudMap: Map<string, { zoneIdx: number; conds: CondSnapshot[] }>,
 ): void {
   if (rawCtrl.ignoreHudClearance || rawCtrl.type === 'ui_hud') return;
   const hitIdx = hudClearanceZones.findIndex((z) => rectsOverlap(box, z));
@@ -943,13 +986,14 @@ function checkHudOverlapInEnv(
 function evaluateControlBoundsInEnv(
   rawCtrl: ControlNode,
   env: StateEnv,
-  cond: string,
+  cond: CondSnapshot,
   project: VPadProject,
   layerMap: Map<string, UILayer>,
   collectors: BoundsHudCollectors,
 ): void {
-  const { width: w, height: h, safeArea, hudClearanceZones } = project.canvas;
-  const resolved = resolveControlInEnv(rawCtrl, layerMap, env, w, h);
+  const { width: w, height: h, safeArea, hudClearanceZones, orientation, notchPolicy } = project.canvas;
+  const usable = getUsableBounds(w, h, orientation, notchPolicy);
+  const resolved = resolveControlInEnv(rawCtrl, layerMap, env, w, h, usable);
   if (!resolved) return;
 
   const box = resolved.box;
@@ -960,6 +1004,13 @@ function evaluateControlBoundsInEnv(
   }
 
   checkHudOverlapInEnv(rawCtrl, box, hudClearanceZones, cond, collectors.hudMap);
+  if (project.canvas.notchPolicy !== 'include' && rawCtrl.type !== 'ui_hud' && rawCtrl.type !== 'ui_gesture_zone') {
+    const notch = computeNotchRect(w, h, project.canvas.orientation);
+    const notchGeom: ControlGeometry = { ...notch, isCircle: false, r: 0 };
+    if (computeBodyOverlapPx(box, notchGeom) > 0) {
+      pushCondition(collectors.notchMap, rawCtrl.id, cond);
+    }
+  }
 }
 
 /**
@@ -980,9 +1031,10 @@ function checkBoundsAndHud(
   issues: LintIssue[],
 ): void {
   const collectors: BoundsHudCollectors = {
-    oobCanvasMap: new Map<string, string[]>(),
-    oobSafeMap: new Map<string, string[]>(),
-    hudMap: new Map<string, { zoneIdx: number; conds: string[] }>(),
+    oobCanvasMap: new Map<string, CondSnapshot[]>(),
+    oobSafeMap: new Map<string, CondSnapshot[]>(),
+    hudMap: new Map<string, { zoneIdx: number; conds: CondSnapshot[] }>(),
+    notchMap: new Map<string, CondSnapshot[]>(),
   };
 
   for (const env of envs) {
@@ -1009,6 +1061,14 @@ function checkBoundsAndHud(
     issues,
   );
   emitHudIssues(collectors.hudMap, issues);
+  emitBoundsIssues(
+    collectors.notchMap,
+    RULE_NOTCH,
+    'warning',
+    'ノッチ領域内',
+    'ノッチ／Dynamic Island 領域を避けるよう配置座標または safeArea を調整してください。',
+    issues,
+  );
 }
 
 /**
@@ -1021,9 +1081,9 @@ function checkBoundsAndHud(
  * @param cond 発生条件文字列
  * @returns なし
  */
-function pushCondition(map: Map<string, string[]>, id: string, cond: string): void {
+function pushCondition(map: Map<string, CondSnapshot[]>, id: string, cond: CondSnapshot): void {
   const list = map.get(id) ?? [];
-  if (!list.includes(cond)) list.push(cond);
+  if (!list.some((item) => item.diffCond === cond.diffCond)) list.push(cond);
   map.set(id, list);
 }
 
@@ -1039,17 +1099,17 @@ function pushCondition(map: Map<string, string[]>, id: string, cond: string): vo
  * @returns なし
  */
 function recordHudHit(
-  map: Map<string, { zoneIdx: number; conds: string[] }>,
+  map: Map<string, { zoneIdx: number; conds: CondSnapshot[] }>,
   id: string,
   zoneIdx: number,
-  cond: string,
+  cond: CondSnapshot,
 ): void {
   const existing = map.get(id);
   if (!existing) {
     map.set(id, { zoneIdx, conds: [cond] });
     return;
   }
-  if (!existing.conds.includes(cond)) existing.conds.push(cond);
+  if (!existing.conds.some((item) => item.diffCond === cond.diffCond)) existing.conds.push(cond);
 }
 
 /**
@@ -1066,7 +1126,7 @@ function recordHudHit(
  * @returns なし
  */
 function emitBoundsIssues(
-  map: Map<string, string[]>,
+  map: Map<string, CondSnapshot[]>,
   ruleId: LintRuleId,
   severity: LintSeverity,
   label: string,
@@ -1094,7 +1154,7 @@ function emitBoundsIssues(
  * @param issues 出力先配列
  * @returns なし
  */
-function emitHudIssues(map: Map<string, { zoneIdx: number; conds: string[] }>, issues: LintIssue[]): void {
+function emitHudIssues(map: Map<string, { zoneIdx: number; conds: CondSnapshot[] }>, issues: LintIssue[]): void {
   for (const [controlId, entry] of map.entries()) {
     issues.push({
       ruleId: RULE_HUD,
@@ -1109,15 +1169,18 @@ function emitHudIssues(map: Map<string, { zoneIdx: number; conds: string[] }>, i
 
 /**
  * 1. 処理名: 発生条件サマリー整形
- * 2. 処理概要: 複数の発生条件配列を代表的な条件と件数表記にまとめる
- * 3. 実装理由: 状態数が多い場合に指摘一覧が冗長になるのを防ぐため
+ * 2. 処理概要: 単一条件は差分表記、複数条件は全状態に共通する変数値（積集合）と他状態数を出力する
+ * 3. 実装理由: 初期値側の変数（例: layoutVariant="tablet"）を含む共通制約を省略せず明示するため
  *
- * @param conds 条件文字列配列
+ * @param conds 条件スナップショット配列
  * @returns 整形済み条件文字列
  */
-function formatCondSummary(conds: string[]): string {
-  if (conds.length <= 1) return conds[0] ?? '初期状態';
-  return `${conds[0]} (他${conds.length - 1}状態)`;
+function formatCondSummary(conds: CondSnapshot[]): string {
+  if (conds.length === 0) return '初期状態';
+  if (conds.length === 1) return conds[0].diffCond;
+  const common = conds[0].fullEntries.filter((entry) => conds.every((c) => c.fullEntries.includes(entry)));
+  const head = common.length > 0 ? common.join(', ') : conds[0].diffCond;
+  return `${head} (他${conds.length - 1}状態)`;
 }
 
 /**
@@ -1198,7 +1261,7 @@ function checkCircleDimensions(
 interface OverlapPairRecord {
   a: string;
   b: string;
-  conds: string[];
+  conds: CondSnapshot[];
   maxOverlapPx: number;
 }
 
@@ -1276,7 +1339,8 @@ function checkControlOverlaps(
   touchSeverity: LintSeverity,
   issues: LintIssue[],
 ): void {
-  const { width: w, height: h } = project.canvas;
+  const { width: w, height: h, orientation, notchPolicy } = project.canvas;
+  const usable = getUsableBounds(w, h, orientation, notchPolicy);
   const bodyPairs = new Map<string, OverlapPairRecord>();
   const touchPairs = new Map<string, OverlapPairRecord>();
   const hitboxPairs = new Map<string, OverlapPairRecord>();
@@ -1284,7 +1348,7 @@ function checkControlOverlaps(
   for (const env of envs) {
     const cond = formatEnvCondition(env, project.initialState);
     const resolvedList = project.controls
-      .map((c) => resolveControlInEnv(c, layerMap, env, w, h))
+      .map((c) => resolveControlInEnv(c, layerMap, env, w, h, usable))
       .filter((item): item is LintResolvedControl => item !== null);
 
     scanEnvOverlaps(resolvedList, cond, bodyPairs, touchPairs, hitboxPairs);
@@ -1332,7 +1396,7 @@ function checkControlOverlaps(
 function checkPairOverlap(
   a: LintResolvedControl,
   b: LintResolvedControl,
-  cond: string,
+  cond: CondSnapshot,
   bodyPairs: Map<string, OverlapPairRecord>,
   touchPairs: Map<string, OverlapPairRecord>,
   hitboxPairs: Map<string, OverlapPairRecord>,
@@ -1377,7 +1441,7 @@ function checkPairOverlap(
  */
 function scanEnvOverlaps(
   items: LintResolvedControl[],
-  cond: string,
+  cond: CondSnapshot,
   bodyPairs: Map<string, OverlapPairRecord>,
   touchPairs: Map<string, OverlapPairRecord>,
   hitboxPairs: Map<string, OverlapPairRecord>,
@@ -1405,7 +1469,7 @@ function recordPairHit(
   map: Map<string, OverlapPairRecord>,
   idA: string,
   idB: string,
-  cond: string,
+  cond: CondSnapshot,
   overlapPx: number,
 ): void {
   const key = `${idA}::${idB}`;
@@ -1414,7 +1478,7 @@ function recordPairHit(
     map.set(key, { a: idA, b: idB, conds: [cond], maxOverlapPx: overlapPx });
     return;
   }
-  if (!entry.conds.includes(cond)) entry.conds.push(cond);
+  if (!entry.conds.some((item) => item.diffCond === cond.diffCond)) entry.conds.push(cond);
   if (overlapPx > entry.maxOverlapPx) entry.maxOverlapPx = overlapPx;
 }
 
@@ -1452,6 +1516,7 @@ function emitOverlapIssues(
       ruleId,
       severity,
       controlId: entry.a,
+      relatedControlIds: [entry.b],
       condition: condText,
       message: `条件 [${condText}] において${detailText}`,
       hint,

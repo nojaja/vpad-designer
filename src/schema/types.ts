@@ -47,6 +47,7 @@ export interface VPadCanvasConfig {
   height: number;
   safeArea: SafeAreaInsets;
   hudClearanceZones: RectBounds[];
+  notchPolicy?: 'exclude' | 'include';
 }
 
 /**
