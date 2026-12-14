@@ -1,4 +1,4 @@
-import type { ControlBehavior, ControlLayer, InventorySlotLayoutMode, RectBounds } from './types.ts';
+import type { ControlBehavior, ControlLayer, ControlType, InventorySlotLayoutMode, RectBounds } from './types.ts';
 
 /**
  * 1. 処理名: 2D座標点型
@@ -531,6 +531,34 @@ export function computeInventorySlotPositions(
     slots,
     bounds: { x: absX - layout.barWidth / 2, y: absY - layout.barHeight / 2, w: layout.barWidth, h: layout.barHeight },
   };
+}
+
+/**
+ * 1. 処理名: ヒット拡張対象型
+ * 2. 処理概要: resolveHitSlop が参照する最小限の部品情報（type と behavior）を定義する
+ * 3. 実装理由: JSDoc パラメータ検証と型互換性を両立しつつ、任意のプロパティ参照を簡潔に保つため
+ */
+export interface HitSlopTarget {
+  type: ControlType;
+  behavior?: ControlBehavior;
+}
+
+/**
+ * 1. 処理名: ヒット判定拡張量解決ヘルパー
+ * 2. 処理概要: 部品種別ごとの既定値（ui_button=6, ui_cancel_zone=12, その他=0）または behavior.hitSlop 明示値を返す
+ * 3. 実装理由: ランタイムのヒット判定とリンターの hitbox-overlap 検知で同一の拡張量規約を共有するため
+ *
+ * @param ctrl 対象コントロール（type と behavior）
+ * @returns 基準論理px単位のヒット判定拡張量（0以上）
+ */
+export function resolveHitSlop(ctrl: HitSlopTarget): number {
+  const explicit = ctrl.behavior?.hitSlop;
+  if (typeof explicit === 'number' && Number.isFinite(explicit)) {
+    return Math.max(0, explicit);
+  }
+  if (ctrl.type === 'ui_button') return 6;
+  if (ctrl.type === 'ui_cancel_zone') return 12;
+  return 0;
 }
 
 /**

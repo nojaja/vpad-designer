@@ -1,4 +1,4 @@
-import { getLayerAnchor, getUsableBounds, toAbsolutePosition } from '../schema/layout.ts';
+import { getLayerAnchor, toAbsolutePosition } from '../schema/layout.ts';
 import { type LintReport, lintProject } from '../schema/linter.ts';
 import type {
   ActionBinding,
@@ -7,7 +7,6 @@ import type {
   ControlLayer,
   ControlNode,
   ControlType,
-  RectBounds,
   UILayer,
   VPadProject,
 } from '../schema/types.ts';
@@ -108,6 +107,34 @@ function buildLintSummarySection(report: LintReport, includeDetails: boolean): s
 }
 
 /**
+ * 1. 処理名: 異解像度スケーリング規約行生成ヘルパー
+ * 2. 処理概要: notchPolicy に応じた実機スケーリング・safeArea・アンカー起点解決数式のMarkdown行を生成する
+ * 3. 実装理由: notchPolicy:exclude 時と通常時で矛盾のない実機解決数式を第1章へ明文化するため
+ *
+ * @param canvas キャンバス設定
+ * @returns スケーリング規約行配列
+ */
+function buildScalingRuleLines(canvas: VPadProject['canvas']): string[] {
+  const { width, height, notchPolicy } = canvas;
+  if (notchPolicy === 'exclude') {
+    return [
+      '- **異解像度スケーリング・ノッチ除外・`safeArea` 二重適用防止規約（`notchPolicy: "exclude"`）:**',
+      `  1. OSから取得したノッチ／ディスプレイカットアウト領域 \`osNotch = { top, right, bottom, left }\` を画面外枠から差し引いた有効領域 \`usableW = realW - osNotch.left - osNotch.right\`、\`usableH = realH - osNotch.top - osNotch.bottom\` に対し、短辺基準スケールを \`scale = Math.min(usableW / ${width}, usableH / ${height})\` で算出する。`,
+      '  2. `transform.x / y` には基準解像度上の `designSafeArea` 分の余白が既に含まれているため、ノッチ以外の残余セーフエリア（ホームバー等）による追加オフセットを各辺ごとに `extraSafe = Math.max(0, (osSafeArea - osNotch) - designSafeArea * scale)` として算出する（基準解像度等倍 `osNotch = 0, osSafeArea = 0` のときは `extraSafe = 0` となり第3章の絶対座標と完全一致する）。',
+      '  3. 有効領域境界 `usableLeft = osNotch.left + extraSafe.left`, `usableRight = realW - osNotch.right - extraSafe.right`, `usableTop = osNotch.top + extraSafe.top`, `usableBottom = realH - osNotch.bottom - extraSafe.bottom`, `centerX = (usableLeft + usableRight) / 2` を算出し、実機アンカー起点 `(anchorX, anchorY)` を `top-left=(usableLeft, usableTop)`, `top-center=(centerX, usableTop)`, `top-right=(usableRight, usableTop)`, `left=(usableLeft, usableBottom)`, `center=(centerX, usableBottom)`, `right=(usableRight, usableBottom)` とする。',
+      '  4. 部品本体は `absX = anchorX + x * scale`, `absY = anchorY + y * scale`（サイズ `r / knobR / w / h` も `* scale`）、`touchArea` 矩形は `absX = anchorX + touchArea.x * scale`, `absY = anchorY + touchArea.y * scale`, `rectW = touchArea.w * scale`, `rectH = touchArea.h * scale` へ解決する。',
+    ];
+  }
+  return [
+    '- **異解像度スケーリングと `safeArea` 二重適用防止規約:**',
+    `  1. 実機画面（\`realW x realH\`）への**短辺基準スケール**を \`scale = Math.min(realW / ${width}, realH / ${height})\` で算出する。`,
+    '  2. `transform.x / y` には基準解像度上の `designSafeArea` 分の余白が既に含まれているため、二重適用を防ぐ目的で、追加セーフエリアオフセットを各辺ごとに `extraSafe = Math.max(0, osSafeArea - designSafeArea * scale)` として算出する（基準解像度等倍 `osSafeArea = 0` のときは `extraSafe = 0` となり第3章の絶対座標と完全一致する）。',
+    '  3. 実機アンカー起点 `(anchorX, anchorY)` を `top-left=(extraSafe.left, extraSafe.top)`, `top-center=(realW/2, extraSafe.top)`, `top-right=(realW - extraSafe.right, extraSafe.top)`, `left=(extraSafe.left, realH - extraSafe.bottom)`, `center=(realW/2, realH - extraSafe.bottom)`, `right=(realW - extraSafe.right, realH - extraSafe.bottom)` とする。',
+    '  4. 部品本体は `absX = anchorX + x * scale`, `absY = anchorY + y * scale`（サイズ `r / knobR / w / h` も `* scale`）、`touchArea` 矩形は `absX = anchorX + touchArea.x * scale`, `absY = anchorY + touchArea.y * scale`, `rectW = touchArea.w * scale`, `rectH = touchArea.h * scale` へ解決する。',
+  ];
+}
+
+/**
  * 1. 処理名: セクション1（概要・座標規約）生成
  * 2. 処理概要: メタ情報・論理解像度・全アンカー起点・セーフエリア・HUD干渉禁止領域・左利き反転規約を出力する
  * 3. 実装理由: UI実装で最もズレやすい画面座標系とアンカー計算の前提を最初に確定させるため
@@ -117,16 +144,17 @@ function buildLintSummarySection(report: LintReport, includeDetails: boolean): s
  */
 function buildOverviewSection(project: VPadProject): string {
   const { meta, canvas } = project;
-  const usable = getUsableBounds(canvas.width, canvas.height, canvas.orientation, canvas.notchPolicy);
   const anchorLines = ANCHOR_DEFINITIONS.map(({ key, label }) => {
-    const pt = getLayerAnchor(key, canvas.width, canvas.height, usable);
+    const pt = getLayerAnchor(key, canvas.width, canvas.height);
     return `- \`${key}\`: \`(${pt.x}, ${pt.y})\`（${label}アンカー起点）`;
   });
 
   const orientationRule =
-    canvas.allowOrientationSwitch !== false
-      ? '縦画面（Portrait）切替時は `state.layoutVariant`（例: `portrait`）等の縦専用レイアウトが定義されていれば優先適用し、未定義時は現在幅基準でスケール縮小してアンカー起点へ追従配置する。'
-      : `画面の向きは \`${canvas.orientation}\` に固定し、縦横回転を許可しない。`;
+    canvas.allowOrientationSwitch === false
+      ? `画面の向きは \`${canvas.orientation}\` に固定し、縦横回転を許可しない。`
+      : 'layoutVariant' in project.initialState
+        ? '縦画面（Portrait）切替時は `state.layoutVariant`（例: `portrait`）等の縦専用レイアウトが定義されていれば優先適用し、未定義時は現在幅基準でスケール縮小してアンカー起点へ追従配置する。'
+        : '縦画面（Portrait）切替時は現在幅基準でスケール縮小してアンカー起点へ追従配置する。';
 
   const lines: string[] = [
     '## 1. 概要・キャンバス・座標規約',
@@ -146,11 +174,7 @@ function buildOverviewSection(project: VPadProject): string {
     `  - \`transform.x / y\` および \`behavior.touchArea.x / y\` は、基準論理解像度（\`${canvas.width} x ${canvas.height}\`）の**画面外枠アンカー起点**（セーフエリア内側ではなく、設計マージン \`designSafeArea\` を織り込み済みの画面端・辺中央）からの相対オフセットとする。`,
     '  - 部品本体（`circle` / `rect` / `pill` 等）の `transform.x / y` は**すべて中心基準**とし、アンカー起点からの相対オフセット（`absX = anchorX + x`, `absY = anchorY + y`）が部品の幾何中心を表す（矩形・ピル等は左右端 `absX ± w/2`、上下端 `absY ± h/2`）。',
     '  - `behavior.touchArea`（`{ x, y, w, h }`）は所属アンカー起点からの**左上基準**（`absX = anchorX + touchArea.x`, `absY = anchorY + touchArea.y` が矩形の左上角、幅 `w`・高さ `h`）とする。',
-    '- **異解像度スケーリングと `safeArea` 二重適用防止規約:**',
-    `  1. 実機画面（\`realW x realH\`）への**短辺基準スケール**を \`scale = Math.min(realW / ${canvas.width}, realH / ${canvas.height})\` で算出する。`,
-    '  2. `transform.x / y` には基準解像度上の `designSafeArea` 分の余白が既に含まれているため、二重適用を防ぐ目的で、追加セーフエリアオフセットを各辺ごとに `extraSafe = Math.max(0, osSafeArea - designSafeArea * scale)` として算出する（基準解像度等倍 `osSafeArea = 0` のときは `extraSafe = 0` となり第3章の絶対座標と完全一致する）。',
-    '  3. 実機アンカー起点 `(anchorX, anchorY)` を `top-left=(extraSafe.left, extraSafe.top)`, `top-center=(realW/2, extraSafe.top)`, `top-right=(realW - extraSafe.right, extraSafe.top)`, `left=(extraSafe.left, realH - extraSafe.bottom)`, `center=(realW/2, realH - extraSafe.bottom)`, `right=(realW - extraSafe.right, realH - extraSafe.bottom)` とする。',
-    '  4. 部品本体は `absX = anchorX + x * scale`, `absY = anchorY + y * scale`（サイズ `r / knobR / w / h` も `* scale`）、`touchArea` 矩形は `absX = anchorX + touchArea.x * scale`, `absY = anchorY + touchArea.y * scale`, `rectW = touchArea.w * scale`, `rectH = touchArea.h * scale` へ解決する。',
+    ...buildScalingRuleLines(canvas),
     '- **左利き反転規約（`state.leftHanded === true` かつ `mirrorOnLeftHanded === true`）:**',
     '  - 左右非対称ノッチを含む全端末でセーフエリア整合を保つため、**左右アンカー入替（`left⇔right`, `top-left⇔top-right`、中央系 `center` / `top-center` は維持）＋ 相対X符号反転**を適用してから実機アンカー起点へ解決する：',
     "    - 中心基準の点（部品本体）: `x' = -x`",
@@ -544,16 +568,10 @@ function formatControlLayerInfo(layerId: string | undefined, layers: UILayer[]):
  * @param usableArea 配置可能エリア矩形
  * @returns コントロール詳細Markdown文字列
  */
-function formatControlDetail(
-  ctrl: ControlNode,
-  width: number,
-  height: number,
-  layers: UILayer[],
-  usableArea?: RectBounds,
-): string {
+function formatControlDetail(ctrl: ControlNode, width: number, height: number, layers: UILayer[]): string {
   const anchorKey = ctrl.layer ?? 'left';
-  const anchor = getLayerAnchor(anchorKey, width, height, usableArea);
-  const abs = toAbsolutePosition(ctrl.transform.x, ctrl.transform.y, anchorKey, width, height, usableArea);
+  const anchor = getLayerAnchor(anchorKey, width, height);
+  const abs = toAbsolutePosition(ctrl.transform.x, ctrl.transform.y, anchorKey, width, height);
   const sizeParts = formatControlSize(ctrl);
 
   const lines: string[] = [
@@ -568,9 +586,6 @@ function formatControlDetail(
 
   if (ctrl.appearance.annotation) {
     lines.push(`- **設計注釈:** ${ctrl.appearance.annotation}`);
-  }
-  if (ctrl.targetActorId) {
-    lines.push(`- **対象アクターID:** \`${ctrl.targetActorId}\``);
   }
   if (ctrl.visibleWhen) {
     lines.push(`- **表示条件 (visibleWhen):** \`${ctrl.visibleWhen}\``);
@@ -613,7 +628,11 @@ function formatControlSize(ctrl: ControlNode): string {
  */
 function appendBehaviorLines(ctrl: ControlNode, lines: string[]): void {
   if (!ctrl.behavior) return;
-  const entries = Object.entries(ctrl.behavior).filter(([, val]) => val !== undefined);
+  const isHorizontalInv =
+    ctrl.type === 'ui_inventory_slots' && (ctrl.behavior.slotLayout ?? 'horizontal') === 'horizontal';
+  const entries = Object.entries(ctrl.behavior).filter(
+    ([key, val]) => val !== undefined && !(isHorizontalInv && key === 'slotAngle'),
+  );
   if (entries.length === 0) return;
 
   const formatted = entries.map(([key, val]) => `\`${key}\`: \`${JSON.stringify(val)}\``).join(', ');
@@ -763,14 +782,8 @@ function buildControlsSection(project: VPadProject): string {
     return lines.join('\n');
   }
 
-  const usable = getUsableBounds(
-    project.canvas.width,
-    project.canvas.height,
-    project.canvas.orientation,
-    project.canvas.notchPolicy,
-  );
   for (const ctrl of project.controls) {
-    lines.push(formatControlDetail(ctrl, project.canvas.width, project.canvas.height, layers, usable));
+    lines.push(formatControlDetail(ctrl, project.canvas.width, project.canvas.height, layers));
   }
   return lines.join('\n');
 }
@@ -870,6 +883,50 @@ interface RuntimeFeatureFlags {
   hasCancelCenter: boolean;
   hasCancelZone: boolean;
   hasAimOrientation: boolean;
+  continuousTriggers: string[];
+  hasStick: boolean;
+  hasSlider: boolean;
+  hasHoldButton: boolean;
+}
+
+const CONTINUOUS_TRIGGERS = ['onHold', 'onMove', 'onOuterHold', 'onValueChange'] as const;
+
+/**
+ * 1. 処理名: 使用中継続発火トリガー収集ヘルパー
+ * 2. 処理概要: コントロール配列の actions および stateOverrides から実際に結線されている継続発火イベントを抽出する
+ * 3. 実装理由: プロジェクトに存在しない onValueChange 等のテンプレート文言を設計書へ出力しないため
+ *
+ * @param controls コントロール配列
+ * @returns 使用中の継続発火イベント名配列
+ */
+function collectContinuousTriggers(controls: ControlNode[]): string[] {
+  const used = new Set<string>();
+  for (const ctrl of controls) {
+    for (const trig of CONTINUOUS_TRIGGERS) {
+      if (ctrl.actions[trig] || (ctrl.stateOverrides ?? []).some((ov) => `actions.${trig}` in ov.patch)) {
+        used.add(trig);
+      }
+    }
+  }
+  return CONTINUOUS_TRIGGERS.filter((t) => used.has(t));
+}
+
+/**
+ * 1. 処理名: 長押しボタン使用判定ヘルパー
+ * 2. 処理概要: コントロール配列内に holdable または onHold を持つボタンが存在するか判定する
+ * 3. 実装理由: キャンセル規約および異常系テストで長押しボタンの有無を正確に反映するため
+ *
+ * @param controls コントロール配列
+ * @returns 長押しボタンが存在すれば true
+ */
+function hasHoldableButton(controls: ControlNode[]): boolean {
+  return controls.some(
+    (c) =>
+      c.type === 'ui_button' &&
+      (Boolean(c.behavior?.holdable) ||
+        Boolean(c.actions.onHold) ||
+        (c.stateOverrides ?? []).some((ov) => 'actions.onHold' in ov.patch || 'behavior.holdable' in ov.patch)),
+  );
 }
 
 /**
@@ -888,7 +945,37 @@ function analyzeRuntimeFeatures(controls: ControlNode[]): RuntimeFeatureFlags {
     hasCancelCenter: controls.some((c) => c.behavior?.cancelMode === 'center'),
     hasCancelZone: controls.some((c) => c.behavior?.cancelMode === 'zone' || c.type === 'ui_cancel_zone'),
     hasAimOrientation: controls.some((c) => c.type === 'ui_aim_stick' || c.actions.onMove?.type === 'rotate_vision'),
+    continuousTriggers: collectContinuousTriggers(controls),
+    hasStick: controls.some((c) => c.type === 'ui_move_stick' || c.type === 'ui_aim_stick'),
+    hasSlider: controls.some((c) => c.type === 'ui_slider'),
+    hasHoldButton: hasHoldableButton(controls),
   };
+}
+
+/**
+ * 1. 処理名: アクティブ入力キャンセルリセット文言生成ヘルパー
+ * 2. 処理概要: 使用中のスティック・スライダー・長押しボタンに応じたキャンセル時通知文言を生成する
+ * 3. 実装理由: 未使用のスライダーや長押しボタンに関する文言を第4章手順6から除外するため
+ *
+ * @param flags ランタイム機能利用状況フラグ
+ * @returns リセット通知文言
+ */
+function formatActiveCancelResetClause(flags: RuntimeFeatureFlags): string {
+  const parts: string[] = [];
+  if (flags.hasStick && flags.hasSlider) {
+    parts.push('スティック・スライダーはニュートラル値（移動量 `0` / 値 `0`）');
+  } else if (flags.hasStick) {
+    parts.push('スティックはニュートラル値（移動量 `0`）');
+  } else if (flags.hasSlider) {
+    parts.push('スライダーはニュートラル値（値 `0`）');
+  }
+  if (flags.hasHoldButton) {
+    parts.push('ホールド中ボタンはリリース相当（継続入力停止・`onRelease` 通知）');
+  }
+  if (parts.length === 0) {
+    return '操作中部品はニュートラル／リリース相当をゲーム側へ通知する';
+  }
+  return `${parts.join('、')}をゲーム側へ通知する`;
 }
 
 /**
@@ -957,8 +1044,12 @@ function buildRuntimeRulesSection(project: VPadProject): string {
     );
   }
   const scaleStepNum = flags.hasMirrorOnLeftHanded ? 4 : 3;
+  const scaleFormula =
+    project.canvas.notchPolicy === 'exclude'
+      ? '有効領域（`usableW = realW - osNotch.left - osNotch.right`, `usableH = realH - osNotch.top - osNotch.bottom`）に対する短辺基準スケール（`scale = Math.min(usableW / W, usableH / H)`）および残余セーフエリア（`extraSafe = Math.max(0, (osSafeArea - osNotch) - designSafeArea * scale)`）'
+      : '短辺基準スケール（`scale = Math.min(realW / W, realH / H)`）および追加セーフエリア（`extraSafe = Math.max(0, osSafeArea - designSafeArea * scale)`）';
   resolutionSteps.push(
-    `   ${scaleStepNum}. 短辺基準スケール（\`scale = Math.min(realW / W, realH / H)\`）および追加セーフエリア（\`extraSafe = Math.max(0, osSafeArea - designSafeArea * scale)\`）を用い、実機アンカー起点からスケーリング後の絶対座標（\`absX = anchorX + x * scale\`, \`absY = anchorY + y * scale\`）へ解決する。`,
+    `   ${scaleStepNum}. ${scaleFormula}を用い、実機アンカー起点からスケーリング後の絶対座標（\`absX = anchorX + x * scale\`, \`absY = anchorY + y * scale\`）へ解決する。`,
   );
   rules.push(resolutionSteps);
 
@@ -966,8 +1057,12 @@ function buildRuntimeRulesSection(project: VPadProject): string {
     '**ヒット判定拡張量・スワイプ／ドラッグ閾値の単位規約:** 各ウィジェット標準挙動リファレンスに記載するヒット判定拡張量・ドラッグ／スワイプ閾値等のピクセル値はすべて**基準論理解像度上の論理px**であり、実機実行時は `* scale` を乗じて判定する。',
   ]);
 
+  const triggerList =
+    flags.continuousTriggers.length > 0
+      ? `（${flags.continuousTriggers.map((t) => `\`${t}\``).join(' / ')}）`
+      : 'イベント';
   rules.push([
-    '**フレームレート非依存性（`dt` 制御）と視覚表現の実装裁量:** 毎フレーム継続発火（`onHold` / `onMove` / `onOuterHold` / `onValueChange`）は入力継続中のステート通知として扱い、移動量・旋回量の積分や連射間隔はゲーム側のデルタタイム（`dt`）およびクールダウンで制御する。透過率（`opacity`）・押下アニメーション・`primary` / `contextMode` / `active` の具体的演出など数値を持たない視覚表現は実装先ゲームのデザインシステムに委ねる。',
+    `**フレームレート非依存性（\`dt\` 制御）と視覚表現の実装裁量:** 毎フレーム継続発火${triggerList}は入力継続中のステート通知として扱い、移動量・旋回量の積分や連射間隔はゲーム側のデルタタイム（\`dt\`）およびクールダウンで制御する。透過率（\`opacity\`）・押下アニメーション・\`primary\` / \`contextMode\` / \`active\` の具体的演出など数値を持たない視覚表現は実装先ゲームのデザインシステムに委ねる。`,
   ]);
 
   rules.push([
@@ -983,8 +1078,15 @@ function buildRuntimeRulesSection(project: VPadProject): string {
   if (exceptionRule) hitTestSteps.push(exceptionRule);
   rules.push(hitTestSteps);
 
+  const { externalKeys } = collectSsotStateKeys(project);
+  const externalChangeClause =
+    externalKeys.length > 0
+      ? `外部設定状態（${externalKeys.map((k) => `\`state.${k}\``).join(' / ')}）`
+      : flags.hasMirrorOnLeftHanded
+        ? '`state.leftHanded`'
+        : '画面向き・レイアウト設定';
   rules.push([
-    '**状態遷移時のアクティブ入力キャンセル規約:** 操作中の部品が `visibleWhen == false` またはステート遷移（`state.currentState` の変化）による所属レイヤーの非表示化で非表示になった場合、あるいは `state.leftHanded` / `state.layoutVariant` が切り替わった場合は、即座に該当 Pointer ID の追跡を強制解除し、スティック・スライダーはニュートラル値（移動量 `0` / 値 `0`）、ホールド中ボタンはリリース相当（継続入力停止・`onRelease` 通知）をゲーム側へ通知する。',
+    `**状態遷移時のアクティブ入力キャンセル規約:** 操作中の部品が \`visibleWhen == false\` またはステート遷移（\`state.currentState\` の変化）による所属レイヤーの非表示化で非表示になった場合、あるいは ${externalChangeClause} が切り替わった場合は、即座に該当 Pointer ID の追跡を強制解除し、${formatActiveCancelResetClause(flags)}。`,
   ]);
 
   if (flags.hasAimOrientation) {
@@ -1220,6 +1322,7 @@ function collectSsotStateKeys(project: VPadProject): { gameKeys: string[]; exter
   const externalSet = new Set<string>();
 
   for (const [key, meta] of Object.entries(project.stateMeta ?? {})) {
+    if (!(key in project.initialState)) continue;
     if (meta.owner === 'game') gameSet.add(key);
     if (meta.owner === 'external') externalSet.add(key);
   }
@@ -1526,6 +1629,70 @@ function appendLayerAcceptanceChecks(
 }
 
 /**
+ * 1. 処理名: 操作中非表示の異常系受け入れ観点追記ヘルパー
+ * 2. 処理概要: 条件付き表示が存在する場合に、使用中ウィジェット種別に応じた異常系テスト観点を追記する
+ * 3. 実装理由: appendGlobalAcceptanceChecks の認知的複雑度を10以下に保ちつつ未使用種別文言を除外するため
+ *
+ * @param project プロジェクトデータ
+ * @param checks 受け入れ観点配列
+ * @returns なし
+ */
+function appendHiddenDuringOperationCheck(project: VPadProject, checks: string[]): void {
+  const hasConditionalVisibility =
+    (project.layers ?? []).some((l) => Boolean(l.visibleInStates?.length)) ||
+    project.controls.some((c) => Boolean(c.visibleWhen));
+  if (!hasConditionalVisibility) return;
+
+  const flags = analyzeRuntimeFeatures(project.controls);
+  const widgetNames = [
+    flags.hasStick ? 'スティック' : '',
+    flags.hasSlider ? 'スライダー' : '',
+    flags.hasHoldButton ? '長押しボタン' : '',
+  ].filter(Boolean);
+  const targetText = widgetNames.length > 0 ? widgetNames.join('・') : 'UI部品';
+  const resetStates = [
+    flags.hasStick || flags.hasSlider ? 'ニュートラル（`0`）' : '',
+    flags.hasHoldButton ? 'リリース（`onRelease`）' : '',
+  ].filter(Boolean);
+  const resetText = resetStates.length > 0 ? resetStates.join('／') : 'ニュートラル／リリース相当';
+  checks.push(
+    `- [ ] 異常系（操作中非表示）: ${targetText}の操作中に \`visibleWhen\` 条件が偽へ遷移した際、またはステート遷移（\`state.currentState\` の変化）により所属レイヤーが非表示になった際、入力が張り付かず即座に${resetText}扱いとなること。`,
+  );
+}
+
+/**
+ * 1. 処理名: 左利き・画面向き・異常系受け入れ観点追記ヘルパー
+ * 2. 処理概要: mirrorOnLeftHanded 件数・画面向き切替可否・条件付き表示有無に応じた受け入れ観点を追記する
+ * 3. 実装理由: buildAcceptanceCriteriaSection の認知的複雑度を10以下に保ちつつ動的文言を出し分けるため
+ *
+ * @param project プロジェクトデータ
+ * @param checks 受け入れ観点配列
+ * @returns なし
+ */
+function appendGlobalAcceptanceChecks(project: VPadProject, checks: string[]): void {
+  const mirroredCount = project.controls.filter((c) => Boolean(c.transform.mirrorOnLeftHanded)).length;
+  const nonMirroredCount = project.controls.length - mirroredCount;
+  if (mirroredCount > 0 && nonMirroredCount > 0) {
+    checks.push(
+      '- [ ] `state.leftHanded=true` 切替時、`mirrorOnLeftHanded=true` の部品のみ左右反転し、`false` の部品は元の位置を維持すること。',
+    );
+  } else if (mirroredCount > 0) {
+    checks.push(
+      '- [ ] `state.leftHanded=true` 切替時、全部品（`mirrorOnLeftHanded=true`）が左右反転規約通りに反転配置されること。',
+    );
+  }
+  if (project.canvas.allowOrientationSwitch !== false) {
+    checks.push(
+      '- [ ] 画面向き切替（縦／横）時、各アンカー起点への追従再配置によりレイアウト破綻や操作不能が発生しないこと。',
+    );
+  }
+  if (project.canvas.notchPolicy === 'exclude') {
+    checks.push('- [ ] 実機のノッチ／ディスプレイカットアウト領域へ部品本体および `touchArea` が侵入しないこと。');
+  }
+  appendHiddenDuringOperationCheck(project, checks);
+}
+
+/**
  * 1. 処理名: セクション6（受け入れテスト観点）生成
  * 2. 処理概要: プロジェクト内の動的機能・レイヤー・メニュー・画面向き・異常系に応じた検証チェックリストを自動生成する
  * 3. 実装理由: 実装担当エージェントが実装後に自己検証できる正確な基準を提供し、到達不能項目を分離するため
@@ -1561,25 +1728,7 @@ function buildAcceptanceCriteriaSection(project: VPadProject, lintReport: LintRe
     untestable,
   );
   checks.push(...project.controls.flatMap((c) => buildControlAcceptanceChecks(c, unreachableOverrides, untestable)));
-
-  if (project.controls.some((c) => c.transform.mirrorOnLeftHanded)) {
-    checks.push(
-      '- [ ] `state.leftHanded=true` 切替時、`mirrorOnLeftHanded=true` の部品のみ左右反転し、`false` の部品は元の位置を維持すること。',
-    );
-  }
-  if (project.canvas.allowOrientationSwitch !== false) {
-    checks.push(
-      '- [ ] 画面向き切替（縦／横）時、各アンカー起点への追従再配置によりレイアウト破綻や操作不能が発生しないこと。',
-    );
-  }
-  const hasConditionalVisibility =
-    (project.layers ?? []).some((l) => Boolean(l.visibleInStates?.length)) ||
-    project.controls.some((c) => Boolean(c.visibleWhen));
-  if (hasConditionalVisibility) {
-    checks.push(
-      '- [ ] 異常系（操作中非表示）: スティック・スライダー・長押しボタンの操作中に `visibleWhen` 条件が偽へ遷移した際、またはステート遷移（`state.currentState` の変化）により所属レイヤーが非表示になった際、入力が張り付かず即座にニュートラル（`0`）／リリース（`onRelease`）扱いとなること。',
-    );
-  }
+  appendGlobalAcceptanceChecks(project, checks);
 
   const lines = ['## 6. 受け入れテスト観点', '', ...checks];
   if (untestable.length > 0) {
@@ -1609,6 +1758,16 @@ function buildPreviewActorsAppendixSection(project: VPadProject): string {
     ...project.actors.map(formatActorRow),
     '',
   ];
+  const boundControls = project.controls.filter((c) => Boolean(c.targetActorId));
+  if (boundControls.length > 0) {
+    lines.push(
+      '### プレビュー用コントロール→アクターバインド（参考）',
+      '| 部品ID | 名称 | 対象アクターID |',
+      TABLE_SEP_3COLS,
+      ...boundControls.map((c) => `| \`${c.id}\` | ${c.name} | \`${c.targetActorId}\` |`),
+      '',
+    );
+  }
   return lines.join('\n');
 }
 

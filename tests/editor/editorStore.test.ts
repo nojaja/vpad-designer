@@ -187,4 +187,20 @@ describe('editorStore', () => {
     expect(pastedActor.x).toBe(origActor.x + 20);
     expect(afterActorState.selection).toEqual({ kind: 'actor', ids: [pastedActor.id] });
   });
+
+  test('updateInitialState で変数を削除すると stateMeta の該当キーも連動削除される', () => {
+    const store = useEditorStore.getState();
+    store.loadProject({
+      ...store.draftDocument,
+      initialState: { leftHanded: false, obsoleteFlag: true },
+      stateMeta: {
+        leftHanded: { owner: 'external' },
+        obsoleteFlag: { owner: 'external' },
+      },
+    });
+    store.updateInitialState({ leftHanded: false });
+    const updated = useEditorStore.getState().draftDocument;
+    expect(updated.initialState).toEqual({ leftHanded: false });
+    expect(updated.stateMeta).toEqual({ leftHanded: { owner: 'external' } });
+  });
 });

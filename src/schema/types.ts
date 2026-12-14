@@ -296,6 +296,7 @@ export interface ControlBehavior {
   visionConeOnly?: boolean;
   cancelMode?: 'none' | 'center' | 'zone';
   holdable?: boolean;
+  hitSlop?: number;
   axis?: 'x' | 'y';
   fullRatio?: number;
   showPedalGlyph?: boolean;
@@ -308,6 +309,7 @@ export interface ControlBehavior {
   maxSlots?: number;
   slotLayout?: InventorySlotLayoutMode;
   slotAngle?: number;
+  mirrorSlotOrder?: boolean;
   fanRadius?: number;
   fanStartAngle?: number;
   fanSweepAngle?: number;

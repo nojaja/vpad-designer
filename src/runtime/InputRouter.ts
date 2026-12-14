@@ -1,4 +1,4 @@
-import { computeInventorySlotPositions } from '../schema/layout.ts';
+import { computeInventorySlotPositions, resolveHitSlop } from '../schema/layout.ts';
 import type { ActionBinding } from '../schema/types.ts';
 import { type ActionPayload, computeOptionsMenuLayout, type ResolvedControl, type VPadRuntime } from './VPadRuntime.ts';
 
@@ -72,8 +72,6 @@ interface PointerSession {
   initialScrollX?: number;
 }
 
-const TOUCH_SLOP = 6;
-
 /**
  * 1. 処理名: バーローカル座標変換ヘルパー
  * 2. 処理概要: 回転角 angleDeg のバー中心 (cx, cy) を基準にポインタ座標を逆回転して水平バー座標系へ変換する
@@ -128,21 +126,22 @@ function getInventoryGeometry(ctrl: ResolvedControl, scrollX = 0) {
  */
 function hitTestControl(ctrl: ResolvedControl, x: number, y: number): boolean {
   if (ctrl.type === 'ui_cancel_zone' || ctrl.type === 'ui_hud') return false;
+  const hitSlop = resolveHitSlop(ctrl);
   if (ctrl.type === 'ui_inventory_slots') {
     const geom = getInventoryGeometry(ctrl);
     if (geom.layoutMode === 'horizontal' || geom.layoutMode === 'diagonal') {
       const local = toBarLocalPoint(x, y, ctrl.transform.x, ctrl.transform.y, geom.angleDeg);
       return (
-        Math.abs(local.x - ctrl.transform.x) <= geom.layout.barWidth / 2 + TOUCH_SLOP &&
-        Math.abs(local.y - ctrl.transform.y) <= geom.layout.barHeight / 2 + TOUCH_SLOP
+        Math.abs(local.x - ctrl.transform.x) <= geom.layout.barWidth / 2 + hitSlop &&
+        Math.abs(local.y - ctrl.transform.y) <= geom.layout.barHeight / 2 + hitSlop
       );
     }
     return geom.slots.some(
       (slot) =>
-        x >= slot.left - TOUCH_SLOP &&
-        x <= slot.left + slot.size + TOUCH_SLOP &&
-        y >= slot.top - TOUCH_SLOP &&
-        y <= slot.top + slot.size + TOUCH_SLOP,
+        x >= slot.left - hitSlop &&
+        x <= slot.left + slot.size + hitSlop &&
+        y >= slot.top - hitSlop &&
+        y <= slot.top + slot.size + hitSlop,
     );
   }
   if (ctrl.type === 'ui_move_stick' && ctrl.behavior?.floating && ctrl.behavior.touchArea) {
@@ -156,11 +155,11 @@ function hitTestControl(ctrl: ResolvedControl, x: number, y: number): boolean {
     appearance.shape === 'rect' ||
     appearance.shape === 'pill'
   ) {
-    const w = (transform.w ?? (transform.r ?? 30) * 2) + TOUCH_SLOP * 2;
-    const h = (transform.h ?? (transform.r ?? 30) * 2) + TOUCH_SLOP * 2;
+    const w = (transform.w ?? (transform.r ?? 30) * 2) + hitSlop * 2;
+    const h = (transform.h ?? (transform.r ?? 30) * 2) + hitSlop * 2;
     return Math.abs(x - transform.x) <= w / 2 && Math.abs(y - transform.y) <= h / 2;
   }
-  const r = (transform.r ?? 30) + TOUCH_SLOP;
+  const r = (transform.r ?? 30) + hitSlop;
   return Math.hypot(x - transform.x, y - transform.y) <= r;
 }
 

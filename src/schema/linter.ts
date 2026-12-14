@@ -5,6 +5,7 @@ import {
   getUsableBounds,
   mirrorRectXInUsableArea,
   mirrorXInUsableArea,
+  resolveHitSlop,
   resolveTouchArea,
   toAbsolutePosition,
 } from './layout.ts';
@@ -37,6 +38,7 @@ export type LintRuleId =
   | 'holdable-action-mismatch'
   | 'control-overlap'
   | 'hitbox-overlap'
+  | 'orphan-state-meta'
   | 'undefined-reference';
 
 /**
@@ -1275,22 +1277,17 @@ interface OverlapPairRecord {
  * @returns 拡張後幾何形状
  */
 function computeExpandedHitbox(ctrl: ControlNode, box: ControlGeometry): ControlGeometry {
-  if (ctrl.type === 'ui_button') {
-    const pad = 6;
-    return {
-      ...box,
-      x: box.x - pad,
-      y: box.y - pad,
-      w: box.w + pad * 2,
-      h: box.h + pad * 2,
-      r: box.isCircle ? box.r + pad : box.r,
-    };
-  }
-  if (ctrl.type === 'ui_cancel_zone' && box.isCircle) {
-    const pad = 12;
-    return { ...box, x: box.x - pad, y: box.y - pad, w: box.w + pad * 2, h: box.h + pad * 2, r: box.r + pad };
-  }
-  return box;
+  if (ctrl.type === 'ui_cancel_zone' && !box.isCircle) return box;
+  const pad = resolveHitSlop(ctrl);
+  if (pad <= 0) return box;
+  return {
+    ...box,
+    x: box.x - pad,
+    y: box.y - pad,
+    w: box.w + pad * 2,
+    h: box.h + pad * 2,
+    r: box.isCircle ? box.r + pad : box.r,
+  };
 }
 
 /**
@@ -1998,8 +1995,30 @@ function checkStateLifecycleAndLayers(
 ): void {
   const usage = collectStateUsage(project);
   checkUnusedAndUntriggeredStates(project, usage, issues);
+  checkOrphanStateMeta(project, issues);
   const reachableEnvs = buildReachableEnvs(project, usage, nearKeys, fullDomains);
   checkUnreachableLayers(project, reachableEnvs, issues);
+}
+
+/**
+ * 1. 処理名: 孤立状態メタデータ検証
+ * 2. 処理概要: stateMeta に定義されているが initialState に存在しないキーを orphan-state-meta (warning) として検知する
+ * 3. 実装理由: initialState から削除された変数が stateMeta に残存して設計書へ不要なI/Fが出力されるのを防ぐため
+ *
+ * @param project 対象プロジェクト
+ * @param issues 指摘事項追加先配列
+ * @returns なし
+ */
+function checkOrphanStateMeta(project: VPadProject, issues: LintIssue[]): void {
+  for (const key of Object.keys(project.stateMeta ?? {})) {
+    if (key in project.initialState) continue;
+    issues.push({
+      ruleId: 'orphan-state-meta',
+      severity: 'warning',
+      message: `stateMeta のキー "${key}" は initialState に存在しないため孤立しています。`,
+      hint: `initialState に "${key}" を追加するか、不要であれば stateMeta から削除してください。`,
+    });
+  }
 }
 
 /**

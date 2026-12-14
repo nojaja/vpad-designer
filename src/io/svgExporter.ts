@@ -1,10 +1,5 @@
 import { evaluateExpression } from '../schema/expressionEval.ts';
-import {
-  computeInventorySlotPositions,
-  getUsableBounds,
-  resolveTouchArea,
-  toAbsolutePosition,
-} from '../schema/layout.ts';
+import { computeInventorySlotPositions, resolveTouchArea, toAbsolutePosition } from '../schema/layout.ts';
 import type { ControlNode, StatePrimitive, UILayer, VPadProject } from '../schema/types.ts';
 
 const DEFAULT_INK = '#0f172a';
@@ -107,13 +102,12 @@ function resolveControlForSvg(
       applyPatchPath(ctrl as unknown as Record<string, unknown>, path, val);
     }
   }
-  const { width, height, orientation, notchPolicy } = project.canvas;
-  const usable = getUsableBounds(width, height, orientation, notchPolicy);
-  const abs = toAbsolutePosition(ctrl.transform.x, ctrl.transform.y, ctrl.layer, width, height, usable);
+  const { width, height } = project.canvas;
+  const abs = toAbsolutePosition(ctrl.transform.x, ctrl.transform.y, ctrl.layer, width, height);
   ctrl.transform.x = abs.x;
   ctrl.transform.y = abs.y;
   if (ctrl.behavior?.touchArea) {
-    ctrl.behavior.touchArea = resolveTouchArea(ctrl.behavior.touchArea, ctrl.layer, width, height, usable);
+    ctrl.behavior.touchArea = resolveTouchArea(ctrl.behavior.touchArea, ctrl.layer, width, height);
   }
   return ctrl;
 }

@@ -5,6 +5,7 @@ import { lintProject } from '../../src/schema/linter.ts';
 import type { ControlNode, VPadProject } from '../../src/schema/types.ts';
 
 const RULE_CONTROL_OVERLAP = 'control-overlap';
+const RULE_HITBOX_OVERLAP = 'hitbox-overlap';
 
 /**
  * 1. 処理名: サンプル12読込ヘルパー
@@ -336,7 +337,7 @@ describe('lintProject', () => {
     expect(mismatches.every((i) => i.severity === 'warning')).toBe(true);
 
     // 中心間距離 54px、半径24+24=48px なので本体は重ならないが、+6px拡張（30+30=60px）では重なる
-    const hitboxIssues = report.issues.filter((i) => i.ruleId === 'hitbox-overlap');
+    const hitboxIssues = report.issues.filter((i) => i.ruleId === RULE_HITBOX_OVERLAP);
     expect(hitboxIssues.length).toBeGreaterThanOrEqual(1);
     expect(hitboxIssues[0]?.severity).toBe('info');
     expect(report.issues.some((i) => i.ruleId === RULE_CONTROL_OVERLAP)).toBe(false);
@@ -473,5 +474,49 @@ describe('lintProject', () => {
     project.canvas.notchPolicy = 'include';
     const reportInclude = lintProject(project);
     expect(reportInclude.issues.filter((i) => i.ruleId === 'notch-overlap')).toHaveLength(0);
+  });
+
+  it('behavior.hitSlop の明示指定が hitbox-overlap 判定に反映される', () => {
+    const project = createBaseProject();
+    // 中心間距離 62px、半径 24+24=48px。既定 hitSlop=6 (30+30=60px) では重ならないが、hitSlop=8 (32+32=64px) では重なる
+    project.controls.push(
+      makeButton('btn_slop_a', {
+        transform: { x: 100, y: -100, r: 24 },
+        behavior: { hitSlop: 8 },
+        actions: { onPress: { type: 'jump' } },
+      }),
+      makeButton('btn_slop_b', {
+        transform: { x: 162, y: -100, r: 24 },
+        behavior: { hitSlop: 8 },
+        actions: { onPress: { type: 'dash_roll' } },
+      }),
+    );
+
+    const report = lintProject(project);
+    const hitboxIssues = report.issues.filter((i) => i.ruleId === RULE_HITBOX_OVERLAP);
+    expect(hitboxIssues.length).toBeGreaterThanOrEqual(1);
+
+    // hitSlop を 0 にすると重ならない
+    project.controls[0].behavior = { hitSlop: 0 };
+    project.controls[1].behavior = { hitSlop: 0 };
+    const reportZero = lintProject(project);
+    expect(reportZero.issues.filter((i) => i.ruleId === RULE_HITBOX_OVERLAP)).toHaveLength(0);
+  });
+
+  it('initialState に存在しないキーが stateMeta に残っている場合 orphan-state-meta (warning) を検知する', () => {
+    const project = createBaseProject();
+    project.initialState = { leftHanded: false };
+    project.stateMeta = {
+      leftHanded: { owner: 'external' },
+      floatingStick: { owner: 'external' },
+      layoutVariant: { owner: 'external' },
+    };
+
+    const report = lintProject(project);
+    const orphanIssues = report.issues.filter((i) => i.ruleId === 'orphan-state-meta');
+    expect(orphanIssues).toHaveLength(2);
+    expect(orphanIssues.every((i) => i.severity === 'warning')).toBe(true);
+    expect(orphanIssues.some((i) => i.message.includes('floatingStick'))).toBe(true);
+    expect(orphanIssues.some((i) => i.message.includes('layoutVariant'))).toBe(true);
   });
 });

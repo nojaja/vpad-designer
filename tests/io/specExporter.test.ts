@@ -5,6 +5,7 @@ import { generateDesignSpecMarkdown } from '../../src/io/specExporter.ts';
 import { createEmptyProject } from '../../src/schema/presets.ts';
 import type { VPadProject } from '../../src/schema/types.ts';
 
+const CH3_HEADING = '## 3. UI部品インベントリ';
 const CH4_HEADING = '## 4. ランタイム評価パイプラインと操作規約';
 const CH6_HEADING = '## 6. 受け入れテスト観点';
 const STATE_IN_VEHICLE = 'state.inVehicle';
@@ -117,7 +118,7 @@ describe('specExporter', () => {
     // 全セクションの存在確認
     expect(md).toContain('## 1. 概要・キャンバス・座標規約');
     expect(md).toContain('## 2. 状態モデル・遷移');
-    expect(md).toContain('## 3. UI部品インベントリ');
+    expect(md).toContain(CH3_HEADING);
     expect(md).toContain(CH4_HEADING);
     expect(md).toContain('## 5. ゲーム側インターフェース要件（I/F契約）');
     expect(md).toContain(CH6_HEADING);
@@ -292,7 +293,7 @@ describe('specExporter', () => {
 
     // 14. 第2章に操作対象ダミーアクター列がなく付録Aへ分離され、第4章単位規約・DSL優先順位・第6章全ステートレイヤー文言が正しいこと
     const ch2 = md.split('## 2. 状態モデル・遷移')[1]?.split('## 3. ')[0] ?? '';
-    const ch3 = md.split('## 3. UI部品インベントリ')[1]?.split(CH4_HEADING)[0] ?? '';
+    const ch3 = md.split(CH3_HEADING)[1]?.split(CH4_HEADING)[0] ?? '';
     expect(ch2).not.toContain('操作対象ダミーアクター');
     expect(ch2).not.toContain('`player_1`');
     expect(ch3).toContain('id="on_foot-gp_enter"');
@@ -498,5 +499,97 @@ describe('specExporter', () => {
     expect(ch6).not.toContain("- [ ] `btn_action`: 条件 `state.currentState == 'in_vehicle'` 成立時に");
     expect(ch6).toContain('`btn_action`: 条件 `state.customSetting` 成立時に');
     expect(ch6).not.toContain('- [ ] レイヤー `layer_impossible`');
+  });
+
+  test('細部規約統一: ui_inventory_slots の slotAngle 省略・ポインタキャプチャ・hitSlop*scale・未使用文言と左利き文言の動的最適化', () => {
+    const project = createRichTestProject();
+    // スライダーを除外し、全部品 mirrorOnLeftHanded: true にし、水平インベントリスロット（slotAngle付き）と hitSlop付きボタンを追加
+    project.controls = project.controls
+      .filter((c) => c.type !== 'ui_slider')
+      .map((c) => ({ ...c, transform: { ...c.transform, mirrorOnLeftHanded: true } }));
+
+    project.controls[1].behavior = { holdable: true, hitSlop: 10 };
+    project.controls.push({
+      id: 'inv_bar',
+      type: 'ui_inventory_slots',
+      name: 'アイテムバー',
+      layer: 'center',
+      transform: { x: 0, y: -40, w: 220, h: 48, mirrorOnLeftHanded: true },
+      appearance: { shape: 'rect', label: 'INV' },
+      behavior: { slotLayout: 'horizontal', slotAngle: -30, visibleSlots: 4, maxSlots: 6, mirrorSlotOrder: false },
+      actions: { onTap: { type: 'select_inventory_slot' } },
+    });
+
+    const md = generateDesignSpecMarkdown(project);
+    const ch3 = md.split(CH3_HEADING)[1]?.split(CH4_HEADING)[0] ?? '';
+    const ch4 = md.split(CH4_HEADING)[1]?.split('## 5. ')[0] ?? '';
+    const ch6 = md.split(CH6_HEADING)[1]?.split(APPENDIX_ACTORS_HEADING)[0] ?? '';
+
+    // 1. 第3章: 水平配置時は slotAngle を省略し、hitSlop は明示設定されていれば出力する
+    expect(ch3).not.toContain('`slotAngle`: `-30`');
+    expect(ch3).toContain('`hitSlop`: `10`');
+
+    // 2. 第4章: ui_inventory_slots の slotAngle 適用条件と mirrorSlotOrder 規約
+    expect(ch4).toContain('`slotAngle` は `slotLayout` が `"diagonal"` または `"fan"` の場合のみ適用');
+    expect(ch4).toContain('`behavior.mirrorSlotOrder`');
+
+    // 3. 第4章: ui_move_stick の領域外ドラッグ時のポインタキャプチャと mag=1.0 クランプ
+    expect(ch4).toContain('ポインタを追従（キャプチャ）');
+    expect(ch4).toContain('`mag = 1.0`');
+
+    // 4. 第4章: ui_button の * scale 表記統一
+    expect(ch4).toContain('(r + hitSlop) * scale');
+    expect(ch4).toContain('(w + hitSlop * 2) * scale × (h + hitSlop * 2) * scale');
+
+    // 5. 未使用の onValueChange / スライダー文言が除外され、全件 mirrorOnLeftHanded=true 向けの文言になること
+    expect(ch4).not.toContain('onValueChange');
+    expect(ch4).not.toContain('スライダー');
+    expect(ch6).not.toContain('スライダー');
+    expect(ch6).toContain('全部品（`mirrorOnLeftHanded=true`）が左右反転規約通りに反転配置されること');
+    expect(ch6).not.toContain('`false` の部品は元の位置を維持すること');
+  });
+
+  test('notchPolicy:exclude の座標系・数式統一、孤立 stateMeta 除外、targetActorId の付録A分離を満たす', () => {
+    const project = createRichTestProject();
+    project.canvas.notchPolicy = 'exclude';
+    project.initialState = { inVehicle: false, leftHanded: false };
+    project.stateMeta = {
+      inVehicle: { owner: 'game' },
+      leftHanded: { owner: 'external' },
+      floatingStick: { owner: 'external' },
+      layoutVariant: { owner: 'external' },
+    };
+
+    const md = generateDesignSpecMarkdown(project);
+    const ch1 = md.split('## 1. 概要・キャンバス・座標規約')[1]?.split('## 2. ')[0] ?? '';
+    const ch3 = md.split(CH3_HEADING)[1]?.split(CH4_HEADING)[0] ?? '';
+    const ch4 = md.split(CH4_HEADING)[1]?.split('## 5. ')[0] ?? '';
+    const ch5 = md.split('## 5. ')[1]?.split(CH6_HEADING)[0] ?? '';
+    const ch6 = md.split(CH6_HEADING)[1]?.split(APPENDIX_ACTORS_HEADING)[0] ?? '';
+    const appendixA = md.split(APPENDIX_ACTORS_HEADING)[1]?.split(APPENDIX_JSON_HEADING_WITH_ACTORS)[0] ?? '';
+
+    // 1. 第1章: usableRect 基準 (0,0)-(760,440) で 42px シフトが混入しないこと
+    expect(ch1).toContain('`top-left`: `(0, 0)`');
+    expect(ch1).toContain('`left`: `(0, 440)`');
+    expect(ch1).toContain('`center`: `(380, 440)`');
+    expect(ch1).not.toContain('`(42, 0)`');
+    expect(ch1).toContain('usableW = realW - osNotch.left - osNotch.right');
+    expect(ch1).toContain('usableLeft = osNotch.left + extraSafe.left');
+
+    // 2. 第4章・第6章: osNotch 除外数式およびノッチ非侵入チェック
+    expect(ch4).toContain('usableW / W');
+    expect(ch6).toContain('ノッチ／ディスプレイカットアウト領域へ部品本体および `touchArea` が侵入しないこと');
+
+    // 3. 第4章手順6・第5章: 孤立 stateMeta キー (floatingStick, layoutVariant) が出力されないこと
+    expect(ch4).not.toContain('state.layoutVariant');
+    expect(ch4).not.toContain('state.floatingStick');
+    expect(ch5).toContain('`state.leftHanded`');
+    expect(ch5).not.toContain('`state.floatingStick`');
+    expect(ch5).not.toContain('`state.layoutVariant`');
+
+    // 4. 第3章から targetActorId が除外され、付録Aへ分離出力されること
+    expect(ch3).not.toContain('対象アクターID');
+    expect(appendixA).toContain('`stick_move`');
+    expect(appendixA).toContain('`player_1`');
   });
 });

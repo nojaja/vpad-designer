@@ -148,6 +148,7 @@ export interface ControlNode {
     cancelMode?: 'none' | 'center' | 'zone';
     // Button
     holdable?: boolean;
+    hitSlop?: number;            // タッチ開始ヒット領域の拡張量（論理px。既定: ui_button=6, ui_cancel_zone=12, 他=0）
     // Slider
     axis?: 'x' | 'y';
     fullRatio?: number;          // 例: 0.75（右端1/4で100%）
@@ -168,6 +169,7 @@ export interface ControlNode {
     maxSlots?: number;
     slotLayout?: 'horizontal' | 'diagonal' | 'fan';
     slotAngle?: number;
+    mirrorSlotOrder?: boolean;   // 左利き反転時に内部スロット並び順・横スワイプ方向も反転するか（既定 false）
     fanRadius?: number;
     fanStartAngle?: number;
     fanSweepAngle?: number;

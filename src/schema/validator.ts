@@ -173,6 +173,7 @@ function validateControl(control: unknown, index: number, errors: string[]): voi
     errors.push(`controls[${index}].type is invalid: ${String(control.type)}`);
   }
   validateControlLayerFields(control, index, errors);
+  validateControlBehaviorFields(control, index, errors);
   if (
     !isRecord(control.transform) ||
     typeof control.transform.x !== 'number' ||
@@ -204,6 +205,27 @@ function validateControlLayerFields(control: Record<string, unknown>, index: num
   }
   if (control.ignoreHudClearance !== undefined && typeof control.ignoreHudClearance !== 'boolean') {
     errors.push(`controls[${index}].ignoreHudClearance must be a boolean`);
+  }
+}
+
+/**
+ * 1. 処理名: コントロール挙動拡張属性検証
+ * 2. 処理概要: behavior.hitSlop および behavior.mirrorSlotOrder の型・値域妥当性を検証する
+ * 3. 実装理由: validateControl の認知的複雑度を抑えつつ新規拡張プロパティの不正値を検知するため
+ *
+ * @param control 検証対象のコントロールオブジェクト
+ * @param index 配列インデックス
+ * @param errors エラーメッセージ格納先配列
+ * @returns なし
+ */
+function validateControlBehaviorFields(control: Record<string, unknown>, index: number, errors: string[]): void {
+  if (!isRecord(control.behavior)) return;
+  const { hitSlop, mirrorSlotOrder } = control.behavior;
+  if (hitSlop !== undefined && (typeof hitSlop !== 'number' || !Number.isFinite(hitSlop) || hitSlop < 0)) {
+    errors.push(`controls[${index}].behavior.hitSlop must be a non-negative number`);
+  }
+  if (mirrorSlotOrder !== undefined && typeof mirrorSlotOrder !== 'boolean') {
+    errors.push(`controls[${index}].behavior.mirrorSlotOrder must be a boolean`);
   }
 }
 

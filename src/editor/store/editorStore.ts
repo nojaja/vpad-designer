@@ -407,6 +407,13 @@ export const useEditorStore = create<EditorStoreState>((set, get) => ({
     set((state) => {
       const next = cloneProject(state.draftDocument);
       next.initialState = { ...nextState };
+      if (next.stateMeta) {
+        for (const key of Object.keys(next.stateMeta)) {
+          if (!(key in next.initialState)) {
+            delete next.stateMeta[key];
+          }
+        }
+      }
       return commitDraft(state, next, true);
     }),
 
