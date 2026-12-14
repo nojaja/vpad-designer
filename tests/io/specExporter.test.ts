@@ -156,12 +156,16 @@ describe('specExporter', () => {
     const project = JSON.parse(fs.readFileSync(samplePath, 'utf-8')) as VPadProject;
     const md = generateDesignSpecMarkdown(project);
 
-    // 1. 第3章冒頭に表示レイヤー一覧テーブルが出力され、4レイヤーと visibleWhen が含まれること
+    // 1. 第3章冒頭に表示レイヤー一覧テーブルが出力され、4レイヤーのステートマシン参照が含まれること
     expect(md).toContain('### 表示レイヤー一覧');
-    expect(md).toContain('| `layer_default` | 基本レイヤー | 常時表示 |');
-    expect(md).toContain('| `layer_aim_sub` | サブスティックUI | `state.showAimStick` |');
-    expect(md).toContain('| `layer_onfoot` | 徒歩UI | `!state.inVehicle` |');
-    expect(md).toContain('| `layer_vehicle` | 車両UI | `state.inVehicle` |');
+    expect(md).toContain('| `layer_default` | 基本レイヤー | states: [`on_foot`, `in_vehicle`] |');
+    expect(md).toContain('| `layer_aim_sub` | サブスティックUI | states: [`on_foot`, `in_vehicle`] |');
+    expect(md).toContain('| `layer_onfoot` | 徒歩UI | states: [`on_foot`] |');
+    expect(md).toContain('| `layer_vehicle` | 車両UI | states: [`in_vehicle`] |');
+    expect(md).toContain('### UIレイアウト ワイヤーフレーム図 (SVG)');
+    expect(md).toContain('<svg xmlns="http://www.w3.org/2000/svg"');
+    expect(md).toContain('### ステートマシン定義（UI表示・アクター制御）');
+    expect(md).toContain('ステートマシン状態同期');
 
     // 2. 第3章の全12部品に配置アンカーと表示レイヤーが出力されていること
     const bodyBeforeAppendix = md.split(APPENDIX_ACTORS_HEADING)[0] ?? '';
@@ -169,9 +173,11 @@ describe('specExporter', () => {
     expect(layerLineMatches).toHaveLength(12);
     expect(bodyBeforeAppendix).not.toContain('editorVisible');
     expect(md).toContain('- **配置アンカー:** `left` (起点 `(0, 440)`)');
-    expect(md).toContain('- **表示レイヤー:** `layer_aim_sub` (サブスティックUI / 条件: `state.showAimStick`)');
-    expect(md).toContain('- **表示レイヤー:** `layer_onfoot` (徒歩UI / 条件: `!state.inVehicle`)');
-    expect(md).toContain('- **表示レイヤー:** `layer_vehicle` (車両UI / 条件: `state.inVehicle`)');
+    expect(md).toContain(
+      '- **表示レイヤー:** `layer_aim_sub` (サブスティックUI / 表示: states: [`on_foot`, `in_vehicle`])',
+    );
+    expect(md).toContain('- **表示レイヤー:** `layer_onfoot` (徒歩UI / 表示: states: [`on_foot`])');
+    expect(md).toContain('- **表示レイヤー:** `layer_vehicle` (車両UI / 表示: states: [`in_vehicle`])');
 
     // 3. 用語分離（「3レイヤー配置規約」「所属レイヤー起点」などの二重定義が残っていないこと）
     expect(md).not.toContain('3レイヤー配置規約');
@@ -271,7 +277,7 @@ describe('specExporter', () => {
     expect(ch5AndCh6).toContain('follow_direction');
     expect(ch5AndCh6).toContain('近接センサー判定結果');
     expect(ch5AndCh6).toContain('ゲーム側確定状態（SSOT）のUI反映');
-    expect(ch5AndCh6).toContain('state.inVehicle');
+    expect(ch5AndCh6).toContain('`on_foot`, `in_vehicle`');
   });
 
   test('ui_inventory_slots を含むプロジェクトではインベントリ標準挙動とゲーム→UIデータ供給要件が出力される', () => {
@@ -394,13 +400,20 @@ describe('specExporter', () => {
       inVehicle: { owner: 'game' },
       customSetting: { owner: 'external' },
     };
+    project.stateMachine = {
+      initialStateId: 'on_foot',
+      states: [
+        { id: 'on_foot', name: '徒歩' },
+        { id: 'in_vehicle', name: '乗車' },
+      ],
+    };
     project.layers = [
-      { id: 'layer_onfoot', name: '徒歩', visibleWhen: '!state.inVehicle' },
-      { id: 'layer_impossible', name: '不可レイヤー', visibleWhen: 'state.inVehicle && !state.inVehicle' },
+      { id: 'layer_onfoot', name: '徒歩', visibleInStates: ['on_foot'] },
+      { id: 'layer_impossible', name: '不可レイヤー', visibleInStates: ['never_state'] },
     ];
     project.controls[1].layerId = 'layer_onfoot';
     project.controls[1].stateOverrides = [
-      { when: STATE_IN_VEHICLE, patch: { 'appearance.label': 'DEAD' } },
+      { when: "state.currentState == 'in_vehicle'", patch: { 'appearance.label': 'DEAD' } },
       { when: 'state.customSetting', patch: { 'appearance.label': 'EXT' } },
     ];
 
@@ -411,8 +424,8 @@ describe('specExporter', () => {
     expect(ch5).toContain('外部設定状態の同期インターフェース');
     expect(ch5).toContain('`state.customSetting`');
     expect(ch6).toContain('### ⚠️ 到達不能のためテスト不可（データ要修正）');
-    expect(ch6).toContain('`btn_action`: 条件 `state.inVehicle`');
-    expect(ch6).not.toContain('- [ ] `btn_action`: 条件 `state.inVehicle` 成立時に');
+    expect(ch6).toContain("`btn_action`: 条件 `state.currentState == 'in_vehicle'`");
+    expect(ch6).not.toContain("- [ ] `btn_action`: 条件 `state.currentState == 'in_vehicle'` 成立時に");
     expect(ch6).toContain('`btn_action`: 条件 `state.customSetting` 成立時に');
     expect(ch6).not.toContain('- [ ] レイヤー `layer_impossible`');
   });

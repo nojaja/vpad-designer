@@ -132,9 +132,9 @@ describe('editorStore', () => {
     const newLayer = afterAdd[afterAdd.length - 1];
     expect(newLayer.name).toBe('車両レイヤー');
 
-    store.updateLayer(newLayer.id, { visibleWhen: 'state.inVehicle', editorVisible: false });
+    store.updateLayer(newLayer.id, { visibleInStates: ['in_vehicle'], editorVisible: false });
     const updatedLayer = (useEditorStore.getState().draftDocument.layers ?? []).find((l) => l.id === newLayer.id);
-    expect(updatedLayer?.visibleWhen).toBe('state.inVehicle');
+    expect(updatedLayer?.visibleInStates).toEqual(['in_vehicle']);
     expect(updatedLayer?.editorVisible).toBe(false);
 
     store.selectLayer(newLayer.id);

@@ -36,6 +36,13 @@ function createBaseProject(): VPadProject {
       safeArea: { top: 10, right: 14, bottom: 10, left: 14 },
       hudClearanceZones: [{ x: 0, y: 0, w: 760, h: 52 }],
     },
+    stateMachine: {
+      initialStateId: 'on_foot',
+      states: [
+        { id: 'on_foot', name: '徒歩' },
+        { id: 'in_vehicle', name: '乗車' },
+      ],
+    },
     initialState: {
       inVehicle: false,
       leftHanded: false,
@@ -43,7 +50,7 @@ function createBaseProject(): VPadProject {
     },
     layers: [
       { id: 'layer_default', name: '基本', editorVisible: true },
-      { id: 'layer_onfoot', name: '徒歩', visibleWhen: '!state.inVehicle', editorVisible: true },
+      { id: 'layer_onfoot', name: '徒歩', visibleInStates: ['on_foot'], editorVisible: true },
     ],
     actors: [],
     controls: [],
@@ -81,7 +88,7 @@ describe('lintProject', () => {
         layer: 'right',
         layerId: 'layer_onfoot',
         transform: { x: -120, y: -100, r: 24 },
-        stateOverrides: [{ when: 'state.inVehicle', patch: { 'appearance.label': 'HB' } }],
+        stateOverrides: [{ when: "state.currentState == 'in_vehicle'", patch: { 'appearance.label': 'HB' } }],
       }),
     );
 
@@ -89,7 +96,7 @@ describe('lintProject', () => {
     const issue = report.issues.find((i) => i.ruleId === 'unreachable-state-override' && i.controlId === 'gp_jump');
     expect(issue).toBeDefined();
     expect(issue?.severity).toBe('warning');
-    expect(issue?.condition).toContain('state.inVehicle');
+    expect(issue?.condition).toContain('in_vehicle');
     expect(issue?.hint.length).toBeGreaterThan(0);
   });
 
@@ -279,13 +286,13 @@ describe('lintProject', () => {
     project.layers?.push({
       id: 'layer_dead',
       name: '到達不能レイヤー',
-      visibleWhen: "state.layoutVariant == 'desktop'",
+      visibleInStates: ['desktop_only'],
     });
     project.controls.push(
       makeButton('btn_test', {
         layerId: 'layer_onfoot',
         visibleWhen: 'state.externalOpt',
-        stateOverrides: [{ when: '!state.inVehicle', patch: { 'appearance.label': 'WALK' } }],
+        stateOverrides: [{ when: "state.currentState == 'on_foot'", patch: { 'appearance.label': 'WALK' } }],
         actions: { onPress: { type: 'toggle_vehicle' } },
       }),
     );
@@ -314,5 +321,22 @@ describe('lintProject', () => {
       expect(issue.message).toMatch(/約\d+px重なっています/);
       expect(issue.message).not.toContain('上での touchArea');
     }
+  });
+
+  it('ステートマシンに存在しないステートIDをレイヤーやアクターが参照している場合 undefined-reference を検知する', () => {
+    const project = createBaseProject();
+    project.stateMachine = {
+      initialStateId: 'on_foot',
+      states: [{ id: 'on_foot', name: '徒歩' }],
+    };
+    project.layers = [{ id: 'l1', name: 'L1', visibleInStates: ['missing_state'] }];
+    project.actors = [
+      { id: 'a1', type: 'actor_vehicle', name: 'Car', x: 100, y: 100, controllableInStates: ['bad_state'], props: {} },
+    ];
+
+    const report = lintProject(project);
+    const issues = report.issues.filter((i) => i.ruleId === 'undefined-reference');
+    expect(issues.some((i) => i.layerId === 'l1')).toBe(true);
+    expect(issues.some((i) => i.message.includes('a1'))).toBe(true);
   });
 });

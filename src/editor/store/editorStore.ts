@@ -17,6 +17,7 @@ import type {
   UILayer,
   VPadCanvasConfig,
   VPadProject,
+  VPadStateMachine,
 } from '../../schema/types.ts';
 import type { VPadClipboardPayload } from '../clipboard.ts';
 
@@ -58,11 +59,16 @@ export interface EditorStoreState {
   displayOptions: EditorDisplayOptions;
   selection: EditorSelection;
   activeLayerId: string;
+  activePreviewStateId: string;
   past: VPadProject[];
   future: VPadProject[];
   toastMessage: string | null;
   loadProject: (project: VPadProject) => void;
   selectLayer: (layerId: string) => void;
+  setPreviewStateId: (stateId: string) => void;
+  updateStateMachine: (stateMachine: VPadStateMachine | undefined) => void;
+  addStateMachineState: (name?: string) => void;
+  removeStateMachineState: (stateId: string) => void;
   addLayer: (name?: string) => void;
   updateLayer: (layerId: string, patch: Partial<UILayer>) => void;
   deleteLayer: (layerId: string) => void;
@@ -276,6 +282,7 @@ export const useEditorStore = create<EditorStoreState>((set, get) => ({
   displayOptions: { showGrid: true, showThumbZone: true, showAnnotations: true, showHud: true, showNotch: true },
   selection: { kind: 'canvas' },
   activeLayerId: DEFAULT_LAYER_ID,
+  activePreviewStateId: '',
   past: [],
   future: [],
   toastMessage: null,
@@ -287,12 +294,64 @@ export const useEditorStore = create<EditorStoreState>((set, get) => ({
       isRunning: false,
       selection: { kind: 'canvas' },
       activeLayerId: normalized.layers?.[0]?.id ?? DEFAULT_LAYER_ID,
+      activePreviewStateId: normalized.stateMachine?.initialStateId ?? '',
       past: [],
       future: [],
     });
   },
 
   selectLayer: (layerId) => set({ activeLayerId: layerId }),
+
+  setPreviewStateId: (stateId) => set({ activePreviewStateId: stateId }),
+
+  updateStateMachine: (stateMachine) =>
+    set((state) => {
+      const next = cloneProject(state.draftDocument);
+      next.stateMachine = stateMachine;
+      const nextPreviewId = stateMachine?.initialStateId ?? '';
+      return { ...commitDraft(state, next, true), activePreviewStateId: nextPreviewId };
+    }),
+
+  addStateMachineState: (name) =>
+    set((state) => {
+      const next = cloneProject(state.draftDocument);
+      const current = next.stateMachine ?? { initialStateId: '', states: [] };
+      const idx = current.states.length + 1;
+      const id = `state_${Date.now().toString(36)}_${idx}`;
+      const nextStates = [...current.states, { id, name: name?.trim() || `状態 ${idx}` }];
+      next.stateMachine = {
+        initialStateId: current.initialStateId || id,
+        states: nextStates,
+      };
+      return {
+        ...commitDraft(state, next, true),
+        activePreviewStateId: state.activePreviewStateId || next.stateMachine.initialStateId,
+      };
+    }),
+
+  removeStateMachineState: (stateId) =>
+    set((state) => {
+      const next = cloneProject(state.draftDocument);
+      if (!next.stateMachine) return {};
+      const remaining = next.stateMachine.states.filter((s) => s.id !== stateId);
+      if (remaining.length === 0) {
+        next.stateMachine = undefined;
+        return { ...commitDraft(state, next, true), activePreviewStateId: '' };
+      }
+      const nextInitial =
+        next.stateMachine.initialStateId === stateId ? remaining[0].id : next.stateMachine.initialStateId;
+      next.stateMachine = { initialStateId: nextInitial, states: remaining };
+      next.layers = next.layers?.map((l) => ({
+        ...l,
+        visibleInStates: l.visibleInStates?.filter((id) => id !== stateId),
+      }));
+      next.actors = next.actors.map((a) => ({
+        ...a,
+        visibleInStates: a.visibleInStates?.filter((id) => id !== stateId),
+        controllableInStates: a.controllableInStates?.filter((id) => id !== stateId),
+      }));
+      return { ...commitDraft(state, next, true), activePreviewStateId: nextInitial };
+    }),
 
   addLayer: (name) =>
     set((state) => {

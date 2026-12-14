@@ -50,7 +50,13 @@
         "autoAttackMode": "on_stop",
         "autoAttackRange": 280,
         "autoAttackCooldown": 0.28
-      }
+      },
+      "visibleInStates": [
+        "default"
+      ],
+      "controllableInStates": [
+        "default"
+      ]
     },
     {
       "id": "enemy_1",
@@ -62,7 +68,10 @@
         "maxHp": 60,
         "patrolSpeed": 48,
         "respawn": true
-      }
+      },
+      "visibleInStates": [
+        "default"
+      ]
     },
     {
       "id": "enemy_2",
@@ -74,7 +83,10 @@
         "maxHp": 60,
         "patrolSpeed": 42,
         "respawn": true
-      }
+      },
+      "visibleInStates": [
+        "default"
+      ]
     }
   ],
   "controls": [
@@ -111,7 +123,8 @@
           "type": "move"
         }
       },
-      "layer": "center"
+      "layer": "center",
+      "layerId": "layer_default"
     },
     {
       "id": "oh_ult",
@@ -138,7 +151,27 @@
           "type": "ult_burst"
         }
       },
-      "layer": "right"
+      "layer": "right",
+      "layerId": "layer_default"
+    }
+  ],
+  "stateMachine": {
+    "initialStateId": "default",
+    "states": [
+      {
+        "id": "default",
+        "name": "通常"
+      }
+    ]
+  },
+  "layers": [
+    {
+      "id": "layer_default",
+      "name": "基本レイヤー",
+      "visibleInStates": [
+        "default"
+      ],
+      "editorVisible": true
     }
   ]
 }

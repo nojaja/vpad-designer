@@ -321,4 +321,9 @@ export const ACTION_IO_SPECS: Record<ActionType, ActionIOSpec> = {
     payload: '`params: { key: string, values: (boolean | number | string)[] }`',
     notes: '候補リストから次の値へ循環切替',
   },
+  transition_state: {
+    timing: TIMING_PRESS_ONCE,
+    payload: '`params: { targetStateId?: string, toggleStates?: [string, string] }`',
+    notes: 'ステートマシンの現在状態を遷移させ、対応する表示レイヤー・操作対象アクターを切り替える',
+  },
 };

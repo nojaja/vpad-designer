@@ -260,6 +260,10 @@ function collectProjectAxes(project: VPadProject): {
   const valueHints = new Map<string, Set<StatePrimitive>>();
   const nearKeys = new Set<string>();
 
+  for (const st of project.stateMachine?.states ?? []) {
+    addHintValue(valueHints, 'currentState', st.id);
+  }
+
   for (const [k, v] of Object.entries(project.initialState)) {
     addHintValue(valueHints, k, v);
     if (typeof v === 'boolean') {
@@ -267,9 +271,6 @@ function collectProjectAxes(project: VPadProject): {
     }
   }
 
-  for (const layer of project.layers ?? []) {
-    scanExpressionHints(layer.visibleWhen, referencedKeys, valueHints, nearKeys);
-  }
   for (const ctrl of project.controls) {
     scanControlExpressions(ctrl, referencedKeys, valueHints, nearKeys);
   }
@@ -487,7 +488,8 @@ function applyMatchingOverrides(ctrl: ControlNode, env: StateEnv): void {
 function isVisibleInEnv(rawCtrl: ControlNode, layerMap: Map<string, UILayer>, env: StateEnv): boolean {
   if (rawCtrl.visible === false) return false;
   const layer = rawCtrl.layerId ? layerMap.get(rawCtrl.layerId) : undefined;
-  if (layer?.visibleWhen && !safeEvalExpr(layer.visibleWhen, env)) return false;
+  const curState = typeof env.state.currentState === 'string' ? env.state.currentState : undefined;
+  if (layer?.visibleInStates?.length && curState && !layer.visibleInStates.includes(curState)) return false;
   if (rawCtrl.visibleWhen && !safeEvalExpr(rawCtrl.visibleWhen, env)) return false;
   return true;
 }
@@ -622,6 +624,32 @@ function computeBodyOverlapPx(a: ControlGeometry, b: ControlGeometry): number {
  * @param localEnvs 局所状態環境配列
  * @returns 到達可能であれば true
  */
+/**
+ * 1. 処理名: レイヤーステート一致判定ヘルパー
+ * 2. 処理概要: 状態環境内の currentState がレイヤーの visibleInStates に含まれるか判定する
+ * 3. 実装理由: isRuleReachable と isRuleAlwaysTrue の複雑度を抑え一貫したステート判定を行うため
+ *
+ * @param layer 対象レイヤー
+ * @param env 状態環境
+ * @returns 一致する場合 true
+ */
+function isLayerStateMatched(layer: UILayer | undefined, env: StateEnv): boolean {
+  if (!layer?.visibleInStates?.length) return true;
+  const curState = typeof env.state.currentState === 'string' ? env.state.currentState : undefined;
+  return !curState || layer.visibleInStates.includes(curState);
+}
+
+/**
+ * 1. 処理名: ルール到達可能性判定ヘルパー
+ * 2. 処理概要: 局所状態環境のいずれかで部品表示条件と上書き条件が同時に成立するか判定する
+ * 3. 実装理由: checkUnreachableOverrides の認知的複雑度を10以下に抑えるため
+ *
+ * @param ctrl 対象コントロール
+ * @param layer 所属レイヤー
+ * @param ruleWhen 上書き条件式
+ * @param localEnvs 局所状態環境配列
+ * @returns 到達可能であれば true
+ */
 function isRuleReachable(
   ctrl: ControlNode,
   layer: UILayer | undefined,
@@ -629,7 +657,7 @@ function isRuleReachable(
   localEnvs: StateEnv[],
 ): boolean {
   return localEnvs.some((env) => {
-    if (layer?.visibleWhen && !safeEvalExpr(layer.visibleWhen, env)) return false;
+    if (!isLayerStateMatched(layer, env)) return false;
     if (ctrl.visibleWhen && !safeEvalExpr(ctrl.visibleWhen, env)) return false;
     return safeEvalExpr(ruleWhen, env);
   });
@@ -654,7 +682,7 @@ function isRuleAlwaysTrue(
 ): boolean {
   let visibleCount = 0;
   for (const env of localEnvs) {
-    if (layer?.visibleWhen && !safeEvalExpr(layer.visibleWhen, env)) continue;
+    if (!isLayerStateMatched(layer, env)) continue;
     if (ctrl.visibleWhen && !safeEvalExpr(ctrl.visibleWhen, env)) continue;
     visibleCount += 1;
     if (!safeEvalExpr(ruleWhen, env)) return false;
@@ -680,8 +708,8 @@ function checkSingleControlOverrides(
   issues: LintIssue[],
 ): void {
   const localEnvs = buildLocalEnvsForControl(ctrl, layer, initialState);
-  const hint = layer?.visibleWhen
-    ? `所属レイヤー条件 "${layer.visibleWhen}" と両立するよう条件を見直すか、不要な上書きルールを削除してください。`
+  const hint = layer?.visibleInStates?.length
+    ? `所属レイヤーのステート [${layer.visibleInStates.join(', ')}] と両立するよう条件を見直すか、不要な上書きルールを削除してください。`
     : '部品の visibleWhen 条件と矛盾しないよう見直すか、不要な上書きルールを削除してください。';
 
   for (const rule of ctrl.stateOverrides ?? []) {
@@ -746,7 +774,9 @@ function buildLocalEnvsForControl(
   const hints = new Map<string, Set<StatePrimitive>>();
   const nearKeys = new Set<string>();
 
-  scanExpressionHints(layer?.visibleWhen, keys, hints, nearKeys);
+  for (const sid of layer?.visibleInStates ?? []) {
+    addHintValue(hints, 'currentState', sid);
+  }
   scanExpressionHints(ctrl.visibleWhen, keys, hints, nearKeys);
   for (const rule of ctrl.stateOverrides ?? []) {
     scanExpressionHints(rule.when, keys, hints, nearKeys);
@@ -1294,12 +1324,82 @@ function emitOverlapIssues(
  * @param issues 指摘事項追加先配列
  * @returns なし
  */
-function checkUndefinedReferences(project: VPadProject, layerMap: Map<string, UILayer>, issues: LintIssue[]): void {
-  const stateKeys = new Set(Object.keys(project.initialState));
+/**
+ * 1. 処理名: ステートID配列検証ヘルパー
+ * 2. 処理概要: 指定されたステートID配列に未定義IDが含まれていないか検証する
+ * 3. 実装理由: checkStateMachineReferences の認知的複雑度を10以下に抑えるため
+ *
+ * @param stateIds 検証対象ステートID配列
+ * @param validStates 有効ステートID集合
+ * @param refLabel 指摘メッセージ用対象名
+ * @param layerId レイヤーID（任意）
+ * @param issues 指摘事項追加先配列
+ * @returns なし
+ */
+function checkStateIdArrayRefs(
+  stateIds: string[] | undefined,
+  validStates: Set<string>,
+  refLabel: string,
+  layerId: string | undefined,
+  issues: LintIssue[],
+): void {
+  for (const sid of stateIds ?? []) {
+    if (!validStates.has(sid)) {
+      issues.push({
+        ruleId: RULE_UNDEF,
+        severity: 'error',
+        layerId,
+        message: `${refLabel} が参照するステート "${sid}" が stateMachine.states に存在しません。`,
+        hint: 'stateMachine.states に定義されている有効なステートIDへ修正してください。',
+      });
+    }
+  }
+}
+
+/**
+ * 1. 処理名: ステートマシン参照整合性検証ヘルパー
+ * 2. 処理概要: レイヤー・アクターが参照するステートIDが stateMachine.states に存在するか検証する
+ * 3. 実装理由: 存在しないステートID参照による表示漏れ・遷移失敗を設計段階で検知するため
+ *
+ * @param project 対象プロジェクト
+ * @param issues 指摘事項追加先配列
+ * @returns なし
+ */
+function checkStateMachineReferences(project: VPadProject, issues: LintIssue[]): void {
+  const validStates = new Set((project.stateMachine?.states ?? []).map((s) => s.id));
+  if (validStates.size === 0) return;
 
   for (const layer of project.layers ?? []) {
-    checkExprStateKeys(layer.visibleWhen, stateKeys, { layerId: layer.id }, issues);
+    checkStateIdArrayRefs(
+      layer.visibleInStates,
+      validStates,
+      `レイヤー "${layer.id}" の visibleInStates`,
+      layer.id,
+      issues,
+    );
   }
+  for (const actor of project.actors) {
+    checkStateIdArrayRefs(actor.visibleInStates, validStates, `アクター "${actor.id}"`, undefined, issues);
+    checkStateIdArrayRefs(actor.controllableInStates, validStates, `アクター "${actor.id}"`, undefined, issues);
+  }
+}
+
+/**
+ * 1. 処理名: ルール6 未定義参照・孤立定義検知
+ * 2. 処理概要: 存在しない layerId 参照・ステートID参照および initialState 未定義の state.* キー参照を検知する
+ * 3. 実装理由: ランタイムや設計書での状態不整合・表示漏れを未然に防ぐため
+ *
+ * @param project 対象プロジェクト
+ * @param layerMap レイヤーIDマップ
+ * @param issues 指摘事項追加先配列
+ * @returns なし
+ */
+function checkUndefinedReferences(project: VPadProject, layerMap: Map<string, UILayer>, issues: LintIssue[]): void {
+  const stateKeys = new Set(Object.keys(project.initialState));
+  if (project.stateMachine && project.stateMachine.states.length > 0) {
+    stateKeys.add('currentState');
+  }
+  checkStateMachineReferences(project, issues);
 
   for (const ctrl of project.controls) {
     if (ctrl.layerId && !layerMap.has(ctrl.layerId)) {
@@ -1427,6 +1527,57 @@ function collectExprStateKeys(expr: string | undefined, referencedKeys: Set<stri
 }
 
 /**
+ * 1. 処理名: ステート遷移アクションパラメータ記録ヘルパー
+ * 2. 処理概要: transition_state の targetStateId / toggleStates を到達可能ステートドメインへ記録する
+ * 3. 実装理由: recordTriggeredBinding の認知的複雑度を10以下に抑えるため
+ *
+ * @param binding transition_state バインディング
+ * @param triggeredKeys トリガー済みキー集合
+ * @param reachableValues 到達可能値マップ
+ * @returns なし
+ */
+function recordTransitionStateBinding(
+  binding: ActionBinding,
+  triggeredKeys: Set<string>,
+  reachableValues: Map<string, Set<StatePrimitive>>,
+): void {
+  triggeredKeys.add('currentState');
+  addPrimitiveHint(reachableValues, 'currentState', binding.params?.targetStateId);
+  if (Array.isArray(binding.params?.toggleStates)) {
+    for (const sid of binding.params.toggleStates) {
+      addPrimitiveHint(reachableValues, 'currentState', sid);
+    }
+  }
+}
+
+/**
+ * 1. 処理名: 汎用状態変更アクション記録ヘルパー
+ * 2. 処理概要: toggle_state / set_state / cycle_state の到達可能値を記録する
+ * 3. 実装理由: recordTriggeredBinding の認知的複雑度を10以下に抑えるため
+ *
+ * @param binding 状態変更アクション定義
+ * @param key 対象状態キー
+ * @param reachableValues 到達可能値マップ
+ * @returns なし
+ */
+function recordMutatingStateBinding(
+  binding: ActionBinding,
+  key: string,
+  reachableValues: Map<string, Set<StatePrimitive>>,
+): void {
+  if (binding.type === 'toggle_state') {
+    addHintValue(reachableValues, key, false);
+    addHintValue(reachableValues, key, true);
+  } else if (binding.type === 'set_state') {
+    addPrimitiveHint(reachableValues, key, binding.params?.value);
+  } else if (binding.type === 'cycle_state' && Array.isArray(binding.params?.values)) {
+    for (const v of binding.params.values) {
+      addPrimitiveHint(reachableValues, key, v);
+    }
+  }
+}
+
+/**
  * 1. 処理名: アクションによる状態変更記録ヘルパー
  * 2. 処理概要: 1つの ActionBinding が変更しうる状態キーと到達可能値を記録する
  * 3. 実装理由: UI内トリガーの有無と到達可能状態ドメインを正確に把握するため
@@ -1442,6 +1593,10 @@ function recordTriggeredBinding(
   reachableValues: Map<string, Set<StatePrimitive>>,
 ): void {
   if (!binding) return;
+  if (binding.type === 'transition_state') {
+    recordTransitionStateBinding(binding, triggeredKeys, reachableValues);
+    return;
+  }
   const builtinKey = BUILTIN_STATE_ACTIONS[binding.type];
   if (builtinKey) {
     triggeredKeys.add(builtinKey);
@@ -1453,16 +1608,7 @@ function recordTriggeredBinding(
   const key = binding.params?.key;
   if (typeof key !== 'string' || key.length === 0) return;
   triggeredKeys.add(key);
-  if (binding.type === 'toggle_state') {
-    addHintValue(reachableValues, key, false);
-    addHintValue(reachableValues, key, true);
-  } else if (binding.type === 'set_state') {
-    addPrimitiveHint(reachableValues, key, binding.params?.value);
-  } else if (binding.type === 'cycle_state' && Array.isArray(binding.params?.values)) {
-    for (const v of binding.params.values) {
-      addPrimitiveHint(reachableValues, key, v);
-    }
-  }
+  recordMutatingStateBinding(binding, key, reachableValues);
 }
 
 /**
@@ -1510,6 +1656,11 @@ function collectStateUsage(project: VPadProject): StateUsageSummary {
     reachableValues: new Map<string, Set<StatePrimitive>>(),
   };
 
+  if (project.stateMachine?.initialStateId) {
+    addHintValue(usage.reachableValues, 'currentState', project.stateMachine.initialStateId);
+    usage.triggeredKeys.add('currentState');
+    usage.referencedKeys.add('currentState');
+  }
   for (const [k, v] of Object.entries(project.initialState)) {
     addHintValue(usage.reachableValues, k, v);
   }
@@ -1517,9 +1668,6 @@ function collectStateUsage(project: VPadProject): StateUsageSummary {
     if (meta.owner === 'game' || meta.owner === 'external') {
       usage.externallyManagedKeys.add(k);
     }
-  }
-  for (const layer of project.layers ?? []) {
-    collectExprStateKeys(layer.visibleWhen, usage.referencedKeys);
   }
   for (const ctrl of project.controls) {
     collectControlStateUsage(ctrl, usage);
@@ -1603,16 +1751,19 @@ function checkUnusedAndUntriggeredStates(project: VPadProject, usage: StateUsage
  */
 function checkUnreachableLayers(project: VPadProject, reachableEnvs: StateEnv[], issues: LintIssue[]): void {
   for (const layer of project.layers ?? []) {
-    if (!layer.visibleWhen) continue;
-    const expr = layer.visibleWhen;
-    if (!reachableEnvs.some((env) => safeEvalExpr(expr, env))) {
+    if (!layer.visibleInStates?.length) continue;
+    const states = layer.visibleInStates;
+    const reachable = reachableEnvs.some(
+      (env) => typeof env.state.currentState === 'string' && states.includes(env.state.currentState),
+    );
+    if (!reachable) {
       issues.push({
         ruleId: RULE_UNREACHABLE_LAYER,
         severity: 'warning',
         layerId: layer.id,
-        condition: expr,
-        message: `表示レイヤー "${layer.id}" (${layer.name}) の表示条件 "${expr}" は到達不能で一度も真になりません。`,
-        hint: 'initialState・状態変更トリガー・条件式の整合性を確認してください。',
+        condition: `states: [${states.join(', ')}]`,
+        message: `表示レイヤー "${layer.id}" (${layer.name}) が参照するステート [${states.join(', ')}] は到達不能です。`,
+        hint: 'stateMachine の遷移アクションまたは visibleInStates の設定を確認してください。',
       });
     }
   }

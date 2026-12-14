@@ -45,7 +45,17 @@
         "maxHp": 100,
         "maxAmmo": 30,
         "initialUlt": 100
-      }
+      },
+      "visibleInStates": [
+        "normal",
+        "near_chest",
+        "ult_ready"
+      ],
+      "controllableInStates": [
+        "normal",
+        "near_chest",
+        "ult_ready"
+      ]
     },
     {
       "id": "enemy_1",
@@ -57,7 +67,12 @@
         "maxHp": 60,
         "patrolSpeed": 45,
         "respawn": true
-      }
+      },
+      "visibleInStates": [
+        "normal",
+        "near_chest",
+        "ult_ready"
+      ]
     },
     {
       "id": "chest_1",
@@ -65,7 +80,12 @@
       "name": "宝箱",
       "x": 310,
       "y": 220,
-      "props": {}
+      "props": {},
+      "visibleInStates": [
+        "normal",
+        "near_chest",
+        "ult_ready"
+      ]
     }
   ],
   "controls": [
@@ -255,19 +275,45 @@
     {
       "id": "layer_default",
       "name": "基本レイヤー",
+      "visibleInStates": [
+        "normal",
+        "near_chest",
+        "ult_ready"
+      ],
       "editorVisible": true
     },
     {
       "id": "layer_chest_near",
       "name": "宝箱接近UI",
-      "visibleWhen": "near('chest', 78)",
+      "visibleInStates": [
+        "near_chest"
+      ],
       "editorVisible": true
     },
     {
       "id": "layer_ult_ready",
       "name": "必殺ゲージ満タンUI",
-      "visibleWhen": "player.ultCharge >= 100",
+      "visibleInStates": [
+        "ult_ready"
+      ],
       "editorVisible": true
     }
-  ]
+  ],
+  "stateMachine": {
+    "initialStateId": "normal",
+    "states": [
+      {
+        "id": "normal",
+        "name": "通常"
+      },
+      {
+        "id": "near_chest",
+        "name": "宝箱接近"
+      },
+      {
+        "id": "ult_ready",
+        "name": "ULT満タン"
+      }
+    ]
+  }
 }

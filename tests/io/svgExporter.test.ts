@@ -1,0 +1,80 @@
+import { describe, expect, test } from 'vitest';
+import { generateControlsSvg } from '../../src/io/svgExporter.ts';
+import { createEmptyProject } from '../../src/schema/presets.ts';
+import type { VPadProject } from '../../src/schema/types.ts';
+
+describe('svgExporter', () => {
+  test('グリッド・サムゾーン・設計注釈・HUD・ノッチ・ダミーアクターを除外したUIのみのSVGを生成する', () => {
+    const base = createEmptyProject();
+    const project: VPadProject = {
+      ...base,
+      stateMachine: {
+        initialStateId: 'on_foot',
+        states: [
+          { id: 'on_foot', name: '徒歩' },
+          { id: 'in_vehicle', name: '乗車' },
+        ],
+      },
+      layers: [
+        { id: 'layer_default', name: '基本' },
+        { id: 'layer_vehicle', name: '車両', visibleInStates: ['in_vehicle'] },
+      ],
+      actors: [
+        {
+          id: 'actor_should_exclude',
+          type: 'actor_enemy',
+          name: '除外対象アクター',
+          x: 200,
+          y: 200,
+          props: {},
+        },
+      ],
+      controls: [
+        {
+          id: 'ctrl_move',
+          type: 'ui_move_stick',
+          name: '移動',
+          layer: 'left',
+          layerId: 'layer_default',
+          transform: { x: 112, y: -104, r: 56, knobR: 23 },
+          appearance: { shape: 'circle', label: 'MOVE', annotation: 'ANNOTATION_MUST_NOT_APPEAR' },
+          actions: {},
+        },
+        {
+          id: 'ctrl_hud',
+          type: 'ui_hud',
+          name: '除外対象HUD',
+          layer: 'top-center',
+          layerId: 'layer_default',
+          transform: { x: 0, y: 24, w: 200, h: 32 },
+          appearance: { shape: 'rect', label: 'HUD_MUST_NOT_APPEAR' },
+          actions: {},
+        },
+        {
+          id: 'ctrl_gas',
+          type: 'ui_slider',
+          name: 'アクセル',
+          layer: 'right',
+          layerId: 'layer_vehicle',
+          transform: { x: -118, y: -60, w: 180, h: 34 },
+          appearance: { shape: 'pill', label: 'GAS' },
+          actions: {},
+        },
+      ],
+    };
+
+    const svgOnFoot = generateControlsSvg(project);
+    expect(svgOnFoot).toContain('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 440"');
+    expect(svgOnFoot).toContain('id="ctrl_move"');
+    expect(svgOnFoot).toContain('MOVE');
+    expect(svgOnFoot).not.toContain('ANNOTATION_MUST_NOT_APPEAR');
+    expect(svgOnFoot).not.toContain('HUD_MUST_NOT_APPEAR');
+    expect(svgOnFoot).not.toContain('ctrl_hud');
+    expect(svgOnFoot).not.toContain('actor_should_exclude');
+    expect(svgOnFoot).not.toContain('ctrl_gas');
+
+    const svgVehicle = generateControlsSvg(project, 'in_vehicle');
+    expect(svgVehicle).toContain('id="ctrl_gas"');
+    expect(svgVehicle).toContain('GAS');
+  });
+});

@@ -33,7 +33,6 @@
   },
   "initialState": {
     "leftHanded": false,
-    "buildMode": false,
     "autoMode": false,
     "stealth": false
   },
@@ -48,7 +47,15 @@
         "speed": 180,
         "maxHp": 100,
         "maxAmmo": 20
-      }
+      },
+      "visibleInStates": [
+        "on_foot",
+        "build_mode"
+      ],
+      "controllableInStates": [
+        "on_foot",
+        "build_mode"
+      ]
     },
     {
       "id": "res_tree",
@@ -60,7 +67,11 @@
         "resourceKind": "tree",
         "maxHp": 50,
         "respawn": true
-      }
+      },
+      "visibleInStates": [
+        "on_foot",
+        "build_mode"
+      ]
     },
     {
       "id": "res_rock",
@@ -72,7 +83,11 @@
         "resourceKind": "rock",
         "maxHp": 70,
         "respawn": true
-      }
+      },
+      "visibleInStates": [
+        "on_foot",
+        "build_mode"
+      ]
     }
   ],
   "controls": [
@@ -190,12 +205,18 @@
       },
       "actions": {
         "onPress": {
-          "type": "toggle_build_mode"
+          "type": "transition_state",
+          "params": {
+            "toggleStates": [
+              "on_foot",
+              "build_mode"
+            ]
+          }
         }
       },
       "stateOverrides": [
         {
-          "when": "state.buildMode",
+          "when": "state.currentState == 'build_mode'",
           "patch": {
             "appearance.label": "建築:ON",
             "appearance.active": true
@@ -381,19 +402,40 @@
     {
       "id": "layer_default",
       "name": "基本レイヤー",
+      "visibleInStates": [
+        "on_foot",
+        "build_mode"
+      ],
       "editorVisible": true
     },
     {
       "id": "layer_combat",
       "name": "通常・採取UI",
-      "visibleWhen": "!state.buildMode",
+      "visibleInStates": [
+        "on_foot"
+      ],
       "editorVisible": true
     },
     {
       "id": "layer_build",
       "name": "建築UI",
-      "visibleWhen": "state.buildMode",
+      "visibleInStates": [
+        "build_mode"
+      ],
       "editorVisible": true
     }
-  ]
+  ],
+  "stateMachine": {
+    "initialStateId": "on_foot",
+    "states": [
+      {
+        "id": "on_foot",
+        "name": "徒歩・採取"
+      },
+      {
+        "id": "build_mode",
+        "name": "建築モード"
+      }
+    ]
+  }
 }

@@ -454,7 +454,8 @@ function buildWireframeCar(
  */
 function buildActorEntities(scene: THREE.Scene, runtime: VPadRuntime, cache: TextTextureCache): void {
   for (const actor of runtime.actors) {
-    if ((actor.type === 'actor_enemy' || actor.type === 'actor_resource') && actor.hp <= 0) continue;
+    const isDepleted = (actor.type === 'actor_enemy' || actor.type === 'actor_resource') && actor.hp <= 0;
+    if (!runtime.isActorVisible(actor) || isDepleted) continue;
     if (actor.type === 'actor_vehicle') {
       if (!runtime.player.inVehicle) {
         buildWireframeCar(scene, actor.x, actor.y, actor.angle, false, cache);

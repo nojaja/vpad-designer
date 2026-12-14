@@ -46,7 +46,13 @@
         "maxAmmo": 16,
         "autoAttackMode": "in_vision_cone",
         "autoAttackCooldown": 0.25
-      }
+      },
+      "visibleInStates": [
+        "default"
+      ],
+      "controllableInStates": [
+        "default"
+      ]
     },
     {
       "id": "enemy_1",
@@ -58,7 +64,10 @@
         "maxHp": 60,
         "patrolSpeed": 45,
         "respawn": true
-      }
+      },
+      "visibleInStates": [
+        "default"
+      ]
     }
   ],
   "controls": [
@@ -92,7 +101,8 @@
           "type": "move"
         }
       },
-      "layer": "left"
+      "layer": "left",
+      "layerId": "layer_default"
     },
     {
       "id": "vs_cone",
@@ -121,7 +131,8 @@
           "type": "rotate_vision"
         }
       },
-      "layer": "right"
+      "layer": "right",
+      "layerId": "layer_default"
     },
     {
       "id": "vs_skill",
@@ -143,7 +154,8 @@
           "type": "scan_vision"
         }
       },
-      "layer": "right"
+      "layer": "right",
+      "layerId": "layer_default"
     },
     {
       "id": "vs_heal",
@@ -165,7 +177,8 @@
           "type": "heal"
         }
       },
-      "layer": "right"
+      "layer": "right",
+      "layerId": "layer_default"
     },
     {
       "id": "vs_reload",
@@ -187,7 +200,8 @@
           "type": "reload"
         }
       },
-      "layer": "right"
+      "layer": "right",
+      "layerId": "layer_default"
     },
     {
       "id": "vs_pickup",
@@ -209,7 +223,27 @@
           "type": "cycle_weapon"
         }
       },
-      "layer": "right"
+      "layer": "right",
+      "layerId": "layer_default"
+    }
+  ],
+  "stateMachine": {
+    "initialStateId": "default",
+    "states": [
+      {
+        "id": "default",
+        "name": "通常"
+      }
+    ]
+  },
+  "layers": [
+    {
+      "id": "layer_default",
+      "name": "基本レイヤー",
+      "visibleInStates": [
+        "default"
+      ],
+      "editorVisible": true
     }
   ]
 }

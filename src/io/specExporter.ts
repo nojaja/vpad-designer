@@ -11,6 +11,7 @@ import type {
   VPadProject,
 } from '../schema/types.ts';
 import { ACTION_IO_SPECS, WIDGET_BEHAVIOR_SPECS } from './specDictionaries.ts';
+import { generateControlsSvg } from './svgExporter.ts';
 
 const SECTION_NONE = '（なし）';
 const TABLE_SEP_4COLS = '| :--- | :--- | :--- | :--- |';
@@ -235,11 +236,8 @@ function scanControlVariableReferences(ctrl: ControlNode, vars: Set<string>): vo
  * @param layers レイヤー配列
  * @returns 抽出された変数名セット
  */
-function collectReferencedVariables(controls: ControlNode[], layers: VPadProject['layers'] = []): Set<string> {
+function collectReferencedVariables(controls: ControlNode[]): Set<string> {
   const vars = new Set<string>();
-  for (const layer of layers ?? []) {
-    scanExpressionReferences(layer.visibleWhen, vars);
-  }
   for (const ctrl of controls) {
     scanControlVariableReferences(ctrl, vars);
   }
@@ -255,6 +253,7 @@ const STATE_ACTION_TYPES = new Set([
   'toggle_stealth',
   'toggle_auto',
   'open_options_menu',
+  'transition_state',
 ]);
 
 /**
@@ -347,6 +346,41 @@ function resolveStateOwnerLabel(project: VPadProject, key: string): string {
 }
 
 /**
+ * 1. 処理名: ステートマシン定義テーブル生成ヘルパー
+ * 2. 処理概要: project.stateMachine の状態一覧・表示レイヤー・表示/操作対象アクターをMarkdown化する
+ * 3. 実装理由: 第2章でコントローラ表示の前提となるゲーム側ステートマシン仕様を明文化するため
+ *
+ * @param project プロジェクトデータ
+ * @returns ステートマシンセクション行配列
+ */
+function buildStateMachineLines(project: VPadProject): string[] {
+  const sm = project.stateMachine;
+  if (!sm || sm.states.length === 0) return [];
+  const lines: string[] = [
+    '',
+    '### ステートマシン定義（UI表示・アクター制御）',
+    `- **初期ステート:** \`${sm.initialStateId}\``,
+    '',
+    '| ステートID | 名称 | 表示レイヤー | 操作対象ダミーアクター |',
+    TABLE_SEP_4COLS,
+  ];
+  for (const st of sm.states) {
+    const visibleLayers = (project.layers ?? [])
+      .filter((l) => !l.visibleInStates?.length || l.visibleInStates.includes(st.id))
+      .map((l) => `\`${l.id}\``)
+      .join(', ');
+    const controllableActors = project.actors
+      .filter((a) => a.controllableInStates?.includes(st.id))
+      .map((a) => `\`${a.id}\``)
+      .join(', ');
+    lines.push(
+      `| \`${st.id}\` | ${st.name}${st.id === sm.initialStateId ? ' (初期)' : ''} | ${visibleLayers || SECTION_NONE} | ${controllableActors || SECTION_NONE} |`,
+    );
+  }
+  return lines;
+}
+
+/**
  * 1. 処理名: セクション2（状態モデル・遷移）生成
  * 2. 処理概要: 初期状態定義・所有権(SSOT)・参照変数一覧・状態遷移トリガー表を出力する
  * 3. 実装理由: 状態フラグの初期値と変更契機・状態所有権の認識齟齬を防ぐため
@@ -355,7 +389,7 @@ function resolveStateOwnerLabel(project: VPadProject, key: string): string {
  * @returns セクションMarkdown文字列
  */
 function buildStateModelSection(project: VPadProject): string {
-  const referenced = collectReferencedVariables(project.controls, project.layers);
+  const referenced = collectReferencedVariables(project.controls);
   const transitions = collectStateTransitions(project.controls);
   const lines: string[] = ['## 2. 状態モデル・遷移', '', '### 初期状態（initialState）'];
 
@@ -371,6 +405,7 @@ function buildStateModelSection(project: VPadProject): string {
     }
   }
 
+  lines.push(...buildStateMachineLines(project));
   lines.push('', '### 条件式で参照される状態・プレイヤー変数');
   if (referenced.size === 0) {
     lines.push(`- ${SECTION_NONE}`);
@@ -406,8 +441,10 @@ function formatControlLayerInfo(layerId: string | undefined, layers: UILayer[]):
   if (!layerId) return '未指定 (常時表示)';
   const found = layers.find((l) => l.id === layerId);
   if (!found) return `\`${layerId}\` (未定義レイヤー)`;
-  const condition = found.visibleWhen ? `\`${found.visibleWhen}\`` : '常時表示';
-  return `\`${found.id}\` (${found.name} / 条件: ${condition})`;
+  const condition = found.visibleInStates?.length
+    ? `states: [${found.visibleInStates.map((s) => `\`${s}\``).join(', ')}]`
+    : '全ステート表示';
+  return `\`${found.id}\` (${found.name} / 表示: ${condition})`;
 }
 
 /**
@@ -547,10 +584,12 @@ function buildLayersTableLines(project: VPadProject): string[] {
     return lines;
   }
 
-  lines.push('| レイヤーID | 名称 | 表示条件 (`visibleWhen`) | 所属部品 |');
+  lines.push('| レイヤーID | 名称 | 表示ステート (`visibleInStates`) | 所属部品 |');
   lines.push(TABLE_SEP_4COLS);
   for (const layer of layers) {
-    const cond = layer.visibleWhen ? `\`${layer.visibleWhen}\`` : '常時表示';
+    const cond = layer.visibleInStates?.length
+      ? `states: [${layer.visibleInStates.map((s) => `\`${s}\``).join(', ')}]`
+      : '全ステート表示';
     const memberIds = project.controls.filter((c) => c.layerId === layer.id).map((c) => `\`${c.id}\``);
     const membersText = memberIds.length > 0 ? memberIds.join(', ') : SECTION_NONE;
     lines.push(`| \`${layer.id}\` | ${layer.name} | ${cond} | ${membersText} |`);
@@ -569,7 +608,17 @@ function buildLayersTableLines(project: VPadProject): string[] {
  */
 function buildControlsSection(project: VPadProject): string {
   const layers = project.layers ?? [];
-  const lines: string[] = ['## 3. UI部品インベントリ', '', ...buildLayersTableLines(project)];
+  const svg = generateControlsSvg(project);
+  const lines: string[] = [
+    '## 3. UI部品インベントリ',
+    '',
+    '### UIレイアウト ワイヤーフレーム図 (SVG)',
+    '> グリッド・サムゾーン・設計注釈・HUD・ノッチ・ダミーアクターを除いた純粋なUI構成図です。',
+    '',
+    svg,
+    '',
+    ...buildLayersTableLines(project),
+  ];
   if (project.controls.length === 0) {
     lines.push(`- ${SECTION_NONE}`, '');
     return lines.join('\n');
@@ -905,6 +954,12 @@ function collectSsotStateKeys(project: VPadProject): { gameKeys: string[]; exter
  * @returns なし
  */
 function appendSsotDataContractItems(project: VPadProject, nearReqs: NearRequirement[], items: string[]): void {
+  if (project.stateMachine && project.stateMachine.states.length > 0) {
+    const stateIds = project.stateMachine.states.map((s) => `\`${s.id}\``).join(', ');
+    items.push(
+      `- **ステートマシン状態同期（${stateIds}）:** UI側の表示切替はゲーム側の現在ステート（初期値: \`${project.stateMachine.initialStateId}\`）をSSOTとして参照し、\`transition_state\` 等の遷移リクエスト確定後に最新ステートIDをUIへ反映する。`,
+    );
+  }
   if (nearReqs.length > 0) {
     const targets = Array.from(new Set(nearReqs.map((r) => `\`near('${r.actorType}', ${r.distancePx})\``))).join(', ');
     items.push(
@@ -1128,6 +1183,37 @@ function buildControlAcceptanceChecks(
 }
 
 /**
+ * 1. 処理名: レイヤー受け入れ観点追記ヘルパー
+ * 2. 処理概要: 表示条件付きレイヤーのチェック項目と到達不能レイヤーの分離出力を行う
+ * 3. 実装理由: buildAcceptanceCriteriaSection の認知的複雑度を10以下に抑えるため
+ *
+ * @param layers レイヤー定義配列
+ * @param unreachableLayers 到達不能レイヤーID集合
+ * @param checks 通常チェック追記先
+ * @param untestable テスト不可項目追記先
+ * @returns なし
+ */
+function appendLayerAcceptanceChecks(
+  layers: UILayer[],
+  unreachableLayers: Set<string>,
+  checks: string[],
+  untestable: string[],
+): void {
+  for (const layer of layers) {
+    if (!layer.visibleInStates?.length) continue;
+    if (unreachableLayers.has(layer.id)) {
+      untestable.push(
+        `- ⚠️ レイヤー \`${layer.id}\` (${layer.name}): 参照ステート [${layer.visibleInStates.join(', ')}] は到達不能のためテスト不可・データ要修正`,
+      );
+      continue;
+    }
+    checks.push(
+      `- [ ] レイヤー \`${layer.id}\` (${layer.name}): ステート [${layer.visibleInStates.map((s) => `\`${s}\``).join(', ')}] の切替に応じて所属部品の表示・非表示および入力可否が切り替わること。`,
+    );
+  }
+}
+
+/**
  * 1. 処理名: セクション6（受け入れテスト観点）生成
  * 2. 処理概要: プロジェクト内の動的機能・レイヤー・メニュー・画面向き・異常系に応じた検証チェックリストを自動生成する
  * 3. 実装理由: 実装担当エージェントが実装後に自己検証できる正確な基準を提供し、到達不能項目を分離するため
@@ -1147,19 +1233,13 @@ function buildAcceptanceCriteriaSection(project: VPadProject, lintReport: LintRe
   const checks: string[] = [hudCheckLine];
   const untestable: string[] = [];
 
-  for (const layer of project.layers ?? []) {
-    if (!layer.visibleWhen) continue;
-    if (unreachableLayers.has(layer.id)) {
-      untestable.push(
-        `- ⚠️ レイヤー \`${layer.id}\` (${layer.name}): 条件 \`${layer.visibleWhen}\` は到達不能のためテスト不可・データ要修正`,
-      );
-      continue;
-    }
+  if (project.stateMachine && project.stateMachine.states.length > 0) {
     checks.push(
-      `- [ ] レイヤー \`${layer.id}\` (${layer.name}): 条件 \`${layer.visibleWhen}\` の真偽に応じて所属部品の表示・非表示および入力可否が切り替わること。`,
+      `- [ ] ステートマシン遷移: 各状態（${project.stateMachine.states.map((s) => `\`${s.id}\``).join(', ')}）への切替時、レイヤーの \`visibleInStates\` に応じてUI表示が切り替わること。`,
     );
   }
 
+  appendLayerAcceptanceChecks(project.layers ?? [], unreachableLayers, checks, untestable);
   checks.push(...project.controls.flatMap((c) => buildControlAcceptanceChecks(c, unreachableOverrides, untestable)));
 
   if (project.controls.some((c) => c.transform.mirrorOnLeftHanded)) {
@@ -1173,7 +1253,8 @@ function buildAcceptanceCriteriaSection(project: VPadProject, lintReport: LintRe
     );
   }
   const hasConditionalVisibility =
-    (project.layers ?? []).some((l) => Boolean(l.visibleWhen)) || project.controls.some((c) => Boolean(c.visibleWhen));
+    (project.layers ?? []).some((l) => Boolean(l.visibleInStates?.length)) ||
+    project.controls.some((c) => Boolean(c.visibleWhen));
   if (hasConditionalVisibility) {
     checks.push(
       '- [ ] 異常系（操作中非表示）: スティック・スライダー・長押しボタンの操作中に `visibleWhen` 条件が偽へ遷移した際、入力が張り付かず即座にニュートラル（`0`）／リリース（`onRelease`）扱いとなること。',

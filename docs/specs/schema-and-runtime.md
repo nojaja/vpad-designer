@@ -10,8 +10,13 @@ PCエディタの実行モードおよびスマホ実機検証クライアント
 export interface UILayer {
   id: string;
   name: string;
-  visibleWhen?: string;
+  visibleInStates?: string[];
   editorVisible?: boolean;
+}
+
+export interface VPadStateMachine {
+  initialStateId: string;
+  states: Array<{ id: string; name: string; description?: string }>;
 }
 
 export interface VPadProject {
@@ -31,6 +36,7 @@ export interface VPadProject {
     safeArea: { top: number; right: number; bottom: number; left: number };
     hudClearanceZones: Array<{ x: number; y: number; w: number; h: number }>;
   };
+  stateMachine?: VPadStateMachine;
   initialState: Record<string, boolean | number | string>;
   stateMeta?: Record<string, { owner?: 'vpad' | 'game' | 'external'; description?: string }>;
   layers?: UILayer[];

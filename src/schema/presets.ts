@@ -1,4 +1,13 @@
-import type { ActorNode, ActorType, ControlLayer, ControlNode, ControlType, UILayer, VPadProject } from './types.ts';
+import type {
+  ActorNode,
+  ActorType,
+  ControlLayer,
+  ControlNode,
+  ControlType,
+  UILayer,
+  VPadProject,
+  VPadStateMachine,
+} from './types.ts';
 
 /**
  * 1. 処理名: デフォルトレイヤーID定数
@@ -234,6 +243,23 @@ export function createDefaultControl(
 }
 
 /**
+ * 1. 処理名: デフォルトステートマシン生成関数
+ * 2. 処理概要: 徒歩と車両乗車の2状態を持つ標準ステートマシン定義を返す
+ * 3. 実装理由: エディタ上でステートマシンを新規追加・初期化する際の標準テンプレートとするため
+ *
+ * @returns VPadStateMachine オブジェクト
+ */
+export function createDefaultStateMachine(): VPadStateMachine {
+  return {
+    initialStateId: 'on_foot',
+    states: [
+      { id: 'on_foot', name: '徒歩' },
+      { id: 'in_vehicle', name: '車両乗車' },
+    ],
+  };
+}
+
+/**
  * 1. 処理名: 空プロジェクト雛形生成関数
  * 2. 処理概要: 新規作成時の標準 VPadProject（横持ち 760×440・基本アクター付き）を返す
  * 3. 実装理由: エディタ初回起動時にすぐ編集・実行できるベース状態を提供するため
@@ -256,9 +282,8 @@ export function createEmptyProject(): VPadProject {
       safeArea: { top: 10, right: 14, bottom: 10, left: 14 },
       hudClearanceZones: [{ x: 0, y: 0, w: 760, h: 52 }],
     },
+    stateMachine: createDefaultStateMachine(),
     initialState: {
-      inVehicle: false,
-      buildMode: false,
       leftHanded: false,
     },
     layers: createDefaultLayers(),

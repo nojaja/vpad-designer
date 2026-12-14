@@ -264,6 +264,35 @@ function validateStateMeta(stateMeta: unknown, errors: string[]): void {
 }
 
 /**
+ * 1. 処理名: ステートマシン定義検証
+ * 2. 処理概要: stateMachine が省略または有効な initialStateId・states 配列を持つか検証する
+ * 3. 実装理由: ステート参照先の不整合や破損データによるランタイムエラーを防ぐため
+ *
+ * @param stateMachine 検証対象の stateMachine 値
+ * @param errors エラーメッセージ格納先配列
+ * @returns なし
+ */
+function validateStateMachine(stateMachine: unknown, errors: string[]): void {
+  if (stateMachine === undefined) return;
+  if (!isRecord(stateMachine)) {
+    errors.push('stateMachine must be an object');
+    return;
+  }
+  if (typeof stateMachine.initialStateId !== 'string' || stateMachine.initialStateId.trim().length === 0) {
+    errors.push('stateMachine.initialStateId must be a non-empty string');
+  }
+  if (!Array.isArray(stateMachine.states) || stateMachine.states.length === 0) {
+    errors.push('stateMachine.states must be a non-empty array');
+    return;
+  }
+  stateMachine.states.forEach((st: unknown, idx: number) => {
+    if (!isRecord(st) || typeof st.id !== 'string' || st.id.trim().length === 0 || typeof st.name !== 'string') {
+      errors.push(`stateMachine.states[${idx}] must have valid id and name`);
+    }
+  });
+}
+
+/**
  * 1. 処理名: VPadプロジェクトスキーマ検証
  * 2. 処理概要: 未知のJSONデータが VPadProject v1.0.0 仕様に適合しているか検証する
  * 3. 実装理由: サンプル12種およびファイル読み込み・WebRTC受信時の安全性を保証するため
@@ -283,6 +312,7 @@ export function validateProject(input: unknown): ValidationResult {
 
   validateMeta(input.meta, errors);
   validateCanvas(input.canvas, errors);
+  validateStateMachine(input.stateMachine, errors);
   validateLayers(input.layers, errors);
   validateStateMeta(input.stateMeta, errors);
 

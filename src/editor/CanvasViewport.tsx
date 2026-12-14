@@ -539,7 +539,8 @@ export function CanvasViewport() {
   });
 
   const store = useEditorStore();
-  const { draftDocument, lastRunSnapshot, isRunning, displayOptions, selection, snapToGrid } = store;
+  const { draftDocument, lastRunSnapshot, isRunning, displayOptions, selection, snapToGrid, activePreviewStateId } =
+    store;
 
   useEffect(() => {
     const el = containerRef.current;
@@ -590,13 +591,16 @@ export function CanvasViewport() {
     const canvas = canvasRef.current;
     if (!canvas) return;
 
-    const previewRuntime = new VPadRuntime(draftDocument, { editMode: true });
+    const previewRuntime = new VPadRuntime(draftDocument, {
+      editMode: true,
+      previewStateId: activePreviewStateId || draftDocument.stateMachine?.initialStateId,
+    });
     const editOverlay = buildEditOverlayData(draftDocument, selection, guides);
     rendererRef.current.renderToCanvas(canvas, previewRuntime, new InputRouter(previewRuntime).getVisualState(), {
       ...displayOptions,
       editOverlay,
     });
-  }, [isRunning, draftDocument, displayOptions, selection, guides]);
+  }, [isRunning, draftDocument, displayOptions, selection, guides, activePreviewStateId]);
 
   useEffect(() => {
     if (isRunning) return;

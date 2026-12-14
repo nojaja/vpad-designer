@@ -163,6 +163,9 @@ function tokenize(input: string): Token[] {
 class ExpressionParser {
   private pos = 0;
 
+  private readonly tokens: Token[];
+  private readonly ctx: ExpressionContext;
+
   /**
    * 1. 処理名: パーサー初期化
    * 2. 処理概要: トークン列と評価コンテキストを保持する
@@ -171,10 +174,10 @@ class ExpressionParser {
    * @param tokens 字句解析済みトークン列
    * @param ctx 評価コンテキスト
    */
-  constructor(
-    private readonly tokens: Token[],
-    private readonly ctx: ExpressionContext,
-  ) {}
+  constructor(tokens: Token[], ctx: ExpressionContext) {
+    this.tokens = tokens;
+    this.ctx = ctx;
+  }
 
   /**
    * 1. 処理名: 式全体評価

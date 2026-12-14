@@ -48,7 +48,13 @@
           "Staff",
           "Sword"
         ]
-      }
+      },
+      "visibleInStates": [
+        "default"
+      ],
+      "controllableInStates": [
+        "default"
+      ]
     },
     {
       "id": "enemy_1",
@@ -60,7 +66,10 @@
         "maxHp": 60,
         "patrolSpeed": 45,
         "respawn": true
-      }
+      },
+      "visibleInStates": [
+        "default"
+      ]
     },
     {
       "id": "chest_1",
@@ -68,7 +77,10 @@
       "name": "宝箱",
       "x": 360,
       "y": 210,
-      "props": {}
+      "props": {},
+      "visibleInStates": [
+        "default"
+      ]
     }
   ],
   "controls": [
@@ -102,7 +114,8 @@
           "type": "move"
         }
       },
-      "layer": "left"
+      "layer": "left",
+      "layerId": "layer_default"
     },
     {
       "id": "cx_main",
@@ -137,7 +150,8 @@
           }
         }
       ],
-      "layer": "right"
+      "layer": "right",
+      "layerId": "layer_default"
     },
     {
       "id": "cx_skill",
@@ -162,7 +176,8 @@
           }
         }
       },
-      "layer": "right"
+      "layer": "right",
+      "layerId": "layer_default"
     },
     {
       "id": "cx_sp",
@@ -184,7 +199,8 @@
           "type": "dash_roll"
         }
       },
-      "layer": "right"
+      "layer": "right",
+      "layerId": "layer_default"
     },
     {
       "id": "cx_wep",
@@ -206,7 +222,27 @@
           "type": "cycle_weapon"
         }
       },
-      "layer": "right"
+      "layer": "right",
+      "layerId": "layer_default"
+    }
+  ],
+  "stateMachine": {
+    "initialStateId": "default",
+    "states": [
+      {
+        "id": "default",
+        "name": "通常"
+      }
+    ]
+  },
+  "layers": [
+    {
+      "id": "layer_default",
+      "name": "基本レイヤー",
+      "visibleInStates": [
+        "default"
+      ],
+      "editorVisible": true
     }
   ]
 }
