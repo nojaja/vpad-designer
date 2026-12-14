@@ -67,10 +67,13 @@ export function generateDesignSpecMarkdown(project: VPadProject, options: Genera
     buildStateModelSection(project),
     buildControlsSection(project),
     buildRuntimeRulesSection(project),
-    buildActorsAndInterfaceSection(project),
+    buildInterfaceRequirementsSection(project),
     buildAcceptanceCriteriaSection(project),
-    buildAppendixSection(project),
   );
+  if (project.actors.length > 0) {
+    sections.push(buildPreviewActorsAppendixSection(project));
+  }
+  sections.push(buildJsonAppendixSection(project));
   return sections.join('\n');
 }
 
@@ -583,30 +586,139 @@ function buildWidgetReferenceLines(controls: ControlNode[]): string[] {
 }
 
 /**
+ * 1. 処理名: ランタイム機能利用状況解析型
+ * 2. 処理概要: コントロール配列から第4章で言及すべき機能フラグを保持する
+ * 3. 実装理由: 未使用機能（ジェスチャー領域、キャンセルゾーン、左利き反転等）の記述を除外するため
+ */
+interface RuntimeFeatureFlags {
+  hasMirrorOnLeftHanded: boolean;
+  hasFloatingMoveStick: boolean;
+  hasGestureZone: boolean;
+  hasCancelCenter: boolean;
+  hasCancelZone: boolean;
+  hasAimOrientation: boolean;
+}
+
+/**
+ * 1. 処理名: ランタイム機能利用状況解析ヘルパー
+ * 2. 処理概要: コントロール配列の type・transform・behavior・actions を走査して使用中機能フラグを返す
+ * 3. 実装理由: 第4章の記述を対象プロジェクトで実際に使用している機能のみへ動的に絞るため
+ *
+ * @param controls コントロール配列
+ * @returns 機能利用状況フラグ
+ */
+function analyzeRuntimeFeatures(controls: ControlNode[]): RuntimeFeatureFlags {
+  return {
+    hasMirrorOnLeftHanded: controls.some((c) => Boolean(c.transform.mirrorOnLeftHanded)),
+    hasFloatingMoveStick: controls.some((c) => c.type === 'ui_move_stick' && Boolean(c.behavior?.floating)),
+    hasGestureZone: controls.some((c) => c.type === 'ui_gesture_zone'),
+    hasCancelCenter: controls.some((c) => c.behavior?.cancelMode === 'center'),
+    hasCancelZone: controls.some((c) => c.behavior?.cancelMode === 'zone' || c.type === 'ui_cancel_zone'),
+    hasAimOrientation: controls.some((c) => c.type === 'ui_aim_stick' || c.actions.onMove?.type === 'rotate_vision'),
+  };
+}
+
+/**
+ * 1. 処理名: ヒットテスト例外規約文言生成ヘルパー
+ * 2. 処理概要: 浮遊移動スティックと全面ジェスチャー領域の使用状況に応じた例外規約文言を返す
+ * 3. 実装理由: 未使用の ui_gesture_zone に関する説明を出力から除外するため
+ *
+ * @param flags ランタイム機能利用状況フラグ
+ * @returns 例外規約行（該当なしの場合は undefined）
+ */
+function formatHitTestExceptionRule(flags: RuntimeFeatureFlags): string | undefined {
+  const targets: string[] = [];
+  if (flags.hasFloatingMoveStick) {
+    targets.push('浮遊スティックの `touchArea`（`ui_move_stick` かつ `floating: true`）');
+  }
+  if (flags.hasGestureZone) {
+    targets.push('全面ジェスチャー領域（`ui_gesture_zone`）');
+  }
+  if (targets.length === 0) return undefined;
+  const note = flags.hasFloatingMoveStick ? '（`touchArea` 内に個別ボタンがあっても押下可能とする）' : '';
+  return `   3. **例外規約:** ${targets.join('および')}は、個別ボタン等の通常部品よりヒットテスト優先度を下げる${note}。`;
+}
+
+/**
+ * 1. 処理名: キャンセル判定規約文言生成ヘルパー
+ * 2. 処理概要: 使用されているキャンセル方式（center / zone）に応じた規約文言を返す
+ * 3. 実装理由: cancelMode や ui_cancel_zone が未使用の場合に項目自体を省略するため
+ *
+ * @param flags ランタイム機能利用状況フラグ
+ * @returns キャンセル判定規約文言（未使用時は undefined）
+ */
+function formatCancelRule(flags: RuntimeFeatureFlags): string | undefined {
+  const parts: string[] = [];
+  if (flags.hasCancelCenter) {
+    parts.push(
+      '`cancelMode: "center"` は一定時間経過後（`> 220ms`）にデッドゾーン内（`< 16px`）へ戻して離した場合にキャンセル',
+    );
+  }
+  if (flags.hasCancelZone) {
+    parts.push('`cancelMode: "zone"` は `ui_cancel_zone` 領域内で指を離した場合にキャンセル');
+  }
+  if (parts.length === 0) return undefined;
+  return `**キャンセル判定規約:** ${parts.join('、')}とする。`;
+}
+
+/**
  * 1. 処理名: セクション4（ランタイム評価パイプラインと操作規約）生成
  * 2. 処理概要: 動的評価順序・条件式DSL・マルチタッチ優先順位・異常系キャンセル・使用中ウィジェット標準挙動を出力する
- * 3. 実装理由: MW非依存実装で解釈が割れる操作仕様・競合ルール・異常系挙動を明文化するため
+ * 3. 実装理由: MW非依存実装で解釈が割れる操作仕様・競合ルール・異常系挙動を、プロジェクト実態に即して明文化するため
  *
  * @param project プロジェクトデータ
  * @returns セクションMarkdown文字列
  */
 function buildRuntimeRulesSection(project: VPadProject): string {
-  return [
-    '## 4. ランタイム評価パイプラインと操作規約',
-    '',
-    '1. **毎フレーム／状態変更時の解決順序:**',
+  const flags = analyzeRuntimeFeatures(project.controls);
+  const rules: string[][] = [];
+
+  const resolutionSteps = [
+    '**毎フレーム／状態変更時の解決順序:**',
     '   1. 所属する表示レイヤーおよび部品固有の `visibleWhen` を評価し、偽の場合は描画・ヒットテスト対象から除外する。',
     '   2. 表示対象に対し `stateOverrides` を**ベース定義のコピーに対して非破壊で配列の上から順に適用**する（条件が偽に戻った属性は自動的にベース定義値へ戻る）。',
     '   3. 所属アンカー起点（`top-left` / `top-center` / `top-right` / `left` / `center` / `right`）から絶対座標へ解決する。',
-    '   4. `state.leftHanded === true` かつ `mirrorOnLeftHanded === true` なら左右ミラー反転を適用する。',
-    '2. **条件式DSLの評価規約:** `eval()` / `new Function()` は禁止。サポート演算子は論理（`!`, `&&`, `||`, `(...)`）、比較（`==`, `!=`, `>=`, `<=`, `>`, `<`）、変数（`state.*`, `player.*`、未定義時は `false`）、リテラル（数値・文字列・`true`/`false`）、組み込み関数（`near(actorType, distancePx)`）に限定する。',
-    '3. **マルチタッチ・ヒットテスト順:** Pointer ID ごとに独立して押下状態を追跡し、以下の優先順位で判定する。',
+  ];
+  if (flags.hasMirrorOnLeftHanded) {
+    resolutionSteps.push(
+      '   4. `state.leftHanded === true` かつ `mirrorOnLeftHanded === true` なら左右ミラー反転を適用する。',
+    );
+  }
+  rules.push(resolutionSteps);
+
+  rules.push([
+    '**条件式DSLの評価規約:** `eval()` / `new Function()` は禁止。サポート演算子は論理（`!`, `&&`, `||`, `(...)`）、比較（`==`, `!=`, `>=`, `<=`, `>`, `<`）、変数（`state.*`, `player.*`、未定義時は `false`）、リテラル（数値・文字列・`true`/`false`）、組み込み関数（`near(actorType, distancePx)`）に限定する。',
+  ]);
+
+  const hitTestSteps = [
+    '**マルチタッチ・ヒットテスト順:** Pointer ID ごとに独立して押下状態を追跡し、以下の優先順位で判定する。',
     '   1. `zIndex` 降順（値が大きいほど優先）で判定する。',
     '   2. 同一 `zIndex` の場合は、コントロール配列の後ろ（描画順で手前）を優先するタイブレーク規則とする。',
-    '   3. **例外規約:** 浮遊スティックの `touchArea`（`ui_move_stick` かつ `floating: true`）および全面ジェスチャー領域（`ui_gesture_zone`）は、個別ボタン等の通常部品よりヒットテスト優先度を下げる（`touchArea` 内に個別ボタンがあっても押下可能とする）。',
-    '4. **状態遷移時のアクティブ入力キャンセル規約:** 操作中の部品が状態遷移により非表示（`visibleWhen == false`）になった場合、または `state.leftHanded` / `state.layoutVariant` が切り替わった場合は、即座に該当 Pointer ID の追跡を強制解除し、スティック・スライダーはニュートラル値（移動量 `0` / 値 `0`）、ホールド中ボタンはリリース相当（継続入力停止・`onRelease` 通知）をゲーム側へ通知する。',
-    '5. **移動向きと照準向きの分離:** 移動向き（`angle`）とエイム／視界コーン向き（`aimAngle`）は独立して保持し、照準操作中に移動入力で `aimAngle` を上書きしない。',
-    '6. **キャンセル判定規約:** `cancelMode: "center"` は一定時間経過後（`> 220ms`）にデッドゾーン内（`< 16px`）へ戻して離した場合にキャンセル、`cancelMode: "zone"` は `ui_cancel_zone` 領域内で指を離した場合にキャンセルとする。',
+  ];
+  const exceptionRule = formatHitTestExceptionRule(flags);
+  if (exceptionRule) hitTestSteps.push(exceptionRule);
+  rules.push(hitTestSteps);
+
+  rules.push([
+    '**状態遷移時のアクティブ入力キャンセル規約:** 操作中の部品が状態遷移により非表示（`visibleWhen == false`）になった場合、または `state.leftHanded` / `state.layoutVariant` が切り替わった場合は、即座に該当 Pointer ID の追跡を強制解除し、スティック・スライダーはニュートラル値（移動量 `0` / 値 `0`）、ホールド中ボタンはリリース相当（継続入力停止・`onRelease` 通知）をゲーム側へ通知する。',
+  ]);
+
+  if (flags.hasAimOrientation) {
+    rules.push([
+      '**移動向きと照準向きの分離:** 移動向き（`angle`）とエイム／視界コーン向き（`aimAngle`）は独立して保持し、照準操作中に移動入力で `aimAngle` を上書きしない。',
+    ]);
+  }
+
+  const cancelRule = formatCancelRule(flags);
+  if (cancelRule) {
+    rules.push([cancelRule]);
+  }
+
+  const numberedRules = rules.flatMap((block, idx) => [`${idx + 1}. ${block[0]}`, ...block.slice(1)]);
+  return [
+    '## 4. ランタイム評価パイプラインと操作規約',
+    '',
+    ...numberedRules,
     ...buildWidgetReferenceLines(project.controls),
     '',
   ].join('\n');
@@ -732,23 +844,15 @@ function buildGameToUiDataContractLines(controls: ControlNode[]): string[] {
 }
 
 /**
- * 1. 処理名: セクション5（対象アクター・I/F要件）生成
- * 2. 処理概要: 配置アクター・近接センサー要件・アクションI/Oテーブル・ゲーム→UIデータ供給契約を出力する
- * 3. 実装理由: UI側とゲームロジック側の双方向インターフェースを曖昧さなく接続するため
+ * 1. 処理名: セクション5（ゲーム側インターフェース要件）生成
+ * 2. 処理概要: 近接センサー要件・アクションI/Oテーブル・ゲーム→UIデータ供給契約を出力する
+ * 3. 実装理由: 設計ツール用プレビュー設定を除外し、本番ゲーム側で実装すべき純粋なI/F契約のみを明確化するため
  *
  * @param project プロジェクトデータ
  * @returns セクションMarkdown文字列
  */
-function buildActorsAndInterfaceSection(project: VPadProject): string {
-  const lines: string[] = ['## 5. 対象アクター・ゲーム側インターフェース要件', '', '### 配置アクター一覧'];
-
-  if (project.actors.length === 0) {
-    lines.push(`- ${SECTION_NONE}`);
-  } else {
-    lines.push('| ID | 種別 | 名称 | 初期座標 | プロパティ |');
-    lines.push('| :--- | :--- | :--- | :--- | :--- |');
-    lines.push(...project.actors.map(formatActorRow));
-  }
+function buildInterfaceRequirementsSection(project: VPadProject): string {
+  const lines: string[] = ['## 5. ゲーム側インターフェース要件（I/F契約）'];
 
   const nearReqs = collectNearRequirements(project.controls);
   lines.push('', '### 必要な近接センサー要件 (`near`)');
@@ -779,9 +883,56 @@ function buildActorsAndInterfaceSection(project: VPadProject): string {
 }
 
 /**
+ * 1. 処理名: 状態上書きパッチ変更カテゴリ抽出ヘルパー
+ * 2. 処理概要: stateOverrides[].patch のキーを解析し、実際に変更される属性カテゴリ名の配列を返す
+ * 3. 実装理由: 座標のみ上書きされる部品に対し「見た目・アクション」等の誤ったテスト観点を出力しないようにするため
+ *
+ * @param patch 上書きパッチオブジェクト
+ * @returns 変更カテゴリ名配列
+ */
+function classifyOverridePatchCategories(patch: Record<string, unknown>): string[] {
+  const keys = Object.keys(patch);
+  const categories: string[] = [];
+  const hasSizeKey = keys.some(
+    (k) => k === 'transform.r' || k === 'transform.knobR' || k === 'transform.w' || k === 'transform.h',
+  );
+  const hasPosKey = keys.some((k) => k.startsWith('transform.') || k === 'layer');
+
+  if (hasSizeKey) {
+    categories.push('配置座標・サイズ');
+  } else if (hasPosKey) {
+    categories.push('配置座標');
+  }
+  if (keys.some((k) => k.startsWith('appearance.'))) categories.push('見た目・ラベル');
+  if (keys.some((k) => k.startsWith('behavior.'))) categories.push('操作挙動・閾値');
+  if (keys.some((k) => k.startsWith('actions.'))) categories.push('発火アクション');
+
+  return categories.length > 0 ? categories : ['指定プロパティ'];
+}
+
+/**
+ * 1. 処理名: メニュー項目受け入れ観点追記ヘルパー
+ * 2. 処理概要: ui_menu_button の各メニュー項目に対する検証チェック項目を生成して追記する
+ * 3. 実装理由: buildControlAcceptanceChecks の認知的複雑度を下げ、メニュー操作の検証漏れを防ぐため
+ *
+ * @param ctrl 対象コントロール
+ * @param checks 追記先チェック項目配列
+ * @returns なし
+ */
+function appendMenuItemAcceptanceChecks(ctrl: ControlNode, checks: string[]): void {
+  if (ctrl.type !== 'ui_menu_button') return;
+  for (const item of ctrl.behavior?.menuItems ?? []) {
+    const targetKey = typeof item.action.params?.key === 'string' ? `（\`state.${item.action.params.key}\`）` : '';
+    checks.push(
+      `- [ ] \`${ctrl.id}\` メニュー項目 \`${item.id}\` (${item.label}): 選択により \`${item.action.type}\`${targetKey} が実行され、状態が正しく反映されてメニューが閉じること。`,
+    );
+  }
+}
+
+/**
  * 1. 処理名: 単一コントロール受け入れ観点生成ヘルパー
- * 2. 処理概要: 1つの ControlNode の動的ルール・閾値に応じた検証チェック項目を生成する
- * 3. 実装理由: buildAcceptanceCriteriaSection の認知的複雑度を下げるため
+ * 2. 処理概要: 1つの ControlNode の動的ルール・閾値・メニュー項目に応じた検証チェック項目を生成する
+ * 3. 実装理由: buildAcceptanceCriteriaSection の認知的複雑度を下げ、実態に即したテスト観点を出力するため
  *
  * @param ctrl 対象コントロール
  * @returns チェック項目配列
@@ -793,9 +944,10 @@ function buildControlAcceptanceChecks(ctrl: ControlNode): string[] {
       `- [ ] \`${ctrl.id}\`: 条件 \`${ctrl.visibleWhen}\` の真偽切り替わりで表示・非表示および入力可否が即時切り替わること。`,
     );
   }
-  if ((ctrl.stateOverrides ?? []).length > 0) {
+  for (const ov of ctrl.stateOverrides ?? []) {
+    const categories = classifyOverridePatchCategories(ov.patch);
     checks.push(
-      `- [ ] \`${ctrl.id}\`: \`stateOverrides\` の条件成立時に見た目・ラベル・アクションが指定通り上書きされること。`,
+      `- [ ] \`${ctrl.id}\`: 条件 \`${ov.when}\` 成立時に${categories.join('・')}が指定通り上書きされること。`,
     );
   }
   if (ctrl.behavior?.fullRatio !== undefined) {
@@ -808,13 +960,14 @@ function buildControlAcceptanceChecks(ctrl: ControlNode): string[] {
       `- [ ] \`${ctrl.id}\`: \`cancelMode="${ctrl.behavior.cancelMode}"\` の条件でリリースした際、発射アクションがキャンセルされること。`,
     );
   }
+  appendMenuItemAcceptanceChecks(ctrl, checks);
   return checks;
 }
 
 /**
  * 1. 処理名: セクション6（受け入れテスト観点）生成
- * 2. 処理概要: プロジェクト内の動的機能・閾値設定に応じた検証チェックリストを自動生成する
- * 3. 実装理由: 実装担当エージェントが実装後に自己検証できる基準を提供するため
+ * 2. 処理概要: プロジェクト内の動的機能・レイヤー・メニュー・画面向き・異常系に応じた検証チェックリストを自動生成する
+ * 3. 実装理由: 実装担当エージェントが実装後に自己検証できる正確な基準を提供するため
  *
  * @param project プロジェクトデータ
  * @returns セクションMarkdown文字列
@@ -826,11 +979,33 @@ function buildAcceptanceCriteriaSection(project: VPadProject): string {
       ? `- [ ] 基準解像度 \`${project.canvas.width}x${project.canvas.height}\` で全部品がアンカー起点規約通りに配置され、${ignoredIds.join('、')} を除く全部品が \`hudClearanceZones\` と重ならないこと。`
       : `- [ ] 基準解像度 \`${project.canvas.width}x${project.canvas.height}\` で全部品がアンカー起点規約通りに配置され、\`hudClearanceZones\` と重ならないこと。`;
 
-  const checks: string[] = [hudCheckLine, ...project.controls.flatMap(buildControlAcceptanceChecks)];
+  const checks: string[] = [hudCheckLine];
+
+  for (const layer of project.layers ?? []) {
+    if (layer.visibleWhen) {
+      checks.push(
+        `- [ ] レイヤー \`${layer.id}\` (${layer.name}): 条件 \`${layer.visibleWhen}\` の真偽に応じて所属部品の表示・非表示および入力可否が切り替わること。`,
+      );
+    }
+  }
+
+  checks.push(...project.controls.flatMap(buildControlAcceptanceChecks));
 
   if (project.controls.some((c) => c.transform.mirrorOnLeftHanded)) {
     checks.push(
       '- [ ] `state.leftHanded=true` 切替時、`mirrorOnLeftHanded=true` の部品のみ左右反転し、`false` の部品は元の位置を維持すること。',
+    );
+  }
+  if (project.canvas.allowOrientationSwitch !== false) {
+    checks.push(
+      '- [ ] 画面向き切替（縦／横）時、各アンカー起点への追従再配置によりレイアウト破綻や操作不能が発生しないこと。',
+    );
+  }
+  const hasConditionalVisibility =
+    (project.layers ?? []).some((l) => Boolean(l.visibleWhen)) || project.controls.some((c) => Boolean(c.visibleWhen));
+  if (hasConditionalVisibility) {
+    checks.push(
+      '- [ ] 異常系（操作中非表示）: スティック・スライダー・長押しボタンの操作中に `visibleWhen` 条件が偽へ遷移した際、入力が張り付かず即座にニュートラル（`0`）／リリース（`onRelease`）扱いとなること。',
     );
   }
 
@@ -838,13 +1013,37 @@ function buildAcceptanceCriteriaSection(project: VPadProject): string {
 }
 
 /**
- * 1. 処理名: セクション7（付録JSON）生成
+ * 1. 処理名: 付録A（プレビュー／シミュレータ設定）生成
+ * 2. 処理概要: .vpad.json の actors 配列を設計ツール動作確認用の参考情報として出力する
+ * 3. 実装理由: 本番ゲーム側I/F要件（第5章）と設計ツール上のプレビュー用テストデータを明確に分離するため
+ *
+ * @param project プロジェクトデータ
+ * @returns セクションMarkdown文字列
+ */
+function buildPreviewActorsAppendixSection(project: VPadProject): string {
+  const lines: string[] = [
+    '## 7. 付録A: 設計ツール用プレビュー／シミュレータ設定（参考）',
+    '',
+    '> **注記:** 本セクションの内容は設計ツール上の動作確認用データであり、本番ゲーム側の必須実装要件ではありません。',
+    '',
+    '### 配置アクター一覧（参考）',
+    '| ID | 種別 | 名称 | 初期座標 | プロパティ |',
+    '| :--- | :--- | :--- | :--- | :--- |',
+    ...project.actors.map(formatActorRow),
+    '',
+  ];
+  return lines.join('\n');
+}
+
+/**
+ * 1. 処理名: 付録JSONセクション生成
  * 2. 処理概要: 検証および機械可読参照用の .vpad.json 全文をコードブロックとして出力する
  * 3. 実装理由: 設計書単体で人間・AI双方への完全な情報伝達を完結させるため
  *
  * @param project プロジェクトデータ
  * @returns セクションMarkdown文字列
  */
-function buildAppendixSection(project: VPadProject): string {
-  return ['## 7. 付録（.vpad.json）', '', '```json', JSON.stringify(project, null, 2), '```', ''].join('\n');
+function buildJsonAppendixSection(project: VPadProject): string {
+  const heading = project.actors.length > 0 ? '## 8. 付録B（.vpad.json）' : '## 7. 付録（.vpad.json）';
+  return [heading, '', '```json', JSON.stringify(project, null, 2), '```', ''].join('\n');
 }

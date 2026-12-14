@@ -5,7 +5,11 @@ import { generateDesignSpecMarkdown } from '../../src/io/specExporter.ts';
 import { createEmptyProject } from '../../src/schema/presets.ts';
 import type { VPadProject } from '../../src/schema/types.ts';
 
-const APPENDIX_HEADING = '## 7. 付録（.vpad.json）';
+const CH4_HEADING = '## 4. ランタイム評価パイプラインと操作規約';
+const CH6_HEADING = '## 6. 受け入れテスト観点';
+const APPENDIX_JSON_HEADING_WITH_ACTORS = '## 8. 付録B（.vpad.json）';
+const APPENDIX_JSON_HEADING_NO_ACTORS = '## 7. 付録（.vpad.json）';
+const APPENDIX_ACTORS_HEADING = '## 7. 付録A: 設計ツール用プレビュー／シミュレータ設定（参考）';
 
 /**
  * 1. 処理名: テスト用複雑プロジェクト生成ヘルパー
@@ -109,14 +113,15 @@ describe('specExporter', () => {
     const project = createRichTestProject();
     const md = generateDesignSpecMarkdown(project);
 
-    // 7セクションの存在確認
+    // 全セクションの存在確認
     expect(md).toContain('## 1. 概要・キャンバス・座標規約');
     expect(md).toContain('## 2. 状態モデル・遷移');
     expect(md).toContain('## 3. UI部品インベントリ');
-    expect(md).toContain('## 4. ランタイム評価パイプラインと操作規約');
-    expect(md).toContain('## 5. 対象アクター・ゲーム側インターフェース要件');
-    expect(md).toContain('## 6. 受け入れテスト観点');
-    expect(md).toContain(APPENDIX_HEADING);
+    expect(md).toContain(CH4_HEADING);
+    expect(md).toContain('## 5. ゲーム側インターフェース要件（I/F契約）');
+    expect(md).toContain(CH6_HEADING);
+    expect(md).toContain(APPENDIX_ACTORS_HEADING);
+    expect(md).toContain(APPENDIX_JSON_HEADING_WITH_ACTORS);
 
     // キャンバスと3レイヤー絶対座標の算出確認 (W=760, H=440)
     expect(md).toContain('760 x 440');
@@ -158,7 +163,7 @@ describe('specExporter', () => {
     expect(md).toContain('| `layer_vehicle` | 車両UI | `state.inVehicle` |');
 
     // 2. 第3章の全12部品に配置アンカーと表示レイヤーが出力されていること
-    const bodyBeforeAppendix = md.split(APPENDIX_HEADING)[0] ?? '';
+    const bodyBeforeAppendix = md.split(APPENDIX_ACTORS_HEADING)[0] ?? '';
     const layerLineMatches = bodyBeforeAppendix.match(/^- \*\*表示レイヤー:\*\*/gm) ?? [];
     expect(layerLineMatches).toHaveLength(12);
     expect(bodyBeforeAppendix).not.toContain('editorVisible');
@@ -217,12 +222,42 @@ describe('specExporter', () => {
     expect(md).toContain('非破壊');
     expect(md).toContain('near(');
 
-    // 10. 第5章のアクション一覧がテーブル形式になり、発火タイミング・ペイロード型・値域・near距離単位が出力されていること
+    // 10. 第5章のアクション一覧がテーブル形式になり、発火タイミング・ペイロード型・値域・near距離単位が出力され、actors一覧は含まれないこと
+    const ch5AndCh6 = md.split('## 5. ゲーム側インターフェース要件（I/F契約）')[1]?.split(CH6_HEADING)[0] ?? '';
+    expect(ch5AndCh6).not.toContain('### 配置アクター一覧');
+    expect(ch5AndCh6).not.toContain('patrolSpeed');
+    expect(md).toContain(APPENDIX_ACTORS_HEADING);
+    expect(md).toContain('本番ゲーム側の必須実装要件ではありません');
     expect(md).toContain('| コマンド名 | 発火タイミング | 引数ペイロード（型・値域・座標系） | 備考 |');
     expect(md).toContain('`move_or_steer`');
     expect(md).toContain('`rotate_vision`');
     expect(md).toContain('`fire_manual`');
     expect(md).toContain('論理px');
+
+    // 11. 第4章から未使用の ui_gesture_zone および cancelMode / ui_cancel_zone が除外されていること
+    const ch4 = md.split(CH4_HEADING)[1]?.split('## 5. ')[0] ?? '';
+    expect(ch4).not.toContain('ui_gesture_zone');
+    expect(ch4).not.toContain('cancelMode');
+    expect(ch4).not.toContain('ui_cancel_zone');
+    expect(ch4).not.toContain('キャンセル判定規約');
+
+    // 12. 第6章の stateOverrides 動的観点・レイヤー切替・メニュー項目・縦横切替・異常系キャンセルが出力されていること
+    const ch6 = md.split(CH6_HEADING)[1]?.split(APPENDIX_ACTORS_HEADING)[0] ?? '';
+    expect(ch6).toContain(
+      "`gp_brake`: 条件 `state.layoutVariant == 'phone'` 成立時に配置座標が指定通り上書きされること。",
+    );
+    expect(ch6).not.toContain(
+      '`gp_brake`: `stateOverrides` の条件成立時に見た目・ラベル・アクションが指定通り上書きされること。',
+    );
+    expect(ch6).toContain(
+      "`gp_horn`: 条件 `state.layoutVariant == 'phone'` 成立時に配置座標が指定通り上書きされること。",
+    );
+    expect(ch6).toContain('レイヤー `layer_aim_sub`');
+    expect(ch6).toContain('レイヤー `layer_onfoot`');
+    expect(ch6).toContain('レイヤー `layer_vehicle`');
+    expect(ch6).toContain('`gp_menu` メニュー項目 `sub_stick`');
+    expect(ch6).toContain('画面向き切替');
+    expect(ch6).toContain('異常系（操作中非表示）');
   });
 
   test('ui_inventory_slots を含むプロジェクトではインベントリ標準挙動とゲーム→UIデータ供給要件が出力される', () => {
@@ -266,7 +301,8 @@ describe('specExporter', () => {
       const project = JSON.parse(raw) as VPadProject;
       const md = generateDesignSpecMarkdown(project);
       expect(md).toContain(`# VPad UI 設計書: ${project.meta.name}`);
-      expect(md).toContain(APPENDIX_HEADING);
+      expect(md).toContain('付録');
+      expect(md).toContain('```json');
     }
   });
 
@@ -277,5 +313,63 @@ describe('specExporter', () => {
     const md = generateDesignSpecMarkdown(project, { includeLintReport: true });
     expect(md).toContain('## 0. 静的バリデーション結果サマリー');
     expect(md).toContain('`btn_action` を除く全部品が `hudClearanceZones` と重ならないこと。');
+  });
+
+  test('actors空・mirrorOnLeftHanded無しでは付録Aと左利き反転ステップを省略し、ジェスチャー・キャンセル使用時は第4章へ出力する', () => {
+    const base = createEmptyProject();
+    const project: VPadProject = {
+      ...base,
+      actors: [],
+      controls: [
+        {
+          id: 'gesture_1',
+          type: 'ui_gesture_zone',
+          name: '全面ジェスチャー',
+          layer: 'center',
+          transform: { x: 0, y: 0, w: 300, h: 200, mirrorOnLeftHanded: false },
+          appearance: { shape: 'rect', label: 'GESTURE' },
+          actions: { onTap: { type: 'fire_auto' } },
+        },
+        {
+          id: 'aim_1',
+          type: 'ui_aim_stick',
+          name: '照準',
+          layer: 'right',
+          transform: { x: -100, y: -100, r: 44, mirrorOnLeftHanded: false },
+          appearance: { shape: 'circle', label: 'AIM' },
+          behavior: { cancelMode: 'zone' },
+          actions: { onAimRelease: { type: 'fire_manual' } },
+          stateOverrides: [
+            {
+              when: 'state.powered',
+              patch: { 'actions.onAimRelease': { type: 'ult_burst' }, 'behavior.outerFireThreshold': 0.5 },
+            },
+          ],
+        },
+        {
+          id: 'cancel_1',
+          type: 'ui_cancel_zone',
+          name: 'キャンセル',
+          layer: 'top-right',
+          transform: { x: -60, y: 60, r: 30, mirrorOnLeftHanded: false },
+          appearance: { shape: 'circle', label: 'CANCEL' },
+          actions: {},
+        },
+      ],
+    };
+
+    const md = generateDesignSpecMarkdown(project);
+    expect(md).not.toContain(APPENDIX_ACTORS_HEADING);
+    expect(md).toContain(APPENDIX_JSON_HEADING_NO_ACTORS);
+
+    const ch4 = md.split(CH4_HEADING)[1]?.split('## 5. ')[0] ?? '';
+    expect(ch4).not.toContain('mirrorOnLeftHanded === true` なら左右ミラー反転');
+    expect(ch4).toContain('全面ジェスチャー領域（`ui_gesture_zone`）');
+    expect(ch4).toContain('キャンセル判定規約');
+    expect(ch4).toContain('`cancelMode: "zone"`');
+
+    expect(md).toContain(
+      '`aim_1`: 条件 `state.powered` 成立時に操作挙動・閾値・発火アクションが指定通り上書きされること。',
+    );
   });
 });
