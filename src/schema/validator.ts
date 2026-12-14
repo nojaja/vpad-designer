@@ -38,7 +38,17 @@ const VALID_CONTROL_TYPES = new Set<ControlType>([
   'ui_hud',
 ]);
 
-const VALID_LAYERS = new Set<ControlLayer>(['left', 'right', 'center', 'top-left', 'top-center', 'top-right']);
+const VALID_LAYERS = new Set<ControlLayer>([
+  'top-left',
+  'top-center',
+  'top-right',
+  'middle-left',
+  'middle-center',
+  'middle-right',
+  'left',
+  'center',
+  'right',
+]);
 const VALID_STATE_OWNERS = new Set<StateOwner>(['vpad', 'game', 'external']);
 
 /**

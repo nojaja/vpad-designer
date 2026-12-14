@@ -111,7 +111,7 @@ describe('WireframeRenderer (Three.js)', () => {
     renderer.dispose();
   });
 
-  test('縦持ちサムゾーンが右下起点(0.86W, 0.94H)で構築される', () => {
+  test('縦持ちサムゾーンが右下ベゼル起点(0.98W, 0.91H)で構築される', () => {
     const project = createEmptyProject();
     project.canvas = { ...project.canvas, orientation: 'portrait', width: 390, height: 680 };
     const runtime = new VPadRuntime(project);
@@ -127,8 +127,9 @@ describe('WireframeRenderer (Three.js)', () => {
 
     const thumbObj = scene.children.find((c) => c.userData.kind === 'thumb_zone');
     expect(thumbObj).toBeDefined();
-    expect(thumbObj?.userData.originX).toBeCloseTo(390 * 0.86, 1);
-    expect(thumbObj?.userData.originY).toBeCloseTo(680 * 0.94, 1);
+    expect(thumbObj?.userData.originX).toBeCloseTo(390 * 0.98, 1);
+    expect(thumbObj?.userData.originY).toBeCloseTo(680 * 0.91, 1);
+    expect(thumbObj?.userData.comfortR).toBeCloseTo(390 * 0.68, 1);
     renderer.dispose();
   });
 
@@ -234,7 +235,7 @@ describe('WireframeRenderer (Three.js)', () => {
     renderer.dispose();
   });
 
-  test('showNotch が有効なとき縦持ちは上端中央、横持ちは左端中央にノッチ領域を描画する', () => {
+  test('showSafeArea が有効なとき縦持ちは上端中央、横持ちは左端中央にノッチ領域を描画する', () => {
     const renderer = new WireframeRenderer();
 
     // Portrait (390x680)
@@ -249,7 +250,7 @@ describe('WireframeRenderer (Three.js)', () => {
       showThumbZone: false,
       showAnnotations: false,
       showHud: false,
-      showNotch: true,
+      showSafeArea: true,
     });
     const notchP = sceneP.children.find((c) => c.userData.kind === 'notch_overlay');
     expect(notchP).toBeDefined();
@@ -266,7 +267,7 @@ describe('WireframeRenderer (Three.js)', () => {
       showThumbZone: false,
       showAnnotations: false,
       showHud: false,
-      showNotch: true,
+      showSafeArea: true,
     });
     const notchL = sceneL.children.find((c) => c.userData.kind === 'notch_overlay');
     expect(notchL).toBeDefined();
@@ -274,13 +275,13 @@ describe('WireframeRenderer (Three.js)', () => {
     expect(notchL?.userData.centerX).toBeLessThan(50);
     expect(notchL?.userData.centerY).toBeCloseTo(220, 1);
 
-    // showNotch: false のときは描画されない
+    // showSafeArea: false のときは描画されない
     const { scene: sceneOff } = renderer.buildScene(rtL, routerL.getVisualState(), {
       showGrid: false,
       showThumbZone: false,
       showAnnotations: false,
       showHud: false,
-      showNotch: false,
+      showSafeArea: false,
     });
     expect(sceneOff.children.some((c) => c.userData.kind === 'notch_overlay')).toBe(false);
     renderer.dispose();

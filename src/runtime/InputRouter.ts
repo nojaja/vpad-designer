@@ -172,7 +172,7 @@ function hitTestControl(ctrl: ResolvedControl, x: number, y: number): boolean {
  * @returns 優先度数値（大きいほど優先）
  */
 function getHitPriority(ctrl: ResolvedControl): number {
-  const baseZ = ctrl.zIndex ?? 0;
+  const baseZ = (ctrl.zIndex ?? 0) * 1000;
   if (ctrl.type === 'ui_gesture_zone') return baseZ - 100;
   if (ctrl.type === 'ui_move_stick' && ctrl.behavior?.floating) return baseZ - 50;
   return baseZ + 10;

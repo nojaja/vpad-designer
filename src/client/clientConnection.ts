@@ -184,3 +184,15 @@ export function resolveInitialReconnectRoomId(
   }
   return loadLastRoomId(storage);
 }
+
+/**
+ * 1. 処理名: 初期自動接続ルームID解決
+ * 2. 処理概要: 共有URLクエリに有効な roomId が含まれている場合のみ、起動時の自動接続先として返す
+ * 3. 実装理由: 共有URLで開いた初回アクセス時に「再接続」ボタン押下なしで即座に接続開始するため
+ *
+ * @param urlRoomId URLクエリから取得したルームID
+ * @returns 自動接続するルームID（未指定・不正時は null）
+ */
+export function resolveInitialActiveRoomId(urlRoomId: string | null): string | null {
+  return normalizeRoomId(urlRoomId);
+}

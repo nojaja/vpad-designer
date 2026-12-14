@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { computeInventorySlotPositions, computeNotchRect } from '../schema/layout.ts';
+import { computeInventorySlotPositions, computeNotchRect, computeThumbZoneSpecs } from '../schema/layout.ts';
 import type { ActiveGestureVisual, ActiveStickVisual, InputVisualState } from './InputRouter.ts';
 import {
   addCircleFill,
@@ -45,7 +45,7 @@ export interface RenderOptions {
   showThumbZone: boolean;
   showAnnotations: boolean;
   showHud: boolean;
-  showNotch?: boolean;
+  showSafeArea?: boolean;
   editOverlay?: EditOverlayData;
 }
 
@@ -162,18 +162,15 @@ function buildBlueprintGrid(scene: THREE.Scene, w: number, h: number): void {
  * @returns なし
  */
 function buildThumbZoneOverlay(scene: THREE.Scene, w: number, h: number, isPortrait: boolean): void {
-  const origins: Array<[number, number, number, number]> = isPortrait
-    ? [[w * 0.86, h * 0.94, 210, 320]]
-    : [
-        [36, h - 24, 195, 265],
-        [w - 36, h - 24, 195, 265],
-      ];
+  const specs = computeThumbZoneSpecs(w, h, isPortrait);
 
-  for (const [ox, oy, comfortR, stretchR] of origins) {
+  for (const { originX: ox, originY: oy, comfortR, stretchR } of specs) {
     addCircleFill(scene, ox, oy, stretchR, -6.5, '#eab308', 0.08, {
       kind: 'thumb_zone',
       originX: ox,
       originY: oy,
+      comfortR,
+      stretchR,
     });
     addCircleLine(scene, ox, oy, stretchR, -6.4, '#ca8a04', 0.5, true);
     addCircleFill(scene, ox, oy, comfortR, -6.2, '#22c55e', 0.11);
@@ -182,44 +179,16 @@ function buildThumbZoneOverlay(scene: THREE.Scene, w: number, h: number, isPortr
 }
 
 /**
- * 1. 処理名: セーフエリア・HUDクリアランス構築
- * 2. 処理概要: 端末セーフエリア枠・HUD非干渉領域・左上ステータスモックHUDを追加する
- * 3. 実装理由: 上部HUDとコントローラーUIの干渉を防止しゲーム状態を視認させるため
+ * 1. 処理名: Game HUD オーバーレイ構築
+ * 2. 処理概要: ゲーム側のステータスモックHUD（HP / ULT）を描画する
+ * 3. 実装理由: コントローラUI設計時にゲーム側HUDの視認性を確認できるようにするため
  *
  * @param scene 追加先シーン
  * @param runtime ランタイムインスタンス
  * @param cache テキストテクスチャキャッシュ
  * @returns なし
  */
-function buildHudAndSafeArea(scene: THREE.Scene, runtime: VPadRuntime, cache: TextTextureCache): void {
-  const w = runtime.viewportWidth;
-  const h = runtime.viewportHeight;
-  const { safeArea, hudClearanceZones } = runtime.project.canvas;
-
-  const sx = safeArea.left;
-  const sy = safeArea.top;
-  const sw = Math.max(0, w - safeArea.left - safeArea.right);
-  const sh = Math.max(0, h - safeArea.top - safeArea.bottom);
-  addRoundRectLine(scene, sx, sy, sw, sh, 4, -5, '#94a3b8', 0.45, true);
-
-  for (const zone of hudClearanceZones) {
-    const zw = Math.min(zone.w, w - zone.x);
-    addRectFill(scene, zone.x, zone.y, zw, zone.h, -4.8, '#64748b', 0.06);
-    addTextMesh(
-      scene,
-      'HUD CLEARANCE ZONE',
-      zone.x + zw / 2,
-      zone.y + 11,
-      -4.6,
-      {
-        font: FONT_MONO_9,
-        color: '#64748b',
-        opacity: 0.75,
-      },
-      cache,
-    );
-  }
-
+function buildGameHud(scene: THREE.Scene, runtime: VPadRuntime, cache: TextTextureCache): void {
   const p = runtime.player;
   addRoundRectFill(scene, 14, 14, 146, 26, 4, -4.5, '#ffffff', 0.9);
   addRoundRectLine(scene, 14, 14, 146, 26, 4, -4.4, '#cbd5e1', 1);
@@ -239,24 +208,45 @@ function buildHudAndSafeArea(scene: THREE.Scene, runtime: VPadRuntime, cache: Te
 }
 
 /**
- * 1. 処理名: ノッチ領域オーバーレイ構築
- * 2. 処理概要: 端末の向き（縦/横）に応じてiPhone等スマホのノッチ/Dynamic Island領域を描画する
- * 3. 実装理由: 画面上端中央（縦持ち）または左端中央（横持ち）の切り欠き領域とUIの干渉を確認できるようにするため
+ * 1. 処理名: セーフエリア・ノッチ領域オーバーレイ構築
+ * 2. 処理概要: 端末セーフエリア枠・Safe Area Insets 領域・ノッチ/Dynamic Island 領域を描画する
+ * 3. 実装理由: スマホの物理・OS制約を回避する Safe Area とコントローラUIの干渉を防止するため
  *
  * @param scene 追加先シーン
- * @param w キャンバス論理幅
- * @param h キャンバス論理高さ
- * @param orientation 画面向き
+ * @param runtime ランタイムインスタンス
  * @param cache テキストキャッシュ
  * @returns なし
  */
-function buildNotchOverlay(
-  scene: THREE.Scene,
-  w: number,
-  h: number,
-  orientation: 'portrait' | 'landscape',
-  cache: TextTextureCache,
-): void {
+function buildSafeAreaOverlay(scene: THREE.Scene, runtime: VPadRuntime, cache: TextTextureCache): void {
+  const w = runtime.viewportWidth;
+  const h = runtime.viewportHeight;
+  const orientation = runtime.project.canvas.orientation;
+  const { safeArea, hudClearanceZones } = runtime.project.canvas;
+
+  const sx = safeArea.left;
+  const sy = safeArea.top;
+  const sw = Math.max(0, w - safeArea.left - safeArea.right);
+  const sh = Math.max(0, h - safeArea.top - safeArea.bottom);
+  addRoundRectLine(scene, sx, sy, sw, sh, 4, -5, '#94a3b8', 0.45, true);
+
+  for (const zone of hudClearanceZones) {
+    const zw = Math.min(zone.w, w - zone.x);
+    addRectFill(scene, zone.x, zone.y, zw, zone.h, -4.8, '#64748b', 0.06);
+    addTextMesh(
+      scene,
+      'Safe Area Insets',
+      zone.x + zw / 2,
+      zone.y + 11,
+      -4.6,
+      {
+        font: FONT_MONO_9,
+        color: '#64748b',
+        opacity: 0.75,
+      },
+      cache,
+    );
+  }
+
   const isPortrait = orientation === 'portrait';
   const { x: left, y: top, w: notchW, h: notchH, radius } = computeNotchRect(w, h, orientation);
   const centerX = left + notchW / 2;
@@ -1706,8 +1696,8 @@ export class WireframeRenderer {
     addRectFill(scene, 0, 0, w, h, -10, COLORS.bg, 1);
     if (options.showGrid) buildBlueprintGrid(scene, w, h);
     if (options.showThumbZone) buildThumbZoneOverlay(scene, w, h, runtime.project.canvas.orientation === 'portrait');
-    if (options.showHud) buildHudAndSafeArea(scene, runtime, this.textCache);
-    if (options.showNotch) buildNotchOverlay(scene, w, h, runtime.project.canvas.orientation, this.textCache);
+    if (options.showHud) buildGameHud(scene, runtime, this.textCache);
+    if (options.showSafeArea) buildSafeAreaOverlay(scene, runtime, this.textCache);
 
     buildActorEntities(scene, runtime, this.textCache);
     buildPlayerAndWorldEffects(scene, runtime, this.textCache);

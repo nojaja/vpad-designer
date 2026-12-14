@@ -24,6 +24,9 @@ const ANCHOR_DEFINITIONS: ReadonlyArray<{ key: ControlLayer; label: string }> = 
   { key: 'top-left', label: '左上' },
   { key: 'top-center', label: '中央上' },
   { key: 'top-right', label: '右上' },
+  { key: 'middle-left', label: '左中央' },
+  { key: 'middle-center', label: '中心' },
+  { key: 'middle-right', label: '右中央' },
   { key: 'left', label: '左下' },
   { key: 'center', label: '中央下' },
   { key: 'right', label: '右下' },
@@ -121,7 +124,7 @@ function buildScalingRuleLines(canvas: VPadProject['canvas']): string[] {
       '- **異解像度スケーリング・ノッチ除外・`safeArea` 二重適用防止規約（`notchPolicy: "exclude"`）:**',
       `  1. OSから取得したノッチ／ディスプレイカットアウト領域 \`osNotch = { top, right, bottom, left }\` を画面外枠から差し引いた有効領域 \`usableW = realW - osNotch.left - osNotch.right\`、\`usableH = realH - osNotch.top - osNotch.bottom\` に対し、短辺基準スケールを \`scale = Math.min(usableW / ${width}, usableH / ${height})\` で算出する。`,
       '  2. `transform.x / y` には基準解像度上の `designSafeArea` 分の余白が既に含まれているため、ノッチ以外の残余セーフエリア（ホームバー等）による追加オフセットを各辺ごとに `extraSafe = Math.max(0, (osSafeArea - osNotch) - designSafeArea * scale)` として算出する（基準解像度等倍 `osNotch = 0, osSafeArea = 0` のときは `extraSafe = 0` となり第3章の絶対座標と完全一致する）。',
-      '  3. 有効領域境界 `usableLeft = osNotch.left + extraSafe.left`, `usableRight = realW - osNotch.right - extraSafe.right`, `usableTop = osNotch.top + extraSafe.top`, `usableBottom = realH - osNotch.bottom - extraSafe.bottom`, `centerX = (usableLeft + usableRight) / 2` を算出し、実機アンカー起点 `(anchorX, anchorY)` を `top-left=(usableLeft, usableTop)`, `top-center=(centerX, usableTop)`, `top-right=(usableRight, usableTop)`, `left=(usableLeft, usableBottom)`, `center=(centerX, usableBottom)`, `right=(usableRight, usableBottom)` とする。',
+      '  3. 有効領域境界 `usableLeft = osNotch.left + extraSafe.left`, `usableRight = realW - osNotch.right - extraSafe.right`, `usableTop = osNotch.top + extraSafe.top`, `usableBottom = realH - osNotch.bottom - extraSafe.bottom`, `centerX = (usableLeft + usableRight) / 2`, `centerY = (usableTop + usableBottom) / 2` を算出し、実機アンカー起点 `(anchorX, anchorY)` を `top-left=(usableLeft, usableTop)`, `top-center=(centerX, usableTop)`, `top-right=(usableRight, usableTop)`, `middle-left=(usableLeft, centerY)`, `middle-center=(centerX, centerY)`, `middle-right=(usableRight, centerY)`, `left=(usableLeft, usableBottom)`, `center=(centerX, usableBottom)`, `right=(usableRight, usableBottom)` とする。',
       '  4. 部品本体は `absX = anchorX + x * scale`, `absY = anchorY + y * scale`（サイズ `r / knobR / w / h` も `* scale`）、`touchArea` 矩形は `absX = anchorX + touchArea.x * scale`, `absY = anchorY + touchArea.y * scale`, `rectW = touchArea.w * scale`, `rectH = touchArea.h * scale` へ解決する。',
     ];
   }
@@ -129,7 +132,7 @@ function buildScalingRuleLines(canvas: VPadProject['canvas']): string[] {
     '- **異解像度スケーリングと `safeArea` 二重適用防止規約:**',
     `  1. 実機画面（\`realW x realH\`）への**短辺基準スケール**を \`scale = Math.min(realW / ${width}, realH / ${height})\` で算出する。`,
     '  2. `transform.x / y` には基準解像度上の `designSafeArea` 分の余白が既に含まれているため、二重適用を防ぐ目的で、追加セーフエリアオフセットを各辺ごとに `extraSafe = Math.max(0, osSafeArea - designSafeArea * scale)` として算出する（基準解像度等倍 `osSafeArea = 0` のときは `extraSafe = 0` となり第3章の絶対座標と完全一致する）。',
-    '  3. 実機アンカー起点 `(anchorX, anchorY)` を `top-left=(extraSafe.left, extraSafe.top)`, `top-center=(realW/2, extraSafe.top)`, `top-right=(realW - extraSafe.right, extraSafe.top)`, `left=(extraSafe.left, realH - extraSafe.bottom)`, `center=(realW/2, realH - extraSafe.bottom)`, `right=(realW - extraSafe.right, realH - extraSafe.bottom)` とする。',
+    '  3. 実機アンカー起点 `(anchorX, anchorY)` を `top-left=(extraSafe.left, extraSafe.top)`, `top-center=(realW/2, extraSafe.top)`, `top-right=(realW - extraSafe.right, extraSafe.top)`, `middle-left=(extraSafe.left, realH/2)`, `middle-center=(realW/2, realH/2)`, `middle-right=(realW - extraSafe.right, realH/2)`, `left=(extraSafe.left, realH - extraSafe.bottom)`, `center=(realW/2, realH - extraSafe.bottom)`, `right=(realW - extraSafe.right, realH - extraSafe.bottom)` とする。',
     '  4. 部品本体は `absX = anchorX + x * scale`, `absY = anchorY + y * scale`（サイズ `r / knobR / w / h` も `* scale`）、`touchArea` 矩形は `absX = anchorX + touchArea.x * scale`, `absY = anchorY + touchArea.y * scale`, `rectW = touchArea.w * scale`, `rectH = touchArea.h * scale` へ解決する。',
   ];
 }
@@ -176,7 +179,7 @@ function buildOverviewSection(project: VPadProject): string {
     '  - `behavior.touchArea`（`{ x, y, w, h }`）は所属アンカー起点からの**左上基準**（`absX = anchorX + touchArea.x`, `absY = anchorY + touchArea.y` が矩形の左上角、幅 `w`・高さ `h`）とする。',
     ...buildScalingRuleLines(canvas),
     '- **左利き反転規約（`state.leftHanded === true` かつ `mirrorOnLeftHanded === true`）:**',
-    '  - 左右非対称ノッチを含む全端末でセーフエリア整合を保つため、**左右アンカー入替（`left⇔right`, `top-left⇔top-right`、中央系 `center` / `top-center` は維持）＋ 相対X符号反転**を適用してから実機アンカー起点へ解決する：',
+    '  - 左右非対称ノッチを含む全端末でセーフエリア整合を保つため、**左右アンカー入替（`left⇔right`, `middle-left⇔middle-right`, `top-left⇔top-right`、中央系 `center` / `middle-center` / `top-center` は維持）＋ 相対X符号反転**を適用してから実機アンカー起点へ解決する：',
     "    - 中心基準の点（部品本体）: `x' = -x`",
     "    - 左上基準の矩形（`touchArea` 等）: `x' = -(x + w)`（`mirrorOnLeftHanded: true` のスティック部品は `touchArea` も連動して反転する）",
     `- **縦横切替規約:** ${orientationRule}`,
@@ -1040,7 +1043,7 @@ function buildRuntimeRulesSection(project: VPadProject): string {
   ];
   if (flags.hasMirrorOnLeftHanded) {
     resolutionSteps.push(
-      "   3. `state.leftHanded === true` かつ `mirrorOnLeftHanded === true` なら、左右アンカー入替（`left⇔right`, `top-left⇔top-right`、中央系 `center` / `top-center` は維持）＋ 相対X符号反転（中心基準の点: `x' = -x`、左上基準の矩形: `x' = -(x + w)`）を適用する。",
+      "   3. `state.leftHanded === true` かつ `mirrorOnLeftHanded === true` なら、左右アンカー入替（`left⇔right`, `middle-left⇔middle-right`, `top-left⇔top-right`、中央系 `center` / `middle-center` / `top-center` は維持）＋ 相対X符号反転（中心基準の点: `x' = -x`、左上基準の矩形: `x' = -(x + w)`）を適用する。",
     );
   }
   const scaleStepNum = flags.hasMirrorOnLeftHanded ? 4 : 3;
