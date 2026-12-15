@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest';
 import { generateControlsSvg } from '../../src/io/svgExporter.ts';
-import { createEmptyProject } from '../../src/schema/presets.ts';
+import { createDefaultControl, createEmptyProject } from '../../src/schema/presets.ts';
 import type { VPadProject } from '../../src/schema/types.ts';
 
 describe('svgExporter', () => {
@@ -126,5 +126,20 @@ describe('svgExporter', () => {
     expect(svg).toContain('transform="rotate(-25 640 360)"');
     expect(svg).toContain('<clipPath id="clip-on_foot-inv_diag">');
     expect(svg).toContain('3/6 ›');
+  });
+  test('ui_shift_slider は角丸枠・上段 B / 下段 A ラベル・下段の切替バーを出力する', () => {
+    const base = createEmptyProject();
+    const project: VPadProject = {
+      ...base,
+      controls: [createDefaultControl('ui_shift_slider', 0, -100, 'shift_1', 'center')],
+    };
+
+    const svg = generateControlsSvg(project);
+    // 中心 (380, 340)、w=96, h=84 → 枠 (332, 298)、下段 A 行 y=361、上段 B 行 y=319
+    expect(svg).toContain('<rect x="332" y="298" width="96" height="84" rx="10"');
+    expect(svg).toContain('>後進</text>');
+    expect(svg).toContain('>ブレーキ</text>');
+    expect(svg.indexOf('>後進</text>')).toBeLessThan(svg.indexOf('>ブレーキ</text>'));
+    expect(svg).toMatch(/<rect x="[\d.]+" y="[\d.]+" width="80\.6" height="30\.0" rx="15\.0"/);
   });
 });

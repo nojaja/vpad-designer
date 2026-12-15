@@ -12,11 +12,11 @@ export const VPAD_SYNC_APP_ID = 'vpad-designer-v1';
 /**
  * 1. 処理名: 安定 Nostr リレーURL一覧定数
  * 2. 処理概要: trystero のデフォルトリレー群に含まれる死活・互換性問題の多いリレーを避け、疎通確認済みの安定リレーを指定する
- * 3. 実装理由: wss://nostr.azzamo.net 接続失敗や wss://relay.angor.io リレー拒否エラーを防ぐため
+ * 3. 実装理由: wss://nostr.azzamo.net 接続失敗、wss://relay.angor.io リレー拒否、wss://relay.damus.io の断続的な WebSocket 接続失敗を防ぐため
  */
 export const VPAD_NOSTR_RELAY_URLS: string[] = [
   'wss://relay.snort.social',
-  'wss://relay.damus.io',
+  'wss://relay.ditto.pub',
   'wss://nos.lol',
   'wss://relay.primal.net',
   'wss://yabu.me',

@@ -142,7 +142,7 @@ export interface UILayer {
 
 /**
  * 1. 処理名: コントローラUI部品種別型
- * 2. 処理概要: キャンバスに配置可能な8種類の仮想コントローラー部品種別を定義する
+ * 2. 処理概要: キャンバスに配置可能な10種類の仮想コントローラー部品種別を定義する
  * 3. 実装理由: 図鑑12種およびユーザー設計を汎用部品の組み合わせで構築するため
  */
 export type ControlType =
@@ -150,6 +150,7 @@ export type ControlType =
   | 'ui_aim_stick'
   | 'ui_button'
   | 'ui_slider'
+  | 'ui_shift_slider'
   | 'ui_gesture_zone'
   | 'ui_cancel_zone'
   | 'ui_menu_button'
@@ -243,7 +244,8 @@ export type ActionTrigger =
   | 'onOuterHold'
   | 'onFlick'
   | 'onLongHoldRelease'
-  | 'onValueChange';
+  | 'onValueChange'
+  | 'onSlideHold';
 
 /**
  * 1. 処理名: 部品座標・サイズ型
@@ -309,6 +311,8 @@ export interface ControlBehavior {
   axis?: 'x' | 'y';
   fullRatio?: number;
   showPedalGlyph?: boolean;
+  /** ui_shift_slider: 上スライド量（0..1、部品高さの1/2を1とする）がこの値以上で onSlideHold へ切り替える。既定 0.5 */
+  switchRatio?: number;
   tapMaxMs?: number;
   flickMinDist?: number;
   flickMaxMs?: number;

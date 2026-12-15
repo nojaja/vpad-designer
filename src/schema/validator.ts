@@ -31,6 +31,7 @@ const VALID_CONTROL_TYPES = new Set<ControlType>([
   'ui_aim_stick',
   'ui_button',
   'ui_slider',
+  'ui_shift_slider',
   'ui_gesture_zone',
   'ui_cancel_zone',
   'ui_menu_button',
@@ -220,7 +221,7 @@ function validateControlLayerFields(control: Record<string, unknown>, index: num
 
 /**
  * 1. 処理名: コントロール挙動拡張属性検証
- * 2. 処理概要: behavior.hitSlop および behavior.mirrorSlotOrder の型・値域妥当性を検証する
+ * 2. 処理概要: behavior.hitSlop・behavior.mirrorSlotOrder・behavior.switchRatio の型・値域妥当性を検証する
  * 3. 実装理由: validateControl の認知的複雑度を抑えつつ新規拡張プロパティの不正値を検知するため
  *
  * @param control 検証対象のコントロールオブジェクト
@@ -230,12 +231,18 @@ function validateControlLayerFields(control: Record<string, unknown>, index: num
  */
 function validateControlBehaviorFields(control: Record<string, unknown>, index: number, errors: string[]): void {
   if (!isRecord(control.behavior)) return;
-  const { hitSlop, mirrorSlotOrder } = control.behavior;
+  const { hitSlop, mirrorSlotOrder, switchRatio } = control.behavior;
   if (hitSlop !== undefined && (typeof hitSlop !== 'number' || !Number.isFinite(hitSlop) || hitSlop < 0)) {
     errors.push(`controls[${index}].behavior.hitSlop must be a non-negative number`);
   }
   if (mirrorSlotOrder !== undefined && typeof mirrorSlotOrder !== 'boolean') {
     errors.push(`controls[${index}].behavior.mirrorSlotOrder must be a boolean`);
+  }
+  if (
+    switchRatio !== undefined &&
+    (typeof switchRatio !== 'number' || !Number.isFinite(switchRatio) || switchRatio <= 0 || switchRatio > 1)
+  ) {
+    errors.push(`controls[${index}].behavior.switchRatio must be a number in (0, 1]`);
   }
 }
 

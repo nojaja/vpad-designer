@@ -97,6 +97,7 @@ export type ControlType =
   | 'ui_aim_stick'
   | 'ui_button'
   | 'ui_slider'
+  | 'ui_shift_slider'
   | 'ui_gesture_zone'
   | 'ui_cancel_zone'
   | 'ui_menu_button'
@@ -162,6 +163,8 @@ export interface ControlNode {
     axis?: 'x' | 'y';
     fullRatio?: number;          // 例: 0.75（右端1/4で100%）
     showPedalGlyph?: boolean;
+    // Shift Slider（上スライド切替スライダー）
+    switchRatio?: number;        // 上スライド量（h/2 を 1.0 とする）がこの値以上で onSlideHold へ切替（0 < x <= 1、既定 0.5）
     // Gesture Zone
     tapMaxMs?: number;
     flickMinDist?: number;
@@ -186,7 +189,7 @@ export interface ControlNode {
     hudKind?: 'status_bar' | 'minimap' | 'ammo_counter' | 'timer' | 'custom';
   };
   actions: Partial<Record<
-    'onPress' | 'onHold' | 'onRelease' | 'onTap' | 'onMove' | 'onAimRelease' | 'onOuterHold' | 'onFlick' | 'onLongHoldRelease' | 'onValueChange',
+    'onPress' | 'onHold' | 'onRelease' | 'onTap' | 'onMove' | 'onAimRelease' | 'onOuterHold' | 'onFlick' | 'onLongHoldRelease' | 'onValueChange' | 'onSlideHold',
     ActionBinding
   >>;
   stateOverrides?: Array<{
@@ -239,10 +242,25 @@ export interface ActionBinding {
   * エフェクト＆フローティングテキスト：ジャンプ・回避・クラクション・武器切替・リロード等の波紋エフェクトおよび上昇フェードするテキストを描画する
   * プライマリボタン：内周破線リング強調
   * アナログスライダー：カプセル枠＋左側ペダル記号（縦枠＋横スリット3本）＋`fullRatio` 位置の斜め区切り線＋カプセル形状に沿ってクリップされた `FULL` ゾーン薄緑塗り（`rgba(22,163,74,0.1)`）および現在スロットル進捗バー＋`GAS SLIDER →` / `GAS XX% [FULL]` ラベル＋操作中タッチノブ。カプセル端は真円弧（リファレンスの `arcTo` 相当）とし、線幅はリファレンスどおり外枠 1.6px（操作中 2.2px・緑）、斜め区切り線 1.4px、ペダル記号 1.3px とする（WebGL の 1px 固定線ではなく塗りメッシュの太線で描画）。設計注釈タグはカプセル上端から 11px 上に、文字幅＋8px × 高さ 14px・角丸 3px で描画し、キャンバス左右端からはみ出さないようクランプする
+  * 上スライド切替スライダー（`ui_shift_slider`）：角丸矩形枠（角丸 10px）の上段に `appearance.subLabel`（B）、下段に `appearance.label`（A）を表示し、ピル型の切替バーを下段（A）位置に描画する。操作中はバーが上スライド量に追従し、段階 A ではバーを緑（`#16a34a`）で塗り強調、段階 B ではバーと枠全体を琥珀色（`#d97706`）で塗り強調する
   * 車両操舵の継続入力：乗車中（`inVehicle == true`）に `ui_move_stick`（`move_or_steer`）を保持操作している間、およびキーボード左右入力中は、毎フレーム `steerInput` を維持・更新し、`ui_slider` 等での加速・走行と並行して方向転換できること
   * 全面ジェスチャー領域：破線矩形枠＋`FULL-SCREEN GESTURE ZONE`・操作ヒントテキスト＋操作中ガイド（開始点円・チャージ中琥珀色・方向線）
   * オプションメニュー：`ui_menu_button` 展開時（`state.menuOpen == true`）にワールド更新を停止し、メニューパネル枠と各 `menuItems` ボタンをキャンバス上へ描画・操作可能にする
   * 設計注釈：濃紺角丸チップ（`rgba(15,23,42,0.86)`）＋白等幅フォント（`JetBrains Mono`）
+
+### 7.1 上スライド切替スライダー（`ui_shift_slider`）の入力仕様
+
+1つの部品で「A をかけてから B へ移る」順序付きの2段操作を表現する（例：A＝ブレーキ `brake`、B＝後進 `reverse_button`。ブレーキで減速してからでないと後進に入れないUI）。
+
+| 状態 | 表示 | 発火するアクション |
+| :--- | :--- | :--- |
+| 未操作 | バーは下段 A 位置・枠線のみ | なし |
+| タッチ中（上スライド量 < `switchRatio`） | バーを緑で塗り強調 | `actions.onHold`（A）を毎フレーム |
+| 上スライド中（上スライド量 >= `switchRatio`） | バーを上段 B 位置へ移動し琥珀色で強調 | `actions.onSlideHold`（B）を毎フレーム |
+
+* 上スライド量 `progress = clamp((startY - currentY) / (h / 2), 0, 1)`。タッチ開始位置に関わらず必ず A から始まり、下へ戻して閾値を下回れば A へ復帰する。
+* 押下直後に `onPress`（任意）と A の継続アクションを即時発火し、離上時は継続発火を停止して `onRelease`（任意）を1回発火する。継続発火のペイロードは `{ value: progress }`。
+* `behavior.holdable` は不要（Linter の `holdable-action-mismatch` 対象外）。
 
 ## 8. 受入条件（Acceptance Criteria）
 
@@ -250,3 +268,4 @@ export interface ActionBinding {
 - [ ] `Pointer Events API` により、スマホ実機およびタッチ対応PCで複数指の同時入力（左スティック＋右ボタン／スライダー／エイムスティック）が干渉なく動作すること。
 - [ ] `visibleWhen` と `stateOverrides` により、接近変容・条件出現・建築レイヤー・乗車切替・左利き反転・端末配列切替が正しく評価・描画されること。
 - [ ] 既存の仮想コントローラーUI図鑑と視覚的・操作的に同等の60fps描画を維持すること。
+- [ ] `ui_shift_slider` がタッチで `onHold`（A）、閾値以上の上スライドで `onSlideHold`（B）、下へ戻すと A、離上で停止となり、表示（バー位置・緑/琥珀強調）が段階と一致すること。

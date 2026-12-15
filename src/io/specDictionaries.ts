@@ -36,7 +36,7 @@ const PAYLOAD_STATE_KEY = '`params.key: string`';
 
 /**
  * 1. 処理名: ウィジェット種別標準挙動辞書
- * 2. 処理概要: 全9種別のウィジェットに対するMW非依存の標準操作挙動・既定値・視覚規約を定義する
+ * 2. 処理概要: 全10種別のウィジェットに対するMW非依存の標準操作挙動・既定値・視覚規約を定義する
  * 3. 実装理由: 設計書に出力するウィジェット挙動仕様を1箇所で管理し、使用中種別のみ抽出可能にするため
  */
 export const WIDGET_BEHAVIOR_SPECS: Record<ControlType, WidgetBehaviorSpec> = {
@@ -78,6 +78,16 @@ export const WIDGET_BEHAVIOR_SPECS: Record<ControlType, WidgetBehaviorSpec> = {
       '`axis`（既定 `"x"`）方向のドラッグ位置から生比率 `rawRatio ∈ [0.0, 1.0]` を算出し、押下中毎フレーム `onValueChange` を通知する。',
       '`fullRatio`（例: `0.75`）指定時は、`rawRatio >= fullRatio` の領域（右端 `1 - fullRatio` 部分）をすべて `1.0`（FULL出力）へクランプし、`0 <= rawRatio < fullRatio` を `rawRatio / fullRatio` で `0.0..1.0` に正規化する。',
       '離上時は出力値を `0.0` へ復帰する。`showPedalGlyph: true` はペダル風グリフ装飾を描画する。',
+    ],
+  },
+  ui_shift_slider: {
+    title: '上スライド切替スライダー (`ui_shift_slider`)',
+    rules: [
+      'タッチ開始で段階 A となり、押下直後から離上まで `onHold`（A）を毎フレーム継続発火する（`onPress` 定義時は押下直後に1回発火）。',
+      'タッチ開始点からの上方向移動量を部品高さの 1/2（`h / 2`）で正規化した上スライド量 `progress ∈ [0.0, 1.0]` を算出し、`progress >= switchRatio`（既定 `0.5`）の間は段階 B として `onHold` の代わりに `onSlideHold`（B）を毎フレーム継続発火する。下へ戻して閾値を下回ると A へ復帰する。各継続発火のペイロードは `{ value: progress }`。',
+      'タッチ開始位置は問わず必ず A から始まる（B を直接押下して開始することはできない）。これにより「A（例: ブレーキ）で減速してから B（例: 後進）へ移る」順序を操作で強制する。',
+      '離上時は継続発火を停止し、`onRelease` 定義時は1回発火する。ヒット判定は軸並行矩形 `w × h`（`hitSlop` 既定 `0`）。タッチ開始後は領域外へ出ても離上までポインタをキャプチャする。',
+      '`appearance.label` は下段（A）、`appearance.subLabel` は上段（B）のラベルとして表示する。操作中は段階 A を緑、段階 B を琥珀色で強調し、バーを上スライド量に追従させる。',
     ],
   },
   ui_gesture_zone: {

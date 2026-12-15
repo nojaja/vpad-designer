@@ -1292,7 +1292,7 @@ function computeExpandedHitbox(ctrl: ControlNode, box: ControlGeometry): Control
 
 /**
  * 1. 処理名: holdable と onHold の不整合検知
- * 2. 処理概要: actions.onHold の有無と behavior.holdable === true の不一致を warning として検知する
+ * 2. 処理概要: actions.onHold の有無と behavior.holdable === true の不一致を warning として検知する（onHold 前提の ui_shift_slider は対象外）
  * 3. 実装理由: 視覚フィードバックや設計メタ情報と実際の継続入力バインディングの齟齬を防ぐため
  *
  * @param project 対象プロジェクト
@@ -1301,6 +1301,7 @@ function computeExpandedHitbox(ctrl: ControlNode, box: ControlGeometry): Control
  */
 function checkHoldableActionMismatch(project: VPadProject, issues: LintIssue[]): void {
   for (const ctrl of project.controls) {
+    if (ctrl.type === 'ui_shift_slider') continue;
     const hasOnHold = Boolean(ctrl.actions?.onHold);
     const isHoldable = ctrl.behavior?.holdable === true;
     if (hasOnHold === isHoldable) continue;
