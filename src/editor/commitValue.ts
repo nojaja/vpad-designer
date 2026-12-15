@@ -47,3 +47,17 @@ export function parseTextCommit(raw: string, overrideMode: boolean): CommitResul
   if (overrideMode && raw === '') return { kind: 'clear' };
   return { kind: 'set', value: raw };
 }
+
+/**
+ * 1. 処理名: ノード名称入力確定解釈
+ * 2. 処理概要: 前後の空白を除去し、空文字でなければ確定値、空文字なら無視を返す
+ * 3. 実装理由: 部品やアクターの名称が空になって識別不能になるのを防ぐため
+ *
+ * @param raw 入力文字列
+ * @returns 確定結果
+ */
+export function parseNodeNameCommit(raw: string): CommitResult<string> {
+  const trimmed = raw.trim();
+  if (trimmed.length === 0) return { kind: 'ignore' };
+  return { kind: 'set', value: trimmed };
+}

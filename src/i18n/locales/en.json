@@ -1,0 +1,1014 @@
+{
+  "common": {
+    "appName": "VPad Designer",
+    "language": "Language",
+    "english": "English",
+    "japanese": "日本語",
+    "close": "Close",
+    "cancel": "Cancel",
+    "delete": "Delete",
+    "reset": "Reset",
+    "back": "Back",
+    "copy": "Copy",
+    "show": "Show",
+    "hide": "Hide",
+    "on": "ON",
+    "off": "OFF"
+  },
+  "toast": {
+    "pasted": "Pasted ({{count}})",
+    "copied": "Copied ({{count}})",
+    "saved": "Saved: {{fileName}}",
+    "saveCancelled": "Save cancelled: {{error}}",
+    "specExported": "Spec exported: {{fileName}}",
+    "specExportCancelled": "Spec export cancelled: {{error}}",
+    "loaded": "Loaded: {{name}}",
+    "loadError": "Load error: {{error}}",
+    "sampleLoaded": "Sample loaded: {{name}}",
+    "sampleValidationError": "Sample validation error: {{error}}",
+    "sampleFetchError": "Failed to fetch sample: {{error}}",
+    "resendCompleted": "Resent (v{{rev}})",
+    "payloadSizeExceeded": "Payload size exceeded (256KB limit)",
+    "roomRegenerated": "Generated a new room ID",
+    "clientUrlCopied": "Client URL copied"
+  },
+  "toolbar": {
+    "select": "Select",
+    "selectTitle": "Select Tool (V)",
+    "undo": "↶ Undo",
+    "undoTitle": "Undo (Ctrl+Z)",
+    "redo": "↷ Redo",
+    "redoTitle": "Redo (Ctrl+Shift+Z / Ctrl+Y)",
+    "toggleGrid": "Grid",
+    "toggleThumbZone": "Thumb Zone",
+    "toggleAnnotations": "Annotations",
+    "toggleHud": "HUD",
+    "toggleHudTitle": "Toggle Game HUD",
+    "toggleSafeArea": "Safe Area",
+    "toggleSafeAreaTitle": "Toggle Safe Area / Safe Area Insets / Notch",
+    "save": "Save",
+    "saveTitle": "Save (Ctrl+S)",
+    "saveAs": "Save As",
+    "saveAsTitle": "Save As...",
+    "lint": "Validate",
+    "lintTitle": "Run static validation (Lint)",
+    "exportSpec": "Export Spec",
+    "exportSpecTitle": "Export design specification for coding agents (.md)",
+    "openMenu": "Open ▾",
+    "openLocalFile": "Open Local File (.vpad.json)...",
+    "samplesHeading": "Open from 12 Samples",
+    "run": "▶ Run",
+    "stop": "■ Stop",
+    "share": "Share",
+    "shareWithCount": "Share ({{count}})"
+  },
+  "samples": {
+    "01-onehand-floating.vpad.json": "01. One-Hand Floating Stick",
+    "02-fullscreen-gesture.vpad.json": "02. Fullscreen Gesture + Bottom Skill Bar",
+    "03-skill-stick.vpad.json": "03. Twin Stick + Skill Stick",
+    "04-moba-arc.vpad.json": "04. Arc Radial Layout",
+    "05-twinstick-tactical.vpad.json": "05. Twin Stick + Tactical Buttons",
+    "06-vision-autofire.vpad.json": "06. Vision Aim + Auto-Fire",
+    "07-context-dual.vpad.json": "07. Auto Aim + Context Dual Action",
+    "08-high-density-4btn.vpad.json": "08. High-Density 4 Buttons + Conditional UI",
+    "09-turbo-squad.vpad.json": "09. Dual-Role Turbo + Single Spell",
+    "10-survival-build-layer.vpad.json": "10. Survival Gather + Build Layer",
+    "11-vehicle-context-switch.vpad.json": "11. Vehicle Context Switch",
+    "12-gamepad-throttle.vpad.json": "12. Gamepad Palette + Analog Throttle"
+  },
+  "shareModal": {
+    "title": "Mobile Live Preview (WebRTC P2P)",
+    "roomLabel": "Room",
+    "snapshotLabel": "Committed Snapshot",
+    "qrGenerating": "Generating QR...",
+    "qrAlt": "Client QR Code",
+    "description": "Scan the QR code with your phone camera to launch the last \"▶ Run\" controller in fullscreen.",
+    "previewInNewTab": "Preview in New Tab ↗",
+    "forceResend": "Force Resend",
+    "regenerateRoom": "Regenerate Room",
+    "connectedClients": "Connected Clients ({{count}})",
+    "waitingConnection": "Waiting for connection... (Open \"Preview in New Tab\" or scan QR on mobile)",
+    "syncedRev": "v{{rev}} Synced",
+    "syncing": "Syncing..."
+  },
+  "lintModal": {
+    "exportTitle": "Pre-Export Static Validation",
+    "inspectTitle": "Static Validation (Lint) Results",
+    "summary": "Error: {{errorCount}} / Warning: {{warningCount}} / Info: {{infoCount}}",
+    "passMessage": "No static validation issues found (PASS).",
+    "conditionLabel": "Condition: {{condition}}",
+    "hintLabel": "Hint: {{hint}}",
+    "includeReportLabel": "Append validation summary to design spec",
+    "forceExportWithErrors": "Force Export with Warnings/Errors",
+    "exportSpec": "Export Spec"
+  },
+  "client": {
+    "title": "VPad Mobile Client",
+    "selectMethodHint": "Choose how to connect to the PC host",
+    "reconnectWithRoom": "Reconnect (Room: {{roomId}})",
+    "reconnectNoHistory": "Reconnect (No History)",
+    "newConnectionQr": "New Connection (Scan QR)",
+    "roomLabel": "Room: {{roomId}}",
+    "waitingSnapshot": "Waiting for initial snapshot from PC host...",
+    "changeTarget": "Change Connection",
+    "resetTitle": "Reset",
+    "thumbZoneTitle": "Toggle Thumb Zone",
+    "annotationsTitle": "Toggle Annotations",
+    "fullscreenTitle": "Fullscreen",
+    "updatedToRev": "Updated to v{{rev}}",
+    "runtimeReset": "Runtime reset"
+  },
+  "qrScanner": {
+    "title": "Scan QR Code",
+    "cameraHttpsError": "HTTPS is required to start the camera. You can connect manually below.",
+    "cameraPermissionError": "Camera access was denied. Please grant permission or use the manual input below.",
+    "cameraStartError": "Could not start the camera. Enter a Room ID or share URL below to connect.",
+    "manualInputLabel": "Or enter Room ID / Share URL manually",
+    "manualInputPlaceholder": "e.g. a7k9m2p4",
+    "manualInputInvalid": "Please enter a valid Room ID or share URL.",
+    "connectButton": "Connect to Room"
+  },
+  "canvas": {
+    "customPreset": "Responsive (Custom)",
+    "widthTitle": "Preview Width (px)",
+    "heightTitle": "Preview Height (px)",
+    "rotateTitle": "Toggle Orientation (Rotate)",
+    "orientationFixedTitle": "Orientation locked (switching disabled)",
+    "portraitShort": "Portrait",
+    "landscapeShort": "Landscape",
+    "portraitFixed": "Portrait (Locked)",
+    "landscapeFixed": "Landscape (Locked)",
+    "leftHandedTitle": "Toggle Left-Handed Mirror Preview (initialState.leftHanded)",
+    "leftHanded": "Left-Handed",
+    "zoomTitle": "Zoom Level",
+    "previewDevice": "Preview Device:",
+    "designFrame": "Design Frame: {{width}}×{{height}}",
+    "liveLog": "WASD + Pointer Live: {{log}}"
+  },
+  "presets": {
+    "portrait-standard": "Phone Portrait (390×680)",
+    "landscape-standard": "Phone Landscape (760×440)",
+    "landscape-wide": "Phone Wide Landscape (844×390)",
+    "tablet-landscape": "Tablet Landscape (960×720)"
+  },
+  "boundFields": {
+    "useBaseWithLabel": "Use Base ({{baseLabel}})",
+    "useBaseWithBool": "Use Base ({{state}})",
+    "resetColorTitle": "Reset to base color",
+    "clearOverride": "Clear"
+  },
+  "layerPanel": {
+    "tabs": {
+      "add": "Add Parts",
+      "state": "States",
+      "layers": "Layers"
+    },
+    "anchors": {
+      "top-left": "Top-Left (top-left)",
+      "top-center": "Top-Center (top-center)",
+      "top-right": "Top-Right (top-right)",
+      "middle-left": "Middle-Left (middle-left)",
+      "middle-center": "Center (middle-center)",
+      "middle-right": "Middle-Right (middle-right)",
+      "left": "Bottom-Left (left)",
+      "center": "Bottom-Center (center)",
+      "right": "Bottom-Right (right)"
+    },
+    "actors": {
+      "actor_player": "Player",
+      "actor_enemy": "Enemy Mob",
+      "actor_chest": "Chest",
+      "actor_resource": "Resource Node",
+      "actor_vehicle": "Parked Vehicle",
+      "actor_building": "Building"
+    },
+    "controls": {
+      "ui_move_stick": "Move Stick",
+      "ui_aim_stick": "Aim / Skill Stick",
+      "ui_button": "Action Button",
+      "ui_slider": "Analog Slider",
+      "ui_shift_slider": "Shift-Up Slider",
+      "ui_gesture_zone": "Fullscreen Gesture",
+      "ui_cancel_zone": "Cancel Zone",
+      "ui_menu_button": "Options Menu",
+      "ui_inventory_slots": "Inventory Slots",
+      "ui_hud": "HUD"
+    },
+    "dragHandleAria": "Drag to reorder, click to select",
+    "dragHandleTitle": "Drag to reorder / Click to select",
+    "bringForward": "Bring Forward",
+    "sendBackward": "Send Backward",
+    "toggleControlVisibility": "Toggle Control Visibility",
+    "visibleShort": "Vis",
+    "hiddenShort": "Hid",
+    "toggleLock": "Toggle Lock",
+    "lockedShort": "Lock",
+    "unlockedShort": "Open",
+    "toggleLayerEditorVisibility": "Toggle visibility in editor",
+    "editLayerNameTitle": "Click to activate / Edit layer name",
+    "deleteLayer": "Delete Layer",
+    "visibleStatesLabel": "Visible States:",
+    "visibleStatesTitle": "Click to include/exclude in visible states (all unselected = visible in all states)",
+    "noControlsInLayer": "No controls",
+    "toggleActorVisibility": "Toggle Visibility",
+    "toggleAllActorsVisibility": "Toggle all dummy actors visibility",
+    "dummyActors": "Dummy Actors",
+    "noActors": "No actors",
+    "stateMachine": "State Machine",
+    "stateMachineCount": "State Machine ({{count}})",
+    "createStateMachine": "+ Create",
+    "addState": "+ Add State",
+    "previewStateTitle": "Preview this state in editor",
+    "previewing": "Active",
+    "preview": "Show",
+    "setInitialStateTitle": "Set as initial state",
+    "initialShort": "Init",
+    "deleteStateTitle": "Delete state",
+    "dummyActorsPalette": "Dummy Actors (Drag & Drop)",
+    "controlsPalette": "Controller UI (Drag & Drop)",
+    "hudPalette": "Game HUD (Drag & Drop)",
+    "layersHeading": "Layers ({{count}})",
+    "addLayer": "+ Add Layer"
+  },
+  "propertyPanel": {
+    "title": "Properties",
+    "multiActorSelected": "Multi-Select: {{count}} Actors",
+    "multiControlSelected": "Multi-Select: {{count}} Controls",
+    "multiHint": "Drag or use arrow keys to move together. Press Delete to remove all.",
+    "deleteSelected": "Delete Selected",
+    "runningNotice": "Running mode is active. Press \"■ Stop\" to return to editing properties.",
+    "canvas": {
+      "title": "Canvas / Project",
+      "projectName": "Project Name",
+      "description": "Description",
+      "allowOrientationSwitch": "Allow orientation switching on client",
+      "orientationSwitch": "Orientation: {{orientation}}",
+      "orientationPortrait": "Portrait",
+      "orientationLandscape": "Landscape",
+      "portraitOnly": "Portrait Only",
+      "landscapeOnly": "Landscape Only",
+      "devicePreset": "Device Preset",
+      "selectFromPreset": "Select a preset...",
+      "width": "Width",
+      "height": "Height",
+      "notchPolicy": "Notch Area Policy",
+      "notchInclude": "Include notch area (legacy baseline, no warning)",
+      "notchExclude": "Exclude notch area (safe-area origin)",
+      "safeAreaTitle": "Safe Area",
+      "snapToGrid": "Snap to Grid (16px)"
+    },
+    "stateMachine": {
+      "sectionTitle": "Per-State Settings (Visibility / Target)",
+      "visible": "Visible",
+      "target": "Target"
+    },
+    "actor": {
+      "kindLabel": "Type: {{label}} ({{type}})",
+      "id": "ID",
+      "name": "Name",
+      "x": "X",
+      "y": "Y",
+      "angle": "Angle",
+      "speed": "Speed",
+      "maxHp": "Max HP",
+      "autoAttack": "Auto Attack",
+      "autoAttackOff": "off",
+      "autoAttackOnStop": "on_stop (Auto on stop)",
+      "autoAttackInVision": "in_vision_cone (Vision cone)"
+    },
+    "control": {
+      "kindLabel": "Type: {{label}} ({{type}})",
+      "id": "ID",
+      "name": "Name",
+      "layerGroup": "Layer (Visibility Group)",
+      "anchorOrigin": "Anchor Origin",
+      "anchorShort": {
+        "top-left": "Top-Left",
+        "top-center": "Top-Center",
+        "top-right": "Top-Right",
+        "middle-left": "Mid-Left",
+        "middle-center": "Center",
+        "middle-right": "Mid-Right",
+        "left": "Bot-Left",
+        "center": "Bot-Center",
+        "right": "Bot-Right"
+      },
+      "xRelative": "X (Relative)",
+      "yRelative": "Y (Relative)",
+      "radius": "R (Radius)",
+      "knobR": "Knob R",
+      "width": "W (Width)",
+      "height": "H (Height)",
+      "fitSafeArea": "Fit to Screen (SafeArea)",
+      "mirrorOnLeftHanded": "Mirror on Left-Handed",
+      "ignoreHudClearance": "Ignore HUD Clearance Check",
+      "zIndex": "z-index (Stack Order)",
+      "bringToFrontTitle": "Move in front of all other controls",
+      "bringToFront": "Front",
+      "sendToBackTitle": "Move behind all other controls",
+      "sendToBack": "Back",
+      "baseSettings": "Base Settings",
+      "overrideBanner": "Editing overrides for state \"{{stateName}}\". Blank fields inherit Base Settings.",
+      "baseOnlyNotice": "This property can only be edited in \"Base Settings\".",
+      "appearance": "Appearance",
+      "label": "Label",
+      "labelShift": "Label (A: Bottom / On Touch)",
+      "subLabel": "SubLabel",
+      "subLabelShift": "SubLabel (B: Top / On Slide Up)",
+      "annotation": "Annotation",
+      "accentColor": "Accent Color",
+      "behavior": "Behavior",
+      "floating": "Floating",
+      "followDrag": "Follow Drag",
+      "holdable": "Holdable",
+      "draggableAim": "Draggable Aim",
+      "cancelZone": "Cancel Zone",
+      "targetActorType": "Target Actor Type",
+      "targetActorDefault": "(Unspecified / Default Player)",
+      "moveMode": "Move Mode",
+      "moveModes": {
+        "auto": "Auto (Default)",
+        "follow_direction": "Follow Direction (Move + Facing)",
+        "move_only": "Move Only (Facing by Aim Stick, etc.)",
+        "direction_only": "Direction Only (Facing only, Move by Slider)"
+      },
+      "fullRatio": "Full Ratio (e.g. 0.75)",
+      "switchRatio": "Switch Ratio (0-1, default 0.5)",
+      "hudKind": "HUD Kind (hudKind)",
+      "hudKinds": {
+        "status_bar": "Status Bar (HP / ULT)",
+        "minimap": "Minimap / Radar",
+        "ammo_counter": "Weapon & Ammo",
+        "timer": "Timer / Score",
+        "custom": "Custom HUD Frame"
+      },
+      "visibleWhen": "visibleWhen",
+      "visibilitySection": "Visibility (Layer / Expression)",
+      "layerVisibilityHint": "Layer-level visibility conditions (State Machine) are configured in the Layers panel on the left.",
+      "visibleStatesPrefix": "Visible States: {{states}}",
+      "inventory": {
+        "visibleSlots": "Visible Slots",
+        "maxSlots": "Max Slots",
+        "totalWidth": "Total Width (W px)",
+        "totalHeight": "Total Height / Slot Base (H px)",
+        "autoFitWidth": "Auto-fit width to visible slots",
+        "slotLayout": "Slot Layout (slotLayout)",
+        "layoutHorizontal": "Horizontal Bar (horizontal)",
+        "layoutDiagonal": "Diagonal (diagonal)",
+        "layoutFan": "Fan / Arc (fan)",
+        "diagonalAngle": "Diagonal Angle (deg)",
+        "fanRadius": "Radius (px)",
+        "fanStartAngle": "Start Angle (deg)",
+        "fanSweepAngle": "Sweep Angle (deg)"
+      },
+      "actions": "Actions",
+      "noneOption": "(None)",
+      "useBaseAction": "Use Base ({{actionLabel}})",
+      "selectTargetState": "Select target state...",
+      "triggers": {
+        "onPress": "onPress (Press)",
+        "onHold": "onHold (Hold)",
+        "onRelease": "onRelease (Release)",
+        "onTap": "onTap (Tap)",
+        "onHoldShift": "onHold (A: While Touching)",
+        "onSlideHold": "onSlideHold (B: While Sliding Up)"
+      },
+      "actionTypes": {
+        "move": "Move",
+        "move_or_steer": "Move / Steer Vehicle",
+        "steer_button": "Steer Button",
+        "gas_button": "Gas Button",
+        "reverse_button": "Reverse Button",
+        "analog_throttle": "Analog Throttle",
+        "brake": "Brake / Reverse",
+        "handbrake": "Handbrake",
+        "dash_roll": "Dash / Dodge",
+        "jump": "Jump",
+        "toggle_vehicle": "Enter / Exit Vehicle",
+        "fire_auto": "Auto-Aim Fire",
+        "fire_manual": "Manual Aim Fire",
+        "fire_spread": "Spread Fire",
+        "fire_aoe": "Area Attack (AoE)",
+        "melee_combo": "Melee Combo",
+        "charge_shot": "Charge Shot",
+        "ult_burst": "Ultimate Burst (Radial)",
+        "rotate_vision": "Rotate Vision Cone",
+        "reload": "Reload",
+        "heal": "Heal HP",
+        "toggle_stealth": "Toggle Stealth",
+        "scan_vision": "Scan Vision",
+        "turbo_dual": "Turbo (Speed / Rapid Fire)",
+        "cycle_weapon": "Cycle Weapon",
+        "select_inventory_slot": "Select Slot",
+        "horn": "Horn",
+        "swap_character": "Swap Character",
+        "interact_or_attack": "Interact / Attack",
+        "interact_nearest": "Interact Nearest",
+        "gather_or_attack": "Gather / Attack",
+        "toggle_auto": "Toggle AUTO Mode",
+        "toggle_build_mode": "Toggle Build Mode",
+        "select_building": "Select Building",
+        "place_building": "Place Building",
+        "toggle_pause": "Toggle Pause",
+        "open_options_menu": "Open Options Menu",
+        "toggle_state": "Toggle State Flag",
+        "set_state": "Set State Flag",
+        "cycle_state": "Cycle State Flag",
+        "transition_state": "Transition State Machine"
+      }
+    }
+  },
+  "linter": {
+    "bounds": {
+      "canvas": "outside the canvas",
+      "safeArea": "outside the safe area",
+      "notch": "inside the notch area",
+      "message": "Control \"{{controlId}}\" extends {{label}}.",
+      "canvasHint": "Adjust transform coordinates or stateOverrides so it fits within the screen.",
+      "safeAreaHint": "Adjust coordinates or padding so it fits inside safeArea.",
+      "notchHint": "Adjust placement coordinates or safeArea to avoid the notch / Dynamic Island area."
+    },
+    "hud": {
+      "message": "Control \"{{controlId}}\" overlaps with hudClearanceZones (Zone {{zone}}).",
+      "hint": "Move it outside the HUD area, or set ignoreHudClearance: true if intentional."
+    },
+    "cond": {
+      "initialState": "initial state",
+      "otherStates": "{{head}} (+{{count}} other states)"
+    },
+    "override": {
+      "unreachableMessage": "stateOverrides condition \"{{when}}\" on control \"{{controlId}}\" conflicts with visibility conditions and is unreachable.",
+      "unreachableHintLayer": "Revise the condition to be compatible with the layer states [{{states}}], or remove the unnecessary override rule.",
+      "unreachableHintVisibleWhen": "Revise the condition so it does not conflict with the control's visibleWhen condition, or remove the unnecessary override rule.",
+      "redundantStateMessage": "stateOverrides condition \"{{when}}\" on control \"{{controlId}}\" is always true under layer \"{{layerId}}\" visibleInStates and is redundant.",
+      "redundantStateHint": "Merge into the base definition or restrict to non-state conditions.",
+      "alwaysTrueMessage": "stateOverrides condition \"{{when}}\" on control \"{{controlId}}\" is always true under visibility conditions and always overrides the base definition.",
+      "alwaysTrueHint": "Merge into the base definition or narrow the condition."
+    },
+    "shape": {
+      "rectMissingSizeMessage": "Control \"{{controlId}}\" has shape=\"{{shape}}\" but lacks valid transform.w / h (> 0).",
+      "rectMissingSizeHint": "Set positive numbers for transform.w and transform.h, or change shape to \"circle\".",
+      "circleMissingRadiusMessage": "Control \"{{controlId}}\" has shape=\"circle\" without a valid transform.r (> 0).",
+      "circleMissingRadiusHint": "Set a positive number for transform.r.",
+      "stickInvalidKnobMessage": "Stick control \"{{controlId}}\" knobR ({{knobR}}) does not satisfy 0 < knobR < r ({{r}}).",
+      "stickInvalidKnobHint": "Set transform.knobR to a number greater than 0 and less than transform.r."
+    },
+    "holdable": {
+      "missingFlagMessage": "Control \"{{controlId}}\" defines actions.onHold, but behavior.holdable !== true.",
+      "missingActionMessage": "Control \"{{controlId}}\" sets behavior.holdable: true, but actions.onHold is undefined.",
+      "hint": "For continuous hold controls, set both behavior.holdable: true and actions.onHold."
+    },
+    "overlap": {
+      "bodyMessage": "Under [{{condText}}], control \"{{a}}\" and \"{{b}}\" bodies overlap on the same zIndex by ~{{px}}px.",
+      "touchMessage": "Under [{{condText}}], control \"{{a}}\" and \"{{b}}\" overlap with touchArea on the same zIndex by ~{{px}}px.",
+      "hitboxMessage": "Under [{{condText}}], control \"{{a}}\" and \"{{b}}\" hit-slop areas (+6px etc.) overlap on the same zIndex by ~{{px}}px.",
+      "bodyHint": "Separate coordinates, or isolate zIndex / visibleWhen.",
+      "hitboxHint": "Increase spacing to avoid accidental taps on expanded hitboxes, or accept if intentional.",
+      "touchHint": "Adjust zIndex if priority is intentional, or accept as info."
+    },
+    "undef": {
+      "layerVisibleInStatesRef": "Layer \"{{layerId}}\" visibleInStates",
+      "actorRef": "Actor \"{{actorId}}\"",
+      "stateMissingMessage": "{{refLabel}} references state \"{{stateId}}\" which does not exist in stateMachine.states.",
+      "stateMissingHint": "Fix to a valid state ID defined in stateMachine.states.",
+      "layerMissingMessage": "Control \"{{controlId}}\" references layerId \"{{layerId}}\" which does not exist in layers[].",
+      "layerMissingHint": "Change to an existing layerId or add the layer to layers[].",
+      "exprStateMissingMessage": "\"state.{{key}}\" referenced in expression \"{{expr}}\" is not defined in initialState.",
+      "exprStateMissingHint": "Add initial value for \"{{key}}\" to initialState, or fix the state key name.",
+      "actionStateMissingMessage": "State key \"{{key}}\" referenced by {{label}} ({{actionType}}) on control \"{{controlId}}\" is not defined in initialState.",
+      "actionStateMissingHint": "Add the key to initialState or fix params.key to a valid state key."
+    },
+    "lifecycle": {
+      "untriggeredMessage": "State variable \"state.{{key}}\" is defined in initialState, but no UI trigger modifies it.",
+      "untriggeredHint": "Add a control trigger, or set stateMeta.{{key}}.owner to \"game\" or \"external\" if modified externally.",
+      "unusedMessage": "State variable \"state.{{key}}\" is not referenced by any visibleWhen or stateOverrides.",
+      "unusedHint": "Remove if unnecessary, or reference it in visibleWhen or stateOverrides.",
+      "unreachableLayerMessage": "Visible layer \"{{layerId}}\" ({{layerName}}) references unreachable states [{{states}}].",
+      "unreachableLayerHint": "Check stateMachine transition actions or visibleInStates settings.",
+      "orphanMetaMessage": "stateMeta key \"{{key}}\" is orphaned because it does not exist in initialState.",
+      "orphanMetaHint": "Add \"{{key}}\" to initialState, or remove it from stateMeta if unused."
+    }
+  },
+  "spec": {
+    "doc": {
+      "none": "(None)",
+      "unset": "Unset",
+      "title": "# VPad UI Design Specification: {{name}}",
+      "lint": {
+        "heading": "## 0. Static Validation Summary",
+        "resultLine": "- **Result:** `{{status}}` (Error: {{errorCount}} / Warning: {{warningCount}} / Info: {{infoCount}})",
+        "tableHeader": "| Severity | Rule | Target | Message |"
+      },
+      "anchors": {
+        "top-left": "Top-Left",
+        "top-center": "Top-Center",
+        "top-right": "Top-Right",
+        "middle-left": "Middle-Left",
+        "middle-center": "Center",
+        "middle-right": "Middle-Right",
+        "left": "Bottom-Left",
+        "center": "Bottom-Center",
+        "right": "Bottom-Right"
+      },
+      "overview": {
+        "heading": "## 1. Overview, Canvas & Coordinate Conventions",
+        "notice0": "> **Note:** This specification was generated by a virtual controller (virtual pad) UI design tool. Please keep the following in mind during integration:",
+        "notice1": "> - Action names triggered on button press (e.g., `actions.*.type`) are design-tool identifiers. Map and interpret them according to the target game's existing behavior and naming conventions.",
+        "notice2": "> - Similarly, if the target project has its own UI guidelines or visual themes for button styling and colors, prioritize those conventions.",
+        "projectId": "- **Project ID:** `{{id}}`",
+        "description": "- **Description:** {{description}}",
+        "authorTags": "- **Author / Tags:** {{author}} / {{tags}}",
+        "resolution": "- **Base Logical Resolution:** `{{width}} x {{height}}` (Orientation: `{{orientation}}`)",
+        "allowSwitch": "- **Allow Orientation Switch:** `allowOrientationSwitch`: `{{allowed}}`",
+        "notchPolicy": "- **Notch Policy:** `notchPolicy`: `{{policy}}` ({{detail}})",
+        "notchExclude": "Layout UI excluding notch area",
+        "notchInclude": "Layout UI including notch area",
+        "safeArea": "- **Safe Area (px):** top={{top}}, right={{right}}, bottom={{bottom}}, left={{left}}",
+        "coordHeading": "### Coordinate System & Anchor Placement Rules",
+        "coordOrigin": "- Origin `(0, 0)` is top-left; +X is right, +Y is down.",
+        "anchorLine": "- `{{key}}`: `({{x}}, {{y}})` ({{label}} anchor origin)",
+        "pivotHeading": "- **Pivot & Reference Coordinates:**",
+        "pivotTransform": "  - `transform.x / y` and `behavior.touchArea.x / y` are relative offsets from the **outer screen-edge anchor origin** at base logical resolution (`{{width}} x {{height}}`, already incorporating `designSafeArea` rather than inside safeArea).",
+        "pivotCenter": "  - All control bodies (`circle` / `rect` / `pill`, etc.) use **center-based** `transform.x / y`, where `(absX = anchorX + x, absY = anchorY + y)` denotes the geometric center (rect/pill edges at `absX ± w/2`, `absY ± h/2`).",
+        "pivotTouchArea": "  - `behavior.touchArea` (`{ x, y, w, h }`) uses **top-left-based** coordinates relative to its anchor (`absX = anchorX + touchArea.x`, `absY = anchorY + touchArea.y` is the top-left corner, width `w`, height `h`).",
+        "scalingExcludeTitle": "- **Multi-Resolution Scaling, Notch Exclusion & `safeArea` Double-Application Prevention (`notchPolicy: \"exclude\"`):**",
+        "scalingExclude1": "  1. Subtract OS notch/cutout `osNotch = { top, right, bottom, left }` from the screen frame to obtain `usableW = realW - osNotch.left - osNotch.right`, `usableH = realH - osNotch.top - osNotch.bottom`, and compute short-side scale `scale = Math.min(usableW / {{width}}, usableH / {{height}})`. ",
+        "scalingExclude2": "  2. Since `transform.x / y` already include `designSafeArea` margins, compute residual safe-area offset per edge as `extraSafe = Math.max(0, (osSafeArea - osNotch) - designSafeArea * scale)` (at 1x base resolution with `osNotch = 0, osSafeArea = 0`, `extraSafe = 0`, matching Chapter 3 absolute coordinates).",
+        "scalingExclude3": "  3. Compute usable bounds `usableLeft = osNotch.left + extraSafe.left`, `usableRight = realW - osNotch.right - extraSafe.right`, `usableTop = osNotch.top + extraSafe.top`, `usableBottom = realH - osNotch.bottom - extraSafe.bottom`, `centerX = (usableLeft + usableRight) / 2`, `centerY = (usableTop + usableBottom) / 2`, and resolve device anchor origins `(anchorX, anchorY)` accordingly.",
+        "scalingExclude4": "  4. Resolve control body to `absX = anchorX + x * scale`, `absY = anchorY + y * scale` (sizes `r / knobR / w / h` also `* scale`), and `touchArea` rect to `absX = anchorX + touchArea.x * scale`, `absY = anchorY + touchArea.y * scale`, `rectW = touchArea.w * scale`, `rectH = touchArea.h * scale`.",
+        "scalingIncludeTitle": "- **Multi-Resolution Scaling & `safeArea` Double-Application Prevention:**",
+        "scalingInclude1": "  1. Compute **short-side scale** to device screen (`realW x realH`) as `scale = Math.min(realW / {{width}}, realH / {{height}})`. ",
+        "scalingInclude2": "  2. Since `transform.x / y` already include `designSafeArea`, compute extra safe-area offset per edge as `extraSafe = Math.max(0, osSafeArea - designSafeArea * scale)` to prevent double application (at 1x base resolution with `osSafeArea = 0`, `extraSafe = 0`).",
+        "scalingInclude3": "  3. Resolve device anchor origins `(anchorX, anchorY)` as `top-left=(extraSafe.left, extraSafe.top)`, `top-center=(realW/2, extraSafe.top)`, `top-right=(realW - extraSafe.right, extraSafe.top)`, `middle-left=(extraSafe.left, realH/2)`, `middle-center=(realW/2, realH/2)`, `middle-right=(realW - extraSafe.right, realH/2)`, `left=(extraSafe.left, realH - extraSafe.bottom)`, `center=(realW/2, realH - extraSafe.bottom)`, `right=(realW - extraSafe.right, realH - extraSafe.bottom)`.",
+        "leftHandedTitle": "- **Left-Handed Mirroring Rule (`state.leftHanded === true` and `mirrorOnLeftHanded === true`):**",
+        "leftHandedRule": "  - To preserve safe-area alignment even with asymmetric notches, apply **left/right anchor swap (`left⇔right`, `middle-left⇔middle-right`, `top-left⇔top-right`; keep `center` / `middle-center` / `top-center`) + relative X sign flip** before resolving to device anchor origins:",
+        "leftHandedCenter": "    - Center-based point (control body): `x' = -x`",
+        "leftHandedRect": "    - Top-left-based rect (`touchArea`, etc.): `x' = -(x + w)` (sticks with `mirrorOnLeftHanded: true` also mirror `touchArea`)",
+        "orientationFixed": "Screen orientation is locked to `{{orientation}}`; rotation is disallowed.",
+        "orientationVariant": "When switching to Portrait, apply portrait-specific layout via `state.layoutVariant` (e.g. `portrait`) if defined; otherwise scale down by current width and follow anchor origins.",
+        "orientationFollow": "When switching to Portrait, scale down by current width and follow anchor origins.",
+        "orientationLine": "- **Orientation Switching Rule:** {{rule}}",
+        "hudHeading": "### HUD Clearance Zones (`hudClearanceZones`)"
+      },
+      "stateModel": {
+        "heading": "## 2. State Model & Transitions",
+        "initialHeading": "### Initial State (`initialState`)",
+        "initialTableHeader": "| Key | Type / Domain | Initial Value | Owner (SSOT) |",
+        "domainSuffix": "{{baseType}} (domain: {{values}})",
+        "ownerGame": "`game` (Game SSOT)",
+        "ownerExternal": "`external` (External Config)",
+        "ownerVpad": "`vpad` (UI Managed)",
+        "ownerInferredGame": "`game` (Inferred: Game SSOT)",
+        "ownerInferredVpad": "`vpad` (Inferred: UI Managed)",
+        "ownerUnspecified": "Unspecified",
+        "smHeading": "### State Machine Definition (UI Visibility States)",
+        "smInitial": "- **Initial State:** `{{initialStateId}}` (Expressions reference current state via reserved `state.currentState`; initial: `{{initialStateId}}`)",
+        "smTableHeader": "| State ID | Name | Visible Layers |",
+        "initialTag": " (Initial)",
+        "refsHeading": "### State & Player Variables Referenced in Expressions",
+        "triggersHeading": "### State Mutation Triggers",
+        "triggersTableHeader": "| Control ID (Name) | Trigger | Action | Params |"
+      },
+      "controls": {
+        "heading": "## 3. UI Controls Inventory",
+        "svgHeading": "### UI Layout Wireframe (SVG)",
+        "svgNote": "> Pure UI layout diagram excluding grid, thumb zones, annotations, HUD, notch, and dummy actors.",
+        "svgHiddenNote": "> *Note: Initially hidden conditional controls ({{ids}}) are omitted from the diagram.*",
+        "layersHeading": "### Visibility Layers",
+        "layersTableHeader": "| Layer ID | Name | Visible States (`visibleInStates`) | Controls |",
+        "allStates": "All States",
+        "layerUnassigned": "Unassigned (Always Visible)",
+        "layerUndefined": "`{{layerId}}` (Undefined Layer)",
+        "layerSummary": "`{{id}}` ({{name}} / Visible: {{condition}})",
+        "kindZIndex": "- **Type / zIndex:** `{{type}}` / `zIndex={{zIndex}}`",
+        "anchor": "- **Anchor:** `{{anchorKey}}` (Origin `({{x}}, {{y}})`)",
+        "layerLine": "- **Layer:** {{info}}",
+        "coordsLine": "- **Coordinates:** Relative `({{rx}}, {{ry}})` → Base Absolute `({{ax}}, {{ay}})`",
+        "sizeShapeLine": "- **Size & Shape:** shape=`{{shape}}`, {{size}}, mirrorOnLeftHanded=`{{mirror}}`",
+        "sizeUnspecified": "Size unspecified",
+        "appearanceLine": "- **Appearance:** {{parts}}",
+        "annotationLine": "- **Annotation:** {{annotation}}",
+        "visibleWhenLine": "- **Visibility (`visibleWhen`):** `{{expr}}`",
+        "behaviorLine": "- **Behavior & Thresholds (`behavior`):** {{formatted}}",
+        "actionsHeading": "- **Action Bindings (`actions`):**",
+        "overridesHeading": "- **State Overrides (`stateOverrides`, applied top-to-bottom):**",
+        "overrideItem": "  {{num}}. When `{{when}}` → `{{patch}}`"
+      },
+      "runtime": {
+        "heading": "## 4. Runtime Evaluation Pipeline & Interaction Rules",
+        "widgetRefHeading": "### Active Widget Behavior Reference",
+        "resolutionTitle": "**Per-Frame / State-Change Resolution Order:**",
+        "resolution1": "   1. Render and hit-test a control only if `state.currentState` is included in its layer's `visibleInStates` (if set) AND its own `visibleWhen` (if set) evaluates to true.",
+        "resolution2": "   2. For visible controls, apply `stateOverrides` **non-destructively in array order on top of a copy of the base definition** (properties revert to base values when conditions become false).",
+        "resolution3Mirror": "   3. If `state.leftHanded === true` and `mirrorOnLeftHanded === true`, swap left/right anchors (`left⇔right`, `middle-left⇔middle-right`, `top-left⇔top-right`; keep `center` / `middle-center` / `top-center`) and flip relative X (`x' = -x` for center-based points, `x' = -(x + w)` for top-left rects).",
+        "scaleExcludeFormula": "short-side scale on usable area (`usableW = realW - osNotch.left - osNotch.right`, `usableH = realH - osNotch.top - osNotch.bottom`, `scale = Math.min(usableW / W, usableH / H)`) and residual safe area (`extraSafe = Math.max(0, (osSafeArea - osNotch) - designSafeArea * scale)`)",
+        "scaleIncludeFormula": "short-side scale (`scale = Math.min(realW / W, realH / H)`) and extra safe area (`extraSafe = Math.max(0, osSafeArea - designSafeArea * scale)`)",
+        "resolutionScale": "   {{num}}. Using {{formula}}, resolve to scaled absolute coordinates (`absX = anchorX + x * scale`, `absY = anchorY + y * scale`) from device anchor origins.",
+        "unitRule": "**Units for Hit-Slop & Drag/Swipe Thresholds:** All pixel thresholds in the widget reference are **logical px at base resolution** and must be multiplied by `scale` at runtime.",
+        "triggerEventWord": "events",
+        "dtRule": "**Framerate Independence (`dt`) & Visual Discretion:** Continuous per-frame triggers {{triggerList}} represent ongoing input states; movement/rotation integration and fire cooldowns must be governed by game delta-time (`dt`). Non-numeric visual details (`opacity`, press animations, `primary` / `contextMode` / `active` styling) follow the target game's design system.",
+        "dslRule": "**Expression DSL Evaluation Rules:** `eval()` and `new Function()` are forbidden. Supported operators: logical (`!`, `&&`, `||`), parentheses (`(...)`), comparisons (`==`, `!=`, `>=`, `<=`, `>`, `<`), variables (`state.*`, reserved `state.currentState`, `player.*`; `false` if undefined), literals (numbers, single/double-quoted strings `'...'` / `\"...\"`, `true`/`false`), and built-in `near(actorType, distancePx)`. Precedence: `!` > comparison > `&&` > `||`.",
+        "hitTestTitle": "**Multi-Touch Hit-Testing Order:** Track pressed state independently per Pointer ID in the following priority:",
+        "hitTest1": "   1. Descending `zIndex` (higher values take priority).",
+        "hitTest2": "   2. For equal `zIndex`, later items in the controls array (frontmost in draw order) win tie-breaks.",
+        "exceptionFloating": "floating stick `touchArea` (`ui_move_stick` with `floating: true`)",
+        "exceptionGesture": "fullscreen gesture zone (`ui_gesture_zone`)",
+        "exceptionJoin": " and ",
+        "exceptionNoteFloating": " (all regular controls inside `touchArea` take priority)",
+        "exceptionLine": "   3. **Exception:** {{targets}} have lower hit-test priority than regular controls such as buttons and inventory slots{{note}}.",
+        "externalKeysLabel": "external config state ({{keys}})",
+        "externalFallbackLabel": "orientation / layout settings",
+        "cancelActiveRule": "**Active Input Cancellation on State Transition:** If an active control becomes hidden (`visibleWhen == false` or layer hidden due to `state.currentState` transition), or when {{externalChangeClause}} changes, immediately release tracking for that Pointer ID and {{resetClause}}.",
+        "resetStickSlider": "neutral values (`0` delta / `0` value) for sticks/sliders",
+        "resetStick": "neutral value (`0` delta) for sticks",
+        "resetSlider": "neutral value (`0` value) for sliders",
+        "resetHoldButton": "release equivalent (stop hold input and emit `onRelease`) for held buttons",
+        "resetDefault": "notify the game side of neutral/release state for active controls",
+        "resetJoin": ", and ",
+        "resetNotify": "notify the game side of {{parts}}",
+        "aimOrientationRule": "**Move vs. Aim Facing Separation:** Maintain movement facing (`angle`) and aim/vision facing (`aimAngle`) independently; movement input must not overwrite `aimAngle` while aiming.",
+        "cancelCenter": "`cancelMode: \"center\"` cancels if held `> 220ms` and released after returning inside the deadzone (`< 16px`)",
+        "cancelZone": "`cancelMode: \"zone\"` cancels when released inside `ui_cancel_zone`",
+        "cancelRule": "**Cancel Detection Rule:** {{parts}}."
+      },
+      "interface": {
+        "heading": "## 5. Game-Side Interface Requirements (I/F Contract)",
+        "nearHeading": "### Required Proximity Sensors (`near`)",
+        "nearUnitRule": "- **Distance Unit Convention:** Distances in `near(actorType, distance)` are Euclidean distances in **logical px at base resolution (`{{width}} x {{height}}`)** (map to the corresponding game-world interaction distance constant in the target game).",
+        "nearItem": "- Proximity check within `{{distancePx}}px` of `{{actorType}}` (referenced by: `{{controlId}}`)",
+        "commandsHeading": "### Action Commands to Implement on Game Side",
+        "commandsTableHeader": "| Command | Trigger Timing | Payload (Type / Range / Coords) | Notes |",
+        "customTimingFallback": "On bound event",
+        "customActionNotes": "Custom action",
+        "triggerTimings": {
+          "onPress": "Once on press (`onPress`)",
+          "onHold": "Every frame while held (`onHold`)",
+          "onRelease": "Once on release (`onRelease`)",
+          "onTap": "Once on short tap (`onTap`)",
+          "onMove": "Every frame while active (`onMove`) + once at 0 on release",
+          "onOuterHold": "Every frame above threshold (`onOuterHold`)",
+          "onAimRelease": "Once on drag release (`onAimRelease`)",
+          "onLongHoldRelease": "Once on long-hold release (`onLongHoldRelease`)",
+          "onFlick": "Once on flick (`onFlick`)",
+          "onValueChange": "Every frame while active (`onValueChange`) + `0.0` on release",
+          "onSlideHold": "Every frame while sliding up (`onSlideHold`)",
+          "menuItem": "Once on item selection"
+        },
+        "contractHeading": "### Game → UI Data Supply Contract (SSOT Sync)",
+        "contractStateMachine": "- **State Machine Sync ({{stateIds}}):** UI visibility references the game-side current state (initial: `{{initialStateId}}`) as SSOT, updating the UI after transition requests such as `transition_state` are confirmed.",
+        "contractNear": "- **Proximity Sensor Results (`near`):** The game world evaluates {{targets}} (`boolean`) each frame and supplies results to UI `visibleWhen` / `stateOverrides`.",
+        "contractGameSsot": "- **Game-Confirmed State (SSOT) Reflection ({{keyList}}):** For UI requests like `toggle_vehicle` / `toggle_pause`, the game side validates and commits the new value as SSOT, immediately reflecting it back to UI state (no optimistic UI-only commit).",
+        "contractExternalSsot": "- **External Config State Sync Interface ({{extList}}):** For state variables modified outside gameplay (e.g., options screen), provide initial value injection and a state sync interface (equivalent to `setState`) on change.",
+        "contractInventoryTitle": "- **`ui_inventory_slots` Data Supply ({{maxSlotsList}}):**",
+        "contractInventory1": "  - Slot array (each item: ID, label/icon, stack count, cooldown progress; length `<= maxSlots`)",
+        "contractInventory2": "  - Selected slot index (`selectedSlotIndex: number`, 0-indexed integer)",
+        "contractHud": "- **`ui_hud` Data Supply:** Read-only state (player HP, ammo, timer, minimap coords, etc.) matching each `hudKind`.",
+        "contractDynamicLabel": "- **Dynamic Label Interpolation Values:** Current values such as `player.ammo`, `player.maxAmmo`, `player.ultCharge`, `player.weaponIdx`."
+      },
+      "acceptance": {
+        "heading": "## 6. Acceptance Test Criteria",
+        "untestableHeading": "### ⚠️ Untestable Due to Unreachable Conditions (Fix Data)",
+        "hudCheckWithIgnore": "- [ ] At base resolution `{{width}}x{{height}}`, all controls follow anchor origin rules and none except {{ignored}} overlap `hudClearanceZones`.",
+        "hudCheckAll": "- [ ] At base resolution `{{width}}x{{height}}`, all controls follow anchor origin rules and none overlap `hudClearanceZones`.",
+        "smCheck": "- [ ] State machine transitions: Switching to each state ({{states}}) updates UI visibility according to layer `visibleInStates`.",
+        "layerUnreachable": "- ⚠️ Layer `{{id}}` ({{name}}): Referenced states [{{states}}] are unreachable; untestable until data is fixed.",
+        "layerSwitch": "- [ ] Layer `{{id}}` ({{name}}): Controls show/hide and enable/disable input as state switches across [{{stateList}}].",
+        "layerAllStates": "- [ ] Layer `{{id}}` ({{name}}): Across all states ({{stateList}}), {{detail}}",
+        "layerAllStatesConditional": "keep the layer active (each control's visibility follows its own `visibleWhen`).",
+        "layerAllStatesPlain": "keep controls visible and interactive.",
+        "patchPosSize": "position & size",
+        "patchPos": "position",
+        "patchAppearance": "appearance & labels",
+        "patchBehavior": "behavior & thresholds",
+        "patchActions": "bound actions",
+        "patchDefault": "specified properties",
+        "listJoin": ", ",
+        "visibleWhenCheck": "- [ ] `{{id}}`: Visibility and input availability toggle immediately when `{{expr}}` changes.",
+        "overrideUnreachable": "- ⚠️ `{{id}}`: Condition `{{when}}` (overrides {{categories}}) is unreachable; untestable until data is fixed.",
+        "overrideCheck": "- [ ] `{{id}}`: When `{{when}}` is true, {{categories}} are overridden as specified.",
+        "fullRatioCheck": "- [ ] `{{id}}`: Slider output reaches 100% (FULL) at or above `fullRatio={{fullRatio}}`.",
+        "cancelModeCheck": "- [ ] `{{id}}`: Fire action is cancelled when released under `cancelMode=\"{{cancelMode}}\"` conditions.",
+        "menuItemCheck": "- [ ] `{{ctrlId}}` menu item `{{itemId}}` ({{label}}): Selecting executes `{{actionType}}`{{targetKey}}, updates state, and closes the menu.",
+        "leftHandedPartial": "- [ ] When `state.leftHanded=true`, only controls with `mirrorOnLeftHanded=true` mirror horizontally while `false` controls stay in place.",
+        "leftHandedAll": "- [ ] When `state.leftHanded=true`, all controls (`mirrorOnLeftHanded=true`) mirror according to the left-handed mirroring rules.",
+        "orientationSwitch": "- [ ] On orientation switch (portrait/landscape), controls reposition cleanly around anchor origins without overlap or unresponsiveness.",
+        "notchExclude": "- [ ] Control bodies and `touchArea` never intrude into device notch / display cutout areas.",
+        "stickWord": "stick",
+        "sliderWord": "slider",
+        "holdButtonWord": "holdable button",
+        "uiPartWord": "UI controls",
+        "neutralReset": "neutral (`0`)",
+        "releaseReset": "release (`onRelease`)",
+        "defaultReset": "neutral / release",
+        "hiddenDuringOp": "- [ ] Edge case (hidden during interaction): When `visibleWhen` becomes false or the layer hides on `state.currentState` change while operating {{targetText}}, input does not stick and immediately resets to {{resetText}}."
+      },
+      "appendix": {
+        "actorsHeading": "## 7. Appendix A: Design-Tool Preview / Simulator Settings (Reference)",
+        "actorsNote": "> **Note:** This section describes preview/simulator data for the design tool and is not a mandatory game-side implementation requirement.",
+        "actorsSubheading": "### Placed Actors (Reference)",
+        "actorsTableHeader": "| ID | Type | Name | Initial Pos | Visible States | Controllable States | Props |",
+        "allStates": "All States",
+        "bindingsSubheading": "### Preview Control → Actor Bindings (Reference)",
+        "bindingsTableHeader": "| Control ID | Name | Target Actor ID |",
+        "jsonHeadingWithActors": "## 8. Appendix B (.vpad.json)",
+        "jsonHeadingNoActors": "## 7. Appendix (.vpad.json)"
+      }
+    },
+    "widgets": {
+      "ui_move_stick": {
+        "title": "Move Stick (`ui_move_stick`)",
+        "rules": {
+          "0": "When `floating: true`: Dynamically places the stick center (origin) at the touch-start coordinate inside `behavior.touchArea` and clamps the **stick center point (origin)** inside `touchArea` (based on the center point, not the outer circle `r`). Even if the drag distance exceeds `r`, the origin remains fixed at the touch-start position (no leash sliding). On release, emit neutral (`dx=0, dy=0, mag=0`) once and return to the initial placement.",
+          "1": "When `floating: false`: Ignores `behavior.touchArea`, accepts touch-start only within the initial stick circle (center distance `<= r * scale`, no hit slop), and computes input relative to the fixed initial center.",
+          "2": "**Pointer Capture & Clamping:** After touch-start, capture the pointer until release even if the finger leaves `touchArea` or the stick circle, clamping knob display and output to radius `r * scale` (`mag = 1.0`).",
+          "3": "`mag` Formula & `deadzone`: Compute normalized magnitude `mag = Math.min(1.0, dist / (r * scale))` from drag distance `dist`. Default `deadzone`: `0.14` (`mag < deadzone` yields zero input `{ dx: 0, dy: 0, mag: 0 }`). When `mag >= deadzone`, emit raw `[deadzone, 1.0]` without continuous remapping (if a `0.0` origin is needed, apply `(mag - deadzone) / (1 - deadzone)` on the game side).",
+          "4": "**Output Vector Definition:** `(dx, dy)` is a vector scaled by `mag` (`dx = mag * cos(angle)`, `dy = mag * sin(angle)`, `sqrt(dx^2 + dy^2) = mag`), not a unit direction vector.",
+          "5": "`moveMode`: `\"follow_direction\"` (sync move and facing, default), `\"move_only\"` (move only without changing facing), `\"direction_only\"` (change facing only without moving)."
+        }
+      },
+      "ui_aim_stick": {
+        "title": "Aim Stick (`ui_aim_stick`)",
+        "rules": {
+          "0": "Touch-start hit shape is center distance `<= r * scale` (no hit slop). After touch-start, capture the pointer until release, clamping knob display and output to `r * scale` (`mag = 1.0`). Compute `mag = Math.min(1.0, dist / (r * scale))`, update `aimAngle`, and emit `onMove` (default `deadzone`: `0.14`; emit raw `[deadzone, 1.0]` when `mag >= deadzone`). `(dx, dy)` includes `mag` (`dx = mag * cos(angle)`, `dy = mag * sin(angle)`, `sqrt(dx^2 + dy^2) = mag`).",
+          "1": "**Facing Retention on Release / Deadzone:** When `mag == 0` (inside deadzone or on release), do not update `aimAngle`; retain the previous facing (do not reset to `0 rad`).",
+          "2": "While tilted beyond `outerFireThreshold` (default `0.62`, `mag >= outerFireThreshold`), continuously emit `onOuterHold` every frame.",
+          "3": "When `tapAutoAim: true`: On a short, minimal-movement release (`< 240ms` and `mag < 0.24`), emit `onTap` (auto-aim).",
+          "4": "When `releaseFire: true`: On release with `mag >= 0.18`, emit `onAimRelease` (when `cancelMode` is set, emit only if cancel conditions are not met)."
+        }
+      },
+      "ui_button": {
+        "title": "Button (`ui_button`)",
+        "rules": {
+          "0": "`onPress` & `onHold` Rule: Emit `onPress` once immediately on press, then continuously emit `onHold` every frame until release. `onRelease` is always emitted on release.",
+          "1": "`behavior.holdable` Rule: `holdable` is a visual feedback / design metadata flag indicating a hold-to-continue button; `onHold` emission is determined by whether `actions.onHold` is bound (it fires even if `holdable` is `false` or omitted when `actions.onHold` is defined).",
+          "2": "**Out-of-Bounds Slide While Pressed & Hit Shape:** Once pressed, lock (capture) the pointer to the button until release; even if the finger slides outside, continue press/hold and emit `onRelease` on release (no slide-out cancel). Hit shape is center distance `<= (r + hitSlop) * scale` (default `(r + 6) * scale`) for `circle`, and axis-aligned rect `(w + hitSlop * 2) * scale × (h + hitSlop * 2) * scale` (default `(w + 12) * scale × (h + 12) * scale`) for `rect` / `pill` (default `hitSlop`: `6`).",
+          "3": "When `onTap` is bound, emit `onTap` once on release if finger movement is below the drag threshold (`10px`) and within `tapMaxMs` (default `260ms`).",
+          "4": "`appearance.primary: true` emphasizes the primary action, and `appearance.contextMode: true` highlights contextual transformations such as proximity (specific opacity, animation, and effects follow the target game's design system).",
+          "5": "`appearance.annotation` is a design-intent memo and **must not be rendered on the live game UI (hidden)**."
+        }
+      },
+      "ui_slider": {
+        "title": "Slider (`ui_slider`)",
+        "rules": {
+          "0": "Compute raw ratio `rawRatio ∈ [0.0, 1.0]` from drag position along `axis` (default `\"x\"`) and emit `onValueChange` every frame while pressed.",
+          "1": "When `fullRatio` (e.g. `0.75`) is specified, clamp the region `rawRatio >= fullRatio` (the rightmost `1 - fullRatio` portion) to `1.0` (FULL output), and normalize `0 <= rawRatio < fullRatio` to `0.0..1.0` via `rawRatio / fullRatio`.",
+          "2": "Reset output to `0.0` on release. `showPedalGlyph: true` renders a pedal-style glyph decoration."
+        }
+      },
+      "ui_shift_slider": {
+        "title": "Shift-Up Slider (`ui_shift_slider`)",
+        "rules": {
+          "0": "Starts in Stage A on touch-start, continuously emitting `onHold` (A) every frame until release (emits `onPress` once on touch-start if defined).",
+          "1": "Computes upward slide `progress ∈ [0.0, 1.0]` normalized by half the control height (`h / 2`). While `progress >= switchRatio` (default `0.5`), switches to Stage B and emits `onSlideHold` (B) every frame instead of `onHold`. Sliding back below the threshold returns to Stage A. Payload for each continuous emission is `{ value: progress }`.",
+          "2": "Always starts in Stage A regardless of touch-start position (Stage B cannot be triggered directly on touch-start), enforcing the sequence: Stage A (e.g. Brake) before Stage B (e.g. Reverse).",
+          "3": "Stops continuous emission on release and emits `onRelease` once if defined. Hit test is axis-aligned rect `w × h` (default `hitSlop`: `0`). Captures pointer until release even if dragged outside.",
+          "4": "`appearance.label` is displayed as the lower (A) label and `appearance.subLabel` as the upper (B) label. Highlights Stage A in green and Stage B in amber during interaction, moving the bar with upward slide progress."
+        }
+      },
+      "ui_gesture_zone": {
+        "title": "Fullscreen Gesture Zone (`ui_gesture_zone`)",
+        "rules": {
+          "0": "Operates outside other controls' touch areas and exclusively detects single-finger drag (`> 90ms`), flick (`<= flickMaxMs` default `230ms` and `>= flickMinDist` default `34px`), short tap (`<= tapMaxMs` default `260ms` and `< 18px`), and hold-charge release (`>= holdChargeMs` default `380ms`)."
+        }
+      },
+      "ui_cancel_zone": {
+        "title": "Cancel Zone (`ui_cancel_zone`)",
+        "rules": {
+          "0": "When dragging an aim stick with `cancelMode: \"zone\"` and releasing inside this zone (within radius `r + 12px`), cancels the fire action. Not a standalone tap target."
+        }
+      },
+      "ui_menu_button": {
+        "title": "Options Menu Button (`ui_menu_button`)",
+        "rules": {
+          "0": "Tap (`onPress` / `open_options_menu`) opens `behavior.menuItems` as an overlay.",
+          "1": "While the menu is open, blocks all background game input; tapping a menu item executes its action and closes the menu (tapping outside closes without executing).",
+          "2": "`state.paused` Integration: Treats the game as paused while the menu is open, cooperating with explicit `state.paused` control via `set_state` inside `menuItems`."
+        }
+      },
+      "ui_inventory_slots": {
+        "title": "Inventory Slots (`ui_inventory_slots`)",
+        "rules": {
+          "0": "Layout Direction: Arranges slots according to `slotLayout` (`\"horizontal\"`, `\"diagonal\"`, or `\"fan\"`, default `\"horizontal\"`). `slotAngle` applies only when `slotLayout` is `\"diagonal\"` or `\"fan\"` and is ignored for `\"horizontal\"`. In `\"diagonal\"` mode, rotates the horizontal bar shape (outer frame, clipping, scroll) around its center by `slotAngle` degrees.",
+          "1": "Slot Order & Swipe Direction on Left-Handed Mirroring: When `mirrorOnLeftHanded: true` and `behavior.mirrorSlotOrder` (default `false`) is `false`, only the container position is mirrored while keeping internal slot order (0-indexed, left-to-right) and horizontal swipe direction (reversed only when `mirrorSlotOrder: true`).",
+          "2": "Internal Slot Layout & `maxScrollX` Formula (horizontal layout, all in base logical px, `padding = 4`, `slotGap = 4`): `barHeight = Math.max(32, Math.round(h ?? 52))`, `slotSize = Math.max(24, barHeight - 8)`, `barWidth = Math.max(slotSize + 8, Math.round(w ?? 8 + visibleSlots * slotSize + (visibleSlots - 1) * 4))`, `contentWidth = 8 + maxSlots * slotSize + (maxSlots - 1) * 4`, `maxScrollX = Math.max(0, contentWidth - barWidth)`. Top-left of slot `i` (`0 .. maxSlots - 1`) is `(barLeft + 4 + i * (slotSize + 4) - clampedScrollX, barTop + 4)` with size `slotSize × slotSize` (`barLeft = absX - barWidth / 2`, `barTop = absY - barHeight / 2`).",
+          "3": "When `visibleSlots < maxSlots`: Horizontal drag (swipe `> 12px`) performs continuous pixel scrolling (clamped to `[0, maxScrollX]`, optional snap on release), and short tap release (`<= 12px`) emits `onTap` with the tapped `slotIndex` (0-indexed).",
+          "4": "Tap hit-testing for each slot is valid only within the visible area clipped to the container rectangle (`barWidth × barHeight`).",
+          "5": "Empty Slot Tap: Tapping an empty slot with no item must not emit `onTap` (or is ignored as a no-op on the game side)."
+        }
+      },
+      "ui_hud": {
+        "title": "HUD Widget (`ui_hud`)",
+        "rules": {
+          "0": "Non-interactive display-only element; excluded from tap and drag hit-testing."
+        }
+      }
+    },
+    "actions": {
+      "move": {
+        "timing": "Every frame while active (`onMove`) + once at 0 on release",
+        "payload": "`{ dx: number, dy: number, mag: number }` (`dx, dy ∈ [-1.0, 1.0]`, `mag ∈ [0.0, 1.0]`, +Y downward. `(dx, dy)` is scaled by `mag`: `dx = mag * cos(angle)`, `dy = mag * sin(angle)`, `sqrt(dx^2 + dy^2) = mag`) + `{ moveMode?: 'follow_direction' | 'move_only' | 'direction_only' }`",
+        "notes": "Below deadzone emits `(0,0)`. No remapping required (apply on game side if needed)"
+      },
+      "move_or_steer": {
+        "timing": "Every frame while active (`onMove`) + once at 0 on release",
+        "payload": "`{ dx: number, dy: number, mag: number }` (`dx, dy ∈ [-1.0, 1.0]`, `mag ∈ [0.0, 1.0]`, +Y downward. `(dx, dy)` is scaled by `mag`: `dx = mag * cos(angle)`, `dy = mag * sin(angle)`, `sqrt(dx^2 + dy^2) = mag`) + `{ moveMode?: MoveStickMode }`",
+        "notes": "On foot: movement vector; in vehicle (default `moveMode`): `dx` as steering (`-1.0..1.0`). With `moveMode: \"follow_direction\"` in vehicle: `(dx, dy)` sets target heading and `mag` sets target throttle, steering the vehicle toward the stick direction"
+      },
+      "steer_button": {
+        "timing": "Every frame while held (`onHold`)",
+        "payload": "`params.dir?: number` (`-1` left / `1` right) or `{ dx?: number }`",
+        "notes": "Steering input while steer button is held"
+      },
+      "gas_button": {
+        "timing": "Every frame while held (`onHold`)",
+        "payload": "`none` (`{}`)",
+        "notes": "Treated as vehicle throttle `1.0`"
+      },
+      "reverse_button": {
+        "timing": "Every frame while held (`onHold`)",
+        "payload": "`none` (`{}`)",
+        "notes": "Treated as vehicle reverse throttle (e.g. `-0.6`)"
+      },
+      "analog_throttle": {
+        "timing": "Every frame while active (`onValueChange`) + `0.0` on release",
+        "payload": "`{ value: number }` (`0.0 .. 1.0`, clamped to `1.0` at or above `fullRatio`)",
+        "notes": "Analog throttle output value"
+      },
+      "brake": {
+        "timing": "Every frame while held (`onHold`)",
+        "payload": "`none` (`{}`)",
+        "notes": "Vehicle brake input (suppresses throttle to `0`)"
+      },
+      "handbrake": {
+        "timing": "Every frame while held (`onHold`)",
+        "payload": "`none` (`{}`)",
+        "notes": "Vehicle handbrake / drift input"
+      },
+      "dash_roll": {
+        "timing": "Once on press (`onPress`) / once on short tap (`onTap`)",
+        "payload": "`none` (`{}`)",
+        "notes": "Execute dodge/dash in current movement direction"
+      },
+      "jump": {
+        "timing": "Once on press (`onPress`)",
+        "payload": "`none` (`{}`)",
+        "notes": "Execute jump action"
+      },
+      "toggle_vehicle": {
+        "timing": "Once on press (`onPress`)",
+        "payload": "`none` (`{}`)",
+        "notes": "Enter/exit nearby vehicle and toggle `state.inVehicle`"
+      },
+      "fire_auto": {
+        "timing": "Once on press (`onPress`) / once on short tap (`onTap`)",
+        "payload": "`none` (`{}`)",
+        "notes": "Fire auto-aim shot toward nearest enemy"
+      },
+      "fire_manual": {
+        "timing": "Once on press (`onPress`) / every frame above threshold (`onOuterHold`) / once on release (`onAimRelease`)",
+        "payload": "`{ dx?: number, dy?: number, mag?: number }` (uses current aim/move facing if omitted)",
+        "notes": "During `onOuterHold`, continuously notifies while `mag >= outerFireThreshold` (fire rate controlled by game-side cooldown)"
+      },
+      "fire_spread": {
+        "timing": "Once on drag release (`onAimRelease`) / once on short tap (`onTap`)",
+        "payload": "`{ dx?: number, dy?: number, mag?: number }` (uses current aim/move facing if omitted), `params.count?: number` (default `3`)",
+        "notes": "Fire fan-shaped spread projectiles"
+      },
+      "fire_aoe": {
+        "timing": "Once on drag release (`onAimRelease`) / once on short tap (`onTap`)",
+        "payload": "`{ dx: number, dy: number, mag: number }` (relative target vector)",
+        "notes": "Cast area-of-effect attack at target location"
+      },
+      "melee_combo": {
+        "timing": "Once on press (`onPress`) / once on short tap (`onTap`)",
+        "payload": "`none` (`{}`)",
+        "notes": "Execute melee combo step"
+      },
+      "charge_shot": {
+        "timing": "Once on long-hold release (`onLongHoldRelease`)",
+        "payload": "`none` (`{}`)",
+        "notes": "Fire charged shot after charge completion"
+      },
+      "ult_burst": {
+        "timing": "Once on drag release (`onAimRelease`) / once on short tap (`onTap`)",
+        "payload": "`{ dx?: number, dy?: number, mag?: number }` (uses current aim/move facing if omitted)",
+        "notes": "Trigger ultimate ability (radial or aimed) when gauge is full"
+      },
+      "rotate_vision": {
+        "timing": "Every frame while active (`onMove`) + once at 0 on release",
+        "payload": "`{ dx: number, dy: number, mag: number }` (`(dx, dy)` scaled by `mag`: `dx = mag * cos(angle)`, `dy = mag * sin(angle)`, `sqrt(dx^2 + dy^2) = mag` / `angle = atan2(dy, dx)`, radians `[-π, π]`, `0 rad` = right `+X`, clockwise positive in screen coords)",
+        "notes": "Rotate vision cone and `aimAngle` (retain previous `aimAngle` when `mag == 0` in deadzone or on release)"
+      },
+      "reload": {
+        "timing": "Once on press (`onPress`)",
+        "payload": "`none` (`{}`)",
+        "notes": "Reload ammo to maximum"
+      },
+      "heal": {
+        "timing": "Once on press (`onPress`)",
+        "payload": "`none` (`{}`)",
+        "notes": "Restore HP"
+      },
+      "toggle_stealth": {
+        "timing": "Once on press (`onPress`)",
+        "payload": "`none` (`{}`)",
+        "notes": "Toggle stealth state (`state.stealth`)"
+      },
+      "scan_vision": {
+        "timing": "Once on press (`onPress`)",
+        "payload": "`none` (`{}`)",
+        "notes": "Execute surrounding area scan"
+      },
+      "turbo_dual": {
+        "timing": "Every frame while held (`onHold`)",
+        "payload": "`none` (`{}`)",
+        "notes": "Dash speed boost while moving; rapid-fire boost while stationary"
+      },
+      "cycle_weapon": {
+        "timing": "Once on press (`onPress`)",
+        "payload": "`none` (`{}`)",
+        "notes": "Cycle equipped weapon list"
+      },
+      "select_inventory_slot": {
+        "timing": "Once on slot short-tap release (`onTap`, movement `<= 12px`)",
+        "payload": "`{ slotIndex: number }` (**0-indexed** integer, `0 .. maxSlots - 1`)",
+        "notes": "Switch active inventory slot"
+      },
+      "horn": {
+        "timing": "Once on press (`onPress`)",
+        "payload": "`none` (`{}`)",
+        "notes": "Sound vehicle horn"
+      },
+      "swap_character": {
+        "timing": "Once on press (`onPress`)",
+        "payload": "`none` (`{}`)",
+        "notes": "Switch active playable character"
+      },
+      "interact_or_attack": {
+        "timing": "Once on press (`onPress`)",
+        "payload": "`none` (`{}`)",
+        "notes": "Interact if a target is nearby; otherwise attack"
+      },
+      "interact_nearest": {
+        "timing": "Once on press (`onPress`)",
+        "payload": "`none` (`{}`)",
+        "notes": "Interact with nearest target"
+      },
+      "gather_or_attack": {
+        "timing": "Once on press (`onPress`)",
+        "payload": "`none` (`{}`)",
+        "notes": "Gather resource or attack"
+      },
+      "toggle_auto": {
+        "timing": "Once on press (`onPress`)",
+        "payload": "`none` (`{}`)",
+        "notes": "Toggle auto-action mode (`state.autoMode`)"
+      },
+      "toggle_build_mode": {
+        "timing": "Once on press (`onPress`)",
+        "payload": "`none` (`{}`)",
+        "notes": "Toggle build mode (`state.buildMode`)"
+      },
+      "select_building": {
+        "timing": "Once on press (`onPress`)",
+        "payload": "`params.buildingKind?: 'wall' | 'turret'`",
+        "notes": "Select building type"
+      },
+      "place_building": {
+        "timing": "Once on press (`onPress`)",
+        "payload": "`none` (`{}`)",
+        "notes": "Place selected building in front of player"
+      },
+      "toggle_pause": {
+        "timing": "Once on press (`onPress`)",
+        "payload": "`none` (`{}`)",
+        "notes": "Toggle pause state (`state.paused`)"
+      },
+      "open_options_menu": {
+        "timing": "Once on press (`onPress`)",
+        "payload": "`none` (`{}`)",
+        "notes": "Open options menu overlay (blocks background input while open)"
+      },
+      "toggle_state": {
+        "timing": "Once on press / item selection",
+        "payload": "`params.key: string`",
+        "notes": "Toggle boolean state flag"
+      },
+      "set_state": {
+        "timing": "Once on press / item selection",
+        "payload": "`params: { key: string, value: boolean | number | string }`",
+        "notes": "Set specific state key to a value"
+      },
+      "cycle_state": {
+        "timing": "Once on press / item selection",
+        "payload": "`params: { key: string, values: (boolean | number | string)[] }`",
+        "notes": "Cycle state key through candidate values"
+      },
+      "transition_state": {
+        "timing": "Once on press (`onPress`)",
+        "payload": "`params: { targetStateId?: string, toggleStates?: [string, string] }`",
+        "notes": "Notify game side of state transition request (SSOT-compliant: UI does not transition optimistically; game confirms and updates current state ID). With `toggleStates: [A, B]`, requests `B` if current is `A`, `A` if `B`, otherwise `A`"
+      }
+    }
+  }
+}

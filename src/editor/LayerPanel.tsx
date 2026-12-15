@@ -1,4 +1,5 @@
 import { type DragEvent, useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import { createDefaultLayers, createDefaultStateMachine, DEFAULT_LAYER_ID } from '../schema/presets.ts';
 import type {
   ActorNode,
@@ -21,46 +22,85 @@ type LeftPanelTab = 'add' | 'state' | 'layers';
 const REORDER_CONTROL_MIME = 'application/vpad-reorder-control';
 const REORDER_ACTOR_MIME = 'application/vpad-reorder-actor';
 
-const PANEL_TABS: Array<{ id: LeftPanelTab; label: string }> = [
-  { id: 'add', label: '部品追加' },
-  { id: 'state', label: 'ステート' },
-  { id: 'layers', label: 'レイヤー' },
+const PANEL_TABS: Array<{
+  id: LeftPanelTab;
+  labelKey: 'layerPanel.tabs.add' | 'layerPanel.tabs.state' | 'layerPanel.tabs.layers';
+}> = [
+  { id: 'add', labelKey: 'layerPanel.tabs.add' },
+  { id: 'state', labelKey: 'layerPanel.tabs.state' },
+  { id: 'layers', labelKey: 'layerPanel.tabs.layers' },
 ];
 
-const ANCHOR_OPTIONS: Array<{ value: ControlLayer; shortLabel: string; label: string }> = [
-  { value: 'top-left', shortLabel: '↖', label: '左上 (top-left)' },
-  { value: 'top-center', shortLabel: '↑', label: '中央上 (top-center)' },
-  { value: 'top-right', shortLabel: '↗', label: '右上 (top-right)' },
-  { value: 'middle-left', shortLabel: '←', label: '左中央 (middle-left)' },
-  { value: 'middle-center', shortLabel: '•', label: '中心 (middle-center)' },
-  { value: 'middle-right', shortLabel: '→', label: '右中央 (middle-right)' },
-  { value: 'left', shortLabel: '↙', label: '左下 (left)' },
-  { value: 'center', shortLabel: '↓', label: '中央下 (center)' },
-  { value: 'right', shortLabel: '↘', label: '右下 (right)' },
+const ANCHOR_OPTIONS: Array<{
+  value: ControlLayer;
+  shortLabel: string;
+  labelKey:
+    | 'layerPanel.anchors.top-left'
+    | 'layerPanel.anchors.top-center'
+    | 'layerPanel.anchors.top-right'
+    | 'layerPanel.anchors.middle-left'
+    | 'layerPanel.anchors.middle-center'
+    | 'layerPanel.anchors.middle-right'
+    | 'layerPanel.anchors.left'
+    | 'layerPanel.anchors.center'
+    | 'layerPanel.anchors.right';
+}> = [
+  { value: 'top-left', shortLabel: '↖', labelKey: 'layerPanel.anchors.top-left' },
+  { value: 'top-center', shortLabel: '↑', labelKey: 'layerPanel.anchors.top-center' },
+  { value: 'top-right', shortLabel: '↗', labelKey: 'layerPanel.anchors.top-right' },
+  { value: 'middle-left', shortLabel: '←', labelKey: 'layerPanel.anchors.middle-left' },
+  { value: 'middle-center', shortLabel: '•', labelKey: 'layerPanel.anchors.middle-center' },
+  { value: 'middle-right', shortLabel: '→', labelKey: 'layerPanel.anchors.middle-right' },
+  { value: 'left', shortLabel: '↙', labelKey: 'layerPanel.anchors.left' },
+  { value: 'center', shortLabel: '↓', labelKey: 'layerPanel.anchors.center' },
+  { value: 'right', shortLabel: '↘', labelKey: 'layerPanel.anchors.right' },
 ];
 
-const ACTOR_PALETTE: Array<{ type: ActorType; label: string }> = [
-  { type: 'actor_player', label: 'プレイヤー' },
-  { type: 'actor_enemy', label: '敵Mob' },
-  { type: 'actor_chest', label: '宝箱' },
-  { type: 'actor_resource', label: '採取資源' },
-  { type: 'actor_vehicle', label: '駐車車両' },
-  { type: 'actor_building', label: '建築物' },
+const ACTOR_PALETTE: Array<{
+  type: ActorType;
+  labelKey:
+    | 'layerPanel.actors.actor_player'
+    | 'layerPanel.actors.actor_enemy'
+    | 'layerPanel.actors.actor_chest'
+    | 'layerPanel.actors.actor_resource'
+    | 'layerPanel.actors.actor_vehicle'
+    | 'layerPanel.actors.actor_building';
+}> = [
+  { type: 'actor_player', labelKey: 'layerPanel.actors.actor_player' },
+  { type: 'actor_enemy', labelKey: 'layerPanel.actors.actor_enemy' },
+  { type: 'actor_chest', labelKey: 'layerPanel.actors.actor_chest' },
+  { type: 'actor_resource', labelKey: 'layerPanel.actors.actor_resource' },
+  { type: 'actor_vehicle', labelKey: 'layerPanel.actors.actor_vehicle' },
+  { type: 'actor_building', labelKey: 'layerPanel.actors.actor_building' },
 ];
 
-const CONTROL_PALETTE: Array<{ type: ControlType; label: string }> = [
-  { type: 'ui_move_stick', label: '移動スティック' },
-  { type: 'ui_aim_stick', label: 'エイムスティック' },
-  { type: 'ui_button', label: 'アクションボタン' },
-  { type: 'ui_slider', label: 'アナログスライダー' },
-  { type: 'ui_shift_slider', label: '上スライド切替スライダー' },
-  { type: 'ui_gesture_zone', label: '全面ジェスチャー' },
-  { type: 'ui_cancel_zone', label: 'キャンセル領域' },
-  { type: 'ui_menu_button', label: 'オプションメニュー' },
-  { type: 'ui_inventory_slots', label: 'インベントリスロット' },
+const CONTROL_PALETTE: Array<{
+  type: ControlType;
+  labelKey:
+    | 'layerPanel.controls.ui_move_stick'
+    | 'layerPanel.controls.ui_aim_stick'
+    | 'layerPanel.controls.ui_button'
+    | 'layerPanel.controls.ui_slider'
+    | 'layerPanel.controls.ui_shift_slider'
+    | 'layerPanel.controls.ui_gesture_zone'
+    | 'layerPanel.controls.ui_cancel_zone'
+    | 'layerPanel.controls.ui_menu_button'
+    | 'layerPanel.controls.ui_inventory_slots';
+}> = [
+  { type: 'ui_move_stick', labelKey: 'layerPanel.controls.ui_move_stick' },
+  { type: 'ui_aim_stick', labelKey: 'layerPanel.controls.ui_aim_stick' },
+  { type: 'ui_button', labelKey: 'layerPanel.controls.ui_button' },
+  { type: 'ui_slider', labelKey: 'layerPanel.controls.ui_slider' },
+  { type: 'ui_shift_slider', labelKey: 'layerPanel.controls.ui_shift_slider' },
+  { type: 'ui_gesture_zone', labelKey: 'layerPanel.controls.ui_gesture_zone' },
+  { type: 'ui_cancel_zone', labelKey: 'layerPanel.controls.ui_cancel_zone' },
+  { type: 'ui_menu_button', labelKey: 'layerPanel.controls.ui_menu_button' },
+  { type: 'ui_inventory_slots', labelKey: 'layerPanel.controls.ui_inventory_slots' },
 ];
 
-const GAME_HUD_PALETTE: Array<{ type: ControlType; label: string }> = [{ type: 'ui_hud', label: 'HUD' }];
+const GAME_HUD_PALETTE: Array<{ type: ControlType; labelKey: 'layerPanel.controls.ui_hud' }> = [
+  { type: 'ui_hud', labelKey: 'layerPanel.controls.ui_hud' },
+];
 
 /**
  * 1. 処理名: D&Dペイロード設定ヘルパー
@@ -99,13 +139,14 @@ interface DragHandleProps {
  */
 function DragHandle(props: DragHandleProps) {
   const { itemId, mimeType, isRunning, onSelect } = props;
+  const { t } = useTranslation();
   return (
     <button
       type="button"
       disabled={isRunning}
       draggable={!isRunning}
-      aria-label="ドラッグして並び替え・クリックで選択"
-      title="ドラッグして並び替え / クリックで選択"
+      aria-label={t('layerPanel.dragHandleAria')}
+      title={t('layerPanel.dragHandleTitle')}
       onClick={(e) => {
         e.stopPropagation();
         if (!isRunning) onSelect(e.shiftKey);
@@ -190,6 +231,7 @@ interface ControlRowProps {
  */
 function ControlRow(props: ControlRowProps) {
   const { ctrl, selected, isRunning, layers } = props;
+  const { t } = useTranslation();
   const [isDragOver, setIsDragOver] = useState(false);
   const selectItem = useEditorStore((s) => s.selectItem);
   const updateControl = useEditorStore((s) => s.updateControl);
@@ -232,7 +274,7 @@ function ControlRow(props: ControlRowProps) {
               reorderControl(ctrl.id, 'up');
             }}
             className="px-1 text-[10px] text-slate-400 hover:text-white"
-            title="前面へ"
+            title={t('layerPanel.bringForward')}
           >
             ↑
           </button>
@@ -243,7 +285,7 @@ function ControlRow(props: ControlRowProps) {
               reorderControl(ctrl.id, 'down');
             }}
             className="px-1 text-[10px] text-slate-400 hover:text-white"
-            title="背面へ"
+            title={t('layerPanel.sendBackward')}
           >
             ↓
           </button>
@@ -254,9 +296,9 @@ function ControlRow(props: ControlRowProps) {
               updateControl(ctrl.id, { visible: ctrl.visible === false });
             }}
             className="px-1 text-[10px] text-slate-400 hover:text-white"
-            title="部品表示切替"
+            title={t('layerPanel.toggleControlVisibility')}
           >
-            {ctrl.visible === false ? '非' : '目'}
+            {ctrl.visible === false ? t('layerPanel.hiddenShort') : t('layerPanel.visibleShort')}
           </button>
           <button
             type="button"
@@ -265,9 +307,9 @@ function ControlRow(props: ControlRowProps) {
               updateControl(ctrl.id, { locked: !ctrl.locked });
             }}
             className="px-1 text-[10px] text-slate-400 hover:text-white"
-            title="ロック切替"
+            title={t('layerPanel.toggleLock')}
           >
-            {ctrl.locked ? '鍵' : '開'}
+            {ctrl.locked ? t('layerPanel.lockedShort') : t('layerPanel.unlockedShort')}
           </button>
           <button
             type="button"
@@ -276,7 +318,7 @@ function ControlRow(props: ControlRowProps) {
               deleteControls([ctrl.id]);
             }}
             className="px-1 text-[10px] text-slate-400 hover:text-red-400"
-            title="削除"
+            title={t('common.delete')}
           >
             ×
           </button>
@@ -293,7 +335,7 @@ function ControlRow(props: ControlRowProps) {
               changeControlLayer(ctrl.id, anchor.value);
             }}
             className={`rounded px-1 text-[9px] ${(ctrl.layer ?? 'left') === anchor.value ? 'bg-sky-600/40 text-sky-200' : 'text-slate-500 hover:text-white'}`}
-            title={`配置起点: ${anchor.label}`}
+            title={t(anchor.labelKey)}
           >
             {anchor.shortLabel}
           </button>
@@ -361,6 +403,7 @@ function toggleLayerStateId(current: string[] | undefined, stateId: string): str
  */
 function LayerCard(props: LayerCardProps) {
   const { layer, allLayers, items, stateMachine, isActive, isRunning, selectedControlIds, hasControlSelection } = props;
+  const { t } = useTranslation();
   const selectLayer = useEditorStore((s) => s.selectLayer);
   const updateLayer = useEditorStore((s) => s.updateLayer);
   const deleteLayer = useEditorStore((s) => s.deleteLayer);
@@ -394,9 +437,9 @@ function LayerCard(props: LayerCardProps) {
               ? 'border-emerald-600/60 bg-emerald-500/15 text-emerald-300'
               : 'border-slate-700 bg-slate-800 text-slate-500'
           }`}
-          title="エディタ上での表示有無を切替"
+          title={t('layerPanel.toggleLayerEditorVisibility')}
         >
-          {isEditorVisible ? '表示' : '非表示'}
+          {isEditorVisible ? t('common.show') : t('common.hide')}
         </button>
         <input
           type="text"
@@ -405,7 +448,7 @@ function LayerCard(props: LayerCardProps) {
           onFocus={() => selectLayer(layer.id)}
           onChange={(e) => updateLayer(layer.id, { name: e.target.value })}
           className="min-w-0 flex-1 rounded border border-transparent bg-transparent px-1 py-0.5 text-[11px] font-semibold text-slate-200 hover:border-slate-700 focus:border-sky-500 focus:bg-slate-900 focus:outline-none"
-          title="クリックしてアクティブ化 / レイヤー名編集"
+          title={t('layerPanel.editLayerNameTitle')}
         />
         <span className="text-[9px] text-slate-500">({items.length})</span>
         {allLayers.length > 1 && (
@@ -414,7 +457,7 @@ function LayerCard(props: LayerCardProps) {
             disabled={isRunning}
             onClick={() => deleteLayer(layer.id)}
             className="px-1 text-[10px] text-slate-500 hover:text-red-400"
-            title="レイヤー削除"
+            title={t('layerPanel.deleteLayer')}
           >
             ×
           </button>
@@ -423,7 +466,7 @@ function LayerCard(props: LayerCardProps) {
 
       {stateMachine && stateMachine.states.length > 0 && (
         <div className="mb-1.5 flex flex-wrap items-center gap-1 px-0.5">
-          <span className="text-[9px] font-semibold text-slate-500">表示ステート:</span>
+          <span className="text-[9px] font-semibold text-slate-500">{t('layerPanel.visibleStatesLabel')}</span>
           {stateMachine.states.map((st) => {
             const checked = Boolean(layer.visibleInStates?.includes(st.id));
             return (
@@ -439,7 +482,7 @@ function LayerCard(props: LayerCardProps) {
                     ? 'border-sky-500/70 bg-sky-500/20 text-sky-200'
                     : 'border-slate-800 bg-slate-900 text-slate-500 hover:text-slate-300'
                 }`}
-                title="クリックで表示ステートに含める/外す（全て未選択時は全ステート表示）"
+                title={t('layerPanel.visibleStatesTitle')}
               >
                 {st.name}
               </button>
@@ -458,7 +501,9 @@ function LayerCard(props: LayerCardProps) {
             layers={allLayers}
           />
         ))}
-        {items.length === 0 && <li className="px-1 py-0.5 text-[10px] text-slate-600">部品なし</li>}
+        {items.length === 0 && (
+          <li className="px-1 py-0.5 text-[10px] text-slate-600">{t('layerPanel.noControlsInLayer')}</li>
+        )}
       </ul>
     </section>
   );
@@ -485,6 +530,7 @@ interface ActorRowProps {
  */
 function ActorRow(props: ActorRowProps) {
   const { actor, selected, isRunning } = props;
+  const { t } = useTranslation();
   const [isDragOver, setIsDragOver] = useState(false);
   const selectItem = useEditorStore((s) => s.selectItem);
   const updateActor = useEditorStore((s) => s.updateActor);
@@ -523,9 +569,9 @@ function ActorRow(props: ActorRowProps) {
             updateActor(actor.id, { visible: actor.visible === false });
           }}
           className="px-1 text-[10px] text-slate-400 hover:text-white"
-          title="表示切替"
+          title={t('layerPanel.toggleActorVisibility')}
         >
-          {actor.visible === false ? '非' : '目'}
+          {actor.visible === false ? t('layerPanel.hiddenShort') : t('layerPanel.visibleShort')}
         </button>
         <button
           type="button"
@@ -534,7 +580,7 @@ function ActorRow(props: ActorRowProps) {
             deleteActors([actor.id]);
           }}
           className="px-1 text-[10px] text-slate-400 hover:text-red-400"
-          title="削除"
+          title={t('common.delete')}
         >
           ×
         </button>
@@ -551,6 +597,7 @@ function ActorRow(props: ActorRowProps) {
  * @returns JSX要素
  */
 function DummyActorLayerCard() {
+  const { t } = useTranslation();
   const isRunning = useEditorStore((s) => s.isRunning);
   const actors = useEditorStore((s) => s.draftDocument.actors);
   const selection = useEditorStore((s) => s.selection);
@@ -570,11 +617,13 @@ function DummyActorLayerCard() {
               ? 'border-emerald-600/60 bg-emerald-500/15 text-emerald-300'
               : 'border-slate-700 bg-slate-800 text-slate-500'
           }`}
-          title="ダミーアクター全体の表示有無を切替"
+          title={t('layerPanel.toggleAllActorsVisibility')}
         >
-          {anyVisible ? '表示' : '非表示'}
+          {anyVisible ? t('common.show') : t('common.hide')}
         </button>
-        <span className="min-w-0 flex-1 px-1 py-0.5 text-[11px] font-semibold text-slate-200">ダミーアクター</span>
+        <span className="min-w-0 flex-1 px-1 py-0.5 text-[11px] font-semibold text-slate-200">
+          {t('layerPanel.dummyActors')}
+        </span>
         <span className="text-[9px] text-slate-500">({actors.length})</span>
       </div>
       <ul className="space-y-1">
@@ -586,7 +635,7 @@ function DummyActorLayerCard() {
             isRunning={isRunning}
           />
         ))}
-        {actors.length === 0 && <li className="px-1 py-0.5 text-[10px] text-slate-600">アクターなし</li>}
+        {actors.length === 0 && <li className="px-1 py-0.5 text-[10px] text-slate-600">{t('layerPanel.noActors')}</li>}
       </ul>
     </div>
   );
@@ -600,6 +649,7 @@ function DummyActorLayerCard() {
  * @returns JSX要素
  */
 function StateMachineSection() {
+  const { t } = useTranslation();
   const isRunning = useEditorStore((s) => s.isRunning);
   const stateMachine = useEditorStore((s) => s.draftDocument.stateMachine);
   const activePreviewStateId = useEditorStore((s) => s.activePreviewStateId);
@@ -612,14 +662,16 @@ function StateMachineSection() {
     return (
       <section className="rounded border border-slate-800 bg-slate-950/60 p-2">
         <div className="flex items-center justify-between">
-          <h2 className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">ステートマシン</h2>
+          <h2 className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+            {t('layerPanel.stateMachine')}
+          </h2>
           <button
             type="button"
             disabled={isRunning}
             onClick={() => updateStateMachine(createDefaultStateMachine())}
             className="rounded border border-slate-700 bg-slate-800 px-1.5 py-0.5 text-[10px] text-sky-300 hover:border-sky-500 disabled:opacity-50"
           >
-            + 定義を作成
+            {t('layerPanel.createStateMachine')}
           </button>
         </div>
       </section>
@@ -630,7 +682,7 @@ function StateMachineSection() {
     <section className="rounded border border-slate-800 bg-slate-950/60 p-2">
       <div className="mb-1.5 flex items-center justify-between">
         <h2 className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
-          ステートマシン ({stateMachine.states.length})
+          {t('layerPanel.stateMachineCount', { count: stateMachine.states.length })}
         </h2>
         <button
           type="button"
@@ -638,7 +690,7 @@ function StateMachineSection() {
           onClick={() => addStateMachineState()}
           className="rounded border border-slate-700 bg-slate-800 px-1.5 py-0.5 text-[10px] text-sky-300 hover:border-sky-500 disabled:opacity-50"
         >
-          + 状態追加
+          {t('layerPanel.addState')}
         </button>
       </div>
       <div className="space-y-1">
@@ -654,9 +706,9 @@ function StateMachineSection() {
                 className={`rounded px-1.5 py-0.5 text-[9px] ${
                   isPreview ? 'bg-sky-600 text-white' : 'bg-slate-800 text-slate-400 hover:text-white'
                 }`}
-                title="エディタ上でこの状態をプレビュー表示"
+                title={t('layerPanel.previewStateTitle')}
               >
-                {isPreview ? '表示中' : '表示'}
+                {isPreview ? t('layerPanel.previewing') : t('layerPanel.preview')}
               </button>
               <input
                 type="text"
@@ -677,16 +729,16 @@ function StateMachineSection() {
                 className={`rounded px-1 text-[9px] ${
                   isInit ? 'text-emerald-400' : 'text-slate-500 hover:text-slate-300'
                 }`}
-                title="初期ステートに設定"
+                title={t('layerPanel.setInitialStateTitle')}
               >
-                {isInit ? '初期' : 'Init'}
+                {isInit ? t('layerPanel.initialShort') : 'Init'}
               </button>
               <button
                 type="button"
                 disabled={isRunning}
                 onClick={() => removeStateMachineState(st.id)}
                 className="px-1 text-[10px] text-slate-500 hover:text-red-400"
-                title="ステート削除"
+                title={t('layerPanel.deleteStateTitle')}
               >
                 ×
               </button>
@@ -717,11 +769,12 @@ interface AddPartsTabProps {
  */
 function AddPartsTab(props: AddPartsTabProps) {
   const { isRunning } = props;
+  const { t } = useTranslation();
   return (
     <div className="space-y-4">
       <section>
         <h2 className="mb-2 text-[11px] font-semibold uppercase tracking-wider text-slate-400">
-          ダミーアクター（D&amp;D追加）
+          {t('layerPanel.dummyActorsPalette')}
         </h2>
         <div className="grid grid-cols-2 gap-1.5">
           {ACTOR_PALETTE.map((item) => (
@@ -732,7 +785,7 @@ function AddPartsTab(props: AddPartsTabProps) {
               onDragStart={(e) => handlePaletteDragStart(e, 'actor', item.type)}
               className="cursor-grab rounded border border-slate-700 bg-slate-800/80 px-2 py-1.5 text-left text-slate-200 hover:border-sky-500 active:cursor-grabbing"
             >
-              + {item.label}
+              + {t(item.labelKey)}
             </button>
           ))}
         </div>
@@ -740,7 +793,7 @@ function AddPartsTab(props: AddPartsTabProps) {
 
       <section>
         <h2 className="mb-2 text-[11px] font-semibold uppercase tracking-wider text-slate-400">
-          コントローラUI（D&amp;D追加）
+          {t('layerPanel.controlsPalette')}
         </h2>
         <div className="grid grid-cols-1 gap-1.5">
           {CONTROL_PALETTE.map((item) => (
@@ -751,7 +804,7 @@ function AddPartsTab(props: AddPartsTabProps) {
               onDragStart={(e) => handlePaletteDragStart(e, 'control', item.type)}
               className="cursor-grab rounded border border-slate-700 bg-slate-800/80 px-2 py-1.5 text-left text-slate-200 hover:border-blue-500 active:cursor-grabbing"
             >
-              + {item.label}
+              + {t(item.labelKey)}
             </button>
           ))}
         </div>
@@ -759,7 +812,7 @@ function AddPartsTab(props: AddPartsTabProps) {
 
       <section>
         <h2 className="mb-2 text-[11px] font-semibold uppercase tracking-wider text-slate-400">
-          Game HUD（D&amp;D追加）
+          {t('layerPanel.hudPalette')}
         </h2>
         <div className="grid grid-cols-1 gap-1.5">
           {GAME_HUD_PALETTE.map((item) => (
@@ -770,7 +823,7 @@ function AddPartsTab(props: AddPartsTabProps) {
               onDragStart={(e) => handlePaletteDragStart(e, 'control', item.type)}
               className="cursor-grab rounded border border-slate-700 bg-slate-800/80 px-2 py-1.5 text-left text-slate-200 hover:border-emerald-500 active:cursor-grabbing"
             >
-              + {item.label}
+              + {t(item.labelKey)}
             </button>
           ))}
         </div>
@@ -787,6 +840,7 @@ function AddPartsTab(props: AddPartsTabProps) {
  * @returns JSX要素
  */
 function LayersTab() {
+  const { t } = useTranslation();
   const isRunning = useEditorStore((s) => s.isRunning);
   const controls = useEditorStore((s) => s.draftDocument.controls);
   const rawLayers = useEditorStore((s) => s.draftDocument.layers);
@@ -802,7 +856,7 @@ function LayersTab() {
     <section>
       <div className="mb-2 flex items-center justify-between">
         <h2 className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
-          レイヤー一覧 ({layers.length + 1})
+          {t('layerPanel.layersHeading', { count: layers.length + 1 })}
         </h2>
         <button
           type="button"
@@ -810,7 +864,7 @@ function LayersTab() {
           onClick={() => addLayer()}
           className="rounded border border-slate-700 bg-slate-800 px-1.5 py-0.5 text-[10px] text-sky-300 hover:border-sky-500 disabled:opacity-50"
         >
-          + レイヤー追加
+          {t('layerPanel.addLayer')}
         </button>
       </div>
       <div className="space-y-2.5">
@@ -844,6 +898,7 @@ function LayersTab() {
  * @returns JSX要素
  */
 export function LayerPanel() {
+  const { t } = useTranslation();
   const [activeTab, setActiveTab] = useState<LeftPanelTab>('add');
   const isRunning = useEditorStore((s) => s.isRunning);
 
@@ -865,7 +920,7 @@ export function LayerPanel() {
                   : 'border-transparent text-slate-400 hover:bg-slate-900/50 hover:text-slate-200'
               }`}
             >
-              {tab.label}
+              {t(tab.labelKey)}
             </button>
           );
         })}

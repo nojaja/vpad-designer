@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import type { LintIssue, LintReport, LintSeverity } from '../schema/linter.ts';
 
 /**
@@ -41,6 +42,7 @@ interface LintIssueCardProps {
  */
 function LintIssueCard(props: LintIssueCardProps) {
   const { issue, onSelectControl } = props;
+  const { t } = useTranslation();
   return (
     <div className="rounded border border-slate-700/80 bg-slate-800/60 p-3 text-xs">
       <div className="mb-1.5 flex flex-wrap items-center gap-2">
@@ -69,10 +71,14 @@ function LintIssueCard(props: LintIssueCardProps) {
             {relId}
           </button>
         ))}
-        {issue.condition && <span className="font-mono text-[10px] text-slate-400">条件: {issue.condition}</span>}
+        {issue.condition && (
+          <span className="font-mono text-[10px] text-slate-400">
+            {t('lintModal.conditionLabel', { condition: issue.condition })}
+          </span>
+        )}
       </div>
       <div className="text-slate-100">{issue.message}</div>
-      <div className="mt-1 text-[11px] text-emerald-300/90">ヒント: {issue.hint}</div>
+      <div className="mt-1 text-[11px] text-emerald-300/90">{t('lintModal.hintLabel', { hint: issue.hint })}</div>
     </div>
   );
 }
@@ -100,11 +106,12 @@ interface LintExportFooterProps {
  */
 function LintExportFooter(props: LintExportFooterProps) {
   const { hasErrors, includeReport, onToggleInclude, onClose, onExportSpec } = props;
+  const { t } = useTranslation();
   return (
     <div className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-800 pt-3">
       <label className="flex items-center gap-2 text-xs text-slate-300">
         <input type="checkbox" checked={includeReport} onChange={(e) => onToggleInclude(e.target.checked)} />
-        <span>設計書にバリデーション結果サマリーを付記する</span>
+        <span>{t('lintModal.includeReportLabel')}</span>
       </label>
       <div className="flex items-center gap-2">
         <button
@@ -112,7 +119,7 @@ function LintExportFooter(props: LintExportFooterProps) {
           onClick={onClose}
           className="rounded bg-slate-800 px-3 py-1.5 text-xs text-slate-300 hover:bg-slate-700"
         >
-          キャンセル
+          {t('common.cancel')}
         </button>
         {hasErrors ? (
           <button
@@ -120,7 +127,7 @@ function LintExportFooter(props: LintExportFooterProps) {
             onClick={() => onExportSpec(includeReport)}
             className="rounded bg-amber-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-amber-500"
           >
-            警告・エラー付きで強制出力
+            {t('lintModal.forceExportWithErrors')}
           </button>
         ) : (
           <button
@@ -128,7 +135,7 @@ function LintExportFooter(props: LintExportFooterProps) {
             onClick={() => onExportSpec(includeReport)}
             className="rounded bg-emerald-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-emerald-500"
           >
-            設計書を出力
+            {t('lintModal.exportSpec')}
           </button>
         )}
       </div>
@@ -146,6 +153,7 @@ function LintExportFooter(props: LintExportFooterProps) {
  */
 export function LintModal(props: LintModalProps) {
   const { open, mode, report, onClose, onSelectControl, onExportSpec } = props;
+  const { t } = useTranslation();
   const [includeReport, setIncludeReport] = useState(true);
   if (!open) return null;
 
@@ -158,10 +166,14 @@ export function LintModal(props: LintModalProps) {
         <div className="mb-3 flex items-center justify-between border-b border-slate-800 pb-2">
           <div>
             <h2 className="text-sm font-bold text-slate-100">
-              {mode === 'export' ? '設計書エクスポート前 静的バリデーション' : '静的バリデーション (Lint) 結果'}
+              {mode === 'export' ? t('lintModal.exportTitle') : t('lintModal.inspectTitle')}
             </h2>
             <p className="mt-0.5 text-xs text-slate-400">
-              Error: {summary.errorCount}件 / Warning: {summary.warningCount}件 / Info: {summary.infoCount}件
+              {t('lintModal.summary', {
+                errorCount: summary.errorCount,
+                warningCount: summary.warningCount,
+                infoCount: summary.infoCount,
+              })}
             </p>
           </div>
           <button
@@ -176,7 +188,7 @@ export function LintModal(props: LintModalProps) {
         <div className="mb-3 min-h-0 flex-1 space-y-2 overflow-y-auto pr-1">
           {issues.length === 0 ? (
             <div className="rounded border border-emerald-500/30 bg-emerald-500/10 p-4 text-center text-xs text-emerald-300">
-              静的バリデーションに問題はありません (PASS)。
+              {t('lintModal.passMessage')}
             </div>
           ) : (
             issues.map((issue) => (
@@ -207,7 +219,7 @@ export function LintModal(props: LintModalProps) {
               onClick={onClose}
               className="rounded bg-slate-800 px-3 py-1.5 text-xs text-slate-200 hover:bg-slate-700"
             >
-              閉じる
+              {t('common.close')}
             </button>
           </div>
         )}

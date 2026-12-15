@@ -1,4 +1,6 @@
 import { type PointerEvent, useEffect, useRef, useState } from 'react';
+import { useTranslation } from 'react-i18next';
+import { LanguageSwitcher } from '../components/LanguageSwitcher.tsx';
 import { InputRouter } from '../runtime/InputRouter.ts';
 import { startRuntimeLoop } from '../runtime/runLoop.ts';
 import { VPadRuntime } from '../runtime/VPadRuntime.ts';
@@ -145,10 +147,11 @@ interface ConnectionSelectCardProps {
  */
 function ConnectionSelectCard(props: ConnectionSelectCardProps) {
   const { reconnectRoomId, onReconnect, onStartScan } = props;
+  const { t } = useTranslation();
   return (
     <div className="mx-4 w-full max-w-xs rounded-xl border border-slate-800 bg-slate-900 p-5 text-center text-xs text-slate-300 shadow-xl">
-      <div className="text-sm font-semibold text-slate-100">VPad 実機クライアント</div>
-      <div className="mt-1 text-slate-400">PCホストへの接続方法を選択してください</div>
+      <div className="text-sm font-semibold text-slate-100">{t('client.title')}</div>
+      <div className="mt-1 text-slate-400">{t('client.selectMethodHint')}</div>
       <div className="mt-4 flex flex-col gap-2.5">
         <button
           type="button"
@@ -156,15 +159,20 @@ function ConnectionSelectCard(props: ConnectionSelectCardProps) {
           onClick={() => reconnectRoomId && onReconnect(reconnectRoomId)}
           className="w-full rounded-lg bg-emerald-600 px-4 py-2.5 font-semibold text-white hover:bg-emerald-500 disabled:cursor-not-allowed disabled:bg-slate-800 disabled:text-slate-500"
         >
-          {reconnectRoomId ? `再接続 (Room: ${reconnectRoomId})` : '再接続（履歴なし）'}
+          {reconnectRoomId
+            ? t('client.reconnectWithRoom', { roomId: reconnectRoomId })
+            : t('client.reconnectNoHistory')}
         </button>
         <button
           type="button"
           onClick={onStartScan}
           className="w-full rounded-lg border border-sky-600/70 bg-sky-950/60 px-4 py-2.5 font-semibold text-sky-200 hover:bg-sky-900/70"
         >
-          新規接続（QR読み込み）
+          {t('client.newConnectionQr')}
         </button>
+      </div>
+      <div className="mt-4 flex justify-center border-t border-slate-800 pt-3">
+        <LanguageSwitcher />
       </div>
     </div>
   );
@@ -190,16 +198,17 @@ interface WaitingSnapshotCardProps {
  */
 function WaitingSnapshotCard(props: WaitingSnapshotCardProps) {
   const { roomId, onBack } = props;
+  const { t } = useTranslation();
   return (
     <div className="mx-4 w-full max-w-xs rounded-xl border border-slate-800 bg-slate-900 px-5 py-4 text-center text-xs text-slate-300 shadow-xl">
-      <div className="font-mono text-slate-200">Room: {roomId}</div>
-      <div className="mt-1.5 text-slate-400">PCホストからのスナップショット受信を待機中...</div>
+      <div className="font-mono text-slate-200">{t('client.roomLabel', { roomId })}</div>
+      <div className="mt-1.5 text-slate-400">{t('client.waitingSnapshot')}</div>
       <button
         type="button"
         onClick={onBack}
         className="mt-4 w-full rounded-lg border border-slate-700 bg-slate-800 py-2 text-slate-200 hover:bg-slate-700"
       >
-        接続先を変更
+        {t('client.changeTarget')}
       </button>
     </div>
   );
@@ -249,6 +258,7 @@ function ClientPreSnapshotView(props: ClientPreSnapshotViewProps) {
  */
 export function MobilePreviewPage(props: MobilePreviewPageProps) {
   const { initialRoomId } = props;
+  const { t } = useTranslation();
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const runtimeRef = useRef<VPadRuntime | null>(null);
   const routerRef = useRef<InputRouter | null>(null);
@@ -269,7 +279,7 @@ export function MobilePreviewPage(props: MobilePreviewPageProps) {
   const [rev, setRev] = useState<number | null>(null);
   const [project, setProject] = useState<VPadProject | null>(null);
   const [displayOpts, setDisplayOpts] = useState<SyncDisplayOptions>(displayOptsRef.current);
-  const [toast, setToast] = useState<string | null>(null);
+  const [toast, setToast] = useState<{ key: 'client.updatedToRev' | 'client.runtimeReset'; rev?: number } | null>(null);
   const [viewport, setViewport] = useState<{ w: number; h: number }>(() => ({
     w: typeof window !== 'undefined' ? window.innerWidth : 760,
     h: typeof window !== 'undefined' ? window.innerHeight : 440,
@@ -300,7 +310,7 @@ export function MobilePreviewPage(props: MobilePreviewPageProps) {
         setProject(payload.project);
         setRev(payload.rev);
         setDisplayOpts(payload.displayOptions);
-        setToast(`Updated to v${payload.rev}`);
+        setToast({ key: 'client.updatedToRev', rev: payload.rev });
       },
       onDisplayOptions: (opts) => setDisplayOpts(opts),
       onStatusChange: (nextStatus) => setStatus(nextStatus),
@@ -354,7 +364,7 @@ export function MobilePreviewPage(props: MobilePreviewPageProps) {
     rt.setViewportSize(logicalW, logicalH);
     runtimeRef.current = rt;
     routerRef.current = new InputRouter(rt);
-    setToast('Runtime reset');
+    setToast({ key: 'client.runtimeReset' });
   };
 
   const connectToRoom = (targetRoomId: string) => {
@@ -396,13 +406,18 @@ export function MobilePreviewPage(props: MobilePreviewPageProps) {
       <div className="fixed left-1/2 top-2 z-40 flex -translate-x-1/2 items-center gap-2 rounded-full border border-slate-700/70 bg-slate-900/75 px-3 py-1 text-[11px] text-slate-200 backdrop-blur">
         <span className={`h-2 w-2 rounded-full ${getStatusDotClass(status)}`} />
         <span className="font-mono font-semibold">LIVE {rev !== null ? `v${rev}` : '...'}</span>
-        <button type="button" onClick={handleReset} title="リセット" className="px-1 text-slate-300 hover:text-white">
+        <button
+          type="button"
+          onClick={handleReset}
+          title={t('client.resetTitle')}
+          className="px-1 text-slate-300 hover:text-white"
+        >
           ↺
         </button>
         <button
           type="button"
           onClick={() => setDisplayOpts((o) => ({ ...o, showThumbZone: !o.showThumbZone }))}
-          title="サムゾーン切替"
+          title={t('client.thumbZoneTitle')}
           className={`px-1 ${displayOpts.showThumbZone ? 'text-emerald-300' : 'text-slate-500'}`}
         >
           T
@@ -410,7 +425,7 @@ export function MobilePreviewPage(props: MobilePreviewPageProps) {
         <button
           type="button"
           onClick={() => setDisplayOpts((o) => ({ ...o, showAnnotations: !o.showAnnotations }))}
-          title="注釈切替"
+          title={t('client.annotationsTitle')}
           className={`px-1 ${displayOpts.showAnnotations ? 'text-sky-300' : 'text-slate-500'}`}
         >
           A
@@ -418,7 +433,7 @@ export function MobilePreviewPage(props: MobilePreviewPageProps) {
         <button
           type="button"
           onClick={handleFullscreen}
-          title="全画面"
+          title={t('client.fullscreenTitle')}
           className="px-1 text-slate-300 hover:text-white"
         >
           ⛶
@@ -427,7 +442,7 @@ export function MobilePreviewPage(props: MobilePreviewPageProps) {
 
       {toast && (
         <div className="fixed top-11 left-1/2 z-50 -translate-x-1/2 rounded-full bg-emerald-600/90 px-3 py-1 text-xs font-medium text-white shadow">
-          {toast}
+          {toast.rev !== undefined ? t(toast.key, { rev: toast.rev }) : t(toast.key)}
         </div>
       )}
 

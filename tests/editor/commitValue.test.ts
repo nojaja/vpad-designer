@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { parseNumberCommit, parseTextCommit } from '../../src/editor/commitValue.ts';
+import { parseNodeNameCommit, parseNumberCommit, parseTextCommit } from '../../src/editor/commitValue.ts';
 
 describe('commitValue', () => {
   test('数値入力は有限数のみ確定し、正規化関数を適用する', () => {
@@ -21,5 +21,11 @@ describe('commitValue', () => {
     expect(parseTextCommit('', true)).toEqual({ kind: 'clear' });
     expect(parseTextCommit('', false)).toEqual({ kind: 'set', value: '' });
     expect(parseTextCommit('ATK', true)).toEqual({ kind: 'set', value: 'ATK' });
+  });
+
+  test('ノード名称入力は前後空白をトリムし、空文字は無視する', () => {
+    expect(parseNodeNameCommit('  攻撃ボタン  ')).toEqual({ kind: 'set', value: '攻撃ボタン' });
+    expect(parseNodeNameCommit('   ')).toEqual({ kind: 'ignore' });
+    expect(parseNodeNameCommit('')).toEqual({ kind: 'ignore' });
   });
 });

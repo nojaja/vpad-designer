@@ -106,10 +106,12 @@ PCブラウザで起動した際の標準モード（Host）。一般的なデ�
 * **Initial State（初期状態フラグ）:** `inVehicle`, `showAimStick`, `layoutVariant` 等のカスタム状態変数の初期値定義。
 
 ### 6.2 ダミーアクター選択時
+* **識別情報（Identity）:** `ID`（読み取り専用）および `名前`（インライン編集）
 * **Transform:** `X`, `Y`, 初期向き角度 `Angle`
 * **Actor Props:** HP、移動速度、自動攻撃モード（`none` / `on_stop` / `in_vision_cone`）、武器リスト、スクワッド追従数、車両最高速度・旋回率などアクター種別ごとの詳細パラメータ。
 
 ### 6.3 コントローラUI部品選択時
+* **識別情報（Identity）:** `ID`（読み取り専用）および `名前`（インライン編集）
 * **Overrides（ステート別上書き編集）:** 所属レイヤーの表示ステート（`visibleInStates`）が2つ以上設定されている場合、`所属レイヤー（表示条件グループ）` の直下に `Overrides` プルダウンを表示し、`基本設定` または所属レイヤーの表示ステート名を選択できる。
   * `基本設定`: 従来どおり部品の通常時プロパティを編集する。
   * ステート名を選択: そのステート用の上書きプロパティを編集する。各入力欄は上書き値のみを表示し、`基本設定` の値をプレースホルダ（選択式は「基本設定を使用（値）」）として示す。ユーザーが入力した項目だけが `stateOverrides` の `{ "when": "state.currentState == '<stateId>'", "patch": { "<dotPath>": <value> } }` ルールへ保存され、空欄に戻すと当該パッチは削除される（パッチが空になったルールは除去）。上書き済みの項目は強調色で表示する。
@@ -138,7 +140,7 @@ PCブラウザで起動した際の標準モード（Host）。一般的なデ�
   * 現在の `draftDocument` から純粋関数（`generateDesignSpecMarkdown`）により、他の開発エージェントが認識相違なく実装できる Markdown 設計書（`<id>.vpad-spec.md`）を生成して保存する。
   * 対応ブラウザでは `window.showSaveFilePicker({ suggestedName: '<id>.vpad-spec.md', types: [{ description: 'Markdown Design Specification', accept: { 'text/markdown': ['.md'] } }] })` を使用し（既存の `.vpad.json` 用 `FileSystemFileHandle` とは独立させ上書きしない）、非対応ブラウザでは Blob ダウンロードへフォールバックする。
   * 設計書には以下の7セクションを必ず含める：
-    1. **概要・キャンバス・座標規約:** 論理解像度、向き、3レイヤー起点（`left: (0, H)`, `center: (W/2, H)`, `right: (W, H)`）、相対→絶対座標変換式、Safe Area、`hudClearanceZones`、左利きミラー規約。
+    1. **概要・キャンバス・座標規約:** 冒頭に設計ツール由来の注意書き（アクション名は組み込み先の既存動作に合わせて読み替えること、ボタンのデザイン・色合いは組み込み側の規約を優先すること）、論理解像度、向き、3レイヤー起点（`left: (0, H)`, `center: (W/2, H)`, `right: (W, H)`）、相対→絶対座標変換式、Safe Area、`hudClearanceZones`、左利きミラー規約。
     2. **状態モデル・遷移:** `initialState` および式・アクションで参照される状態変数一覧と、状態変更アクションの対応表。
     3. **UI部品インベントリ（Controls）:** 各部品の `id` / `type` / `layer` / `zIndex`、相対座標と基準解像度における絶対座標、サイズ・形状、外観・設計注釈（`annotation`）、`behavior` 閾値、`actions` 結線、`visibleWhen`・`stateOverrides`（適用順）。
     4. **ランタイム評価パイプラインと操作規約:** `visibleWhen` → `stateOverrides` → レイヤー起点解決 → `leftHanded` ミラーの評価順、マルチタッチ＆`zIndex` 降順ヒットテスト、移動向きと照準向きの分離、キャンセル判定規約。

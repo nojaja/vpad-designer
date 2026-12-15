@@ -1,3 +1,4 @@
+import { i18n, type SupportedLocale } from '../i18n/index.ts';
 import { getLayerAnchor, toAbsolutePosition } from '../schema/layout.ts';
 import { type LintReport, lintProject } from '../schema/linter.ts';
 import type {
@@ -10,26 +11,42 @@ import type {
   UILayer,
   VPadProject,
 } from '../schema/types.ts';
-import { ACTION_IO_SPECS, WIDGET_BEHAVIOR_SPECS } from './specDictionaries.ts';
+import { getActionIOSpec, getWidgetBehaviorSpec, type SpecTranslator } from './specDictionaries.ts';
 import { collectHiddenConditionalControlIds, generateControlsSvg } from './svgExporter.ts';
 
-const SECTION_NONE = '（なし）';
+const KEY_SPEC_NONE = 'spec.doc.none' as const;
 const TABLE_SEP_3COLS = '| :--- | :--- | :--- |';
 const TABLE_SEP_4COLS = '| :--- | :--- | :--- | :--- |';
 const STATE_KEY_PATTERN = /\b(state|player)\.([a-zA-Z0-9_]+)/g;
 const NEAR_CALL_PATTERN = /near\(\s*['"]([^'"]+)['"]\s*,\s*([0-9]+(?:\.[0-9]+)?)\s*\)/g;
 const STATE_STR_CMP_PATTERN = /\bstate\.([a-zA-Z0-9_]+)\s*(?:==|!=)\s*['"]([^'"]+)['"]/g;
 
-const ANCHOR_DEFINITIONS: ReadonlyArray<{ key: ControlLayer; label: string }> = [
-  { key: 'top-left', label: '左上' },
-  { key: 'top-center', label: '中央上' },
-  { key: 'top-right', label: '右上' },
-  { key: 'middle-left', label: '左中央' },
-  { key: 'middle-center', label: '中心' },
-  { key: 'middle-right', label: '右中央' },
-  { key: 'left', label: '左下' },
-  { key: 'center', label: '中央下' },
-  { key: 'right', label: '右下' },
+let activeSpecT: SpecTranslator = i18n.t;
+
+/**
+ * 1. 処理名: 設計書翻訳関数取得ヘルパー
+ * 2. 処理概要: 現在の設計書生成コンテキストに設定された固定ロケール翻訳関数を返す
+ * 3. 実装理由: options.locale 指定および現在の UI 言語設定に追従して設計書文言を出力するため
+ *
+ * @returns 翻訳関数
+ */
+function getSpecT(): SpecTranslator {
+  return activeSpecT;
+}
+
+const ANCHOR_KEY_DEFINITIONS: ReadonlyArray<{
+  key: ControlLayer;
+  labelKey: `spec.doc.anchors.${ControlLayer}`;
+}> = [
+  { key: 'top-left', labelKey: 'spec.doc.anchors.top-left' },
+  { key: 'top-center', labelKey: 'spec.doc.anchors.top-center' },
+  { key: 'top-right', labelKey: 'spec.doc.anchors.top-right' },
+  { key: 'middle-left', labelKey: 'spec.doc.anchors.middle-left' },
+  { key: 'middle-center', labelKey: 'spec.doc.anchors.middle-center' },
+  { key: 'middle-right', labelKey: 'spec.doc.anchors.middle-right' },
+  { key: 'left', labelKey: 'spec.doc.anchors.left' },
+  { key: 'center', labelKey: 'spec.doc.anchors.center' },
+  { key: 'right', labelKey: 'spec.doc.anchors.right' },
 ];
 
 /**
@@ -51,6 +68,7 @@ interface NearRequirement {
 export interface GenerateDesignSpecOptions {
   includeLintReport?: boolean;
   lintReport?: LintReport;
+  locale?: SupportedLocale;
 }
 
 /**
@@ -63,22 +81,29 @@ export interface GenerateDesignSpecOptions {
  * @returns 生成された Markdown 文字列
  */
 export function generateDesignSpecMarkdown(project: VPadProject, options: GenerateDesignSpecOptions = {}): string {
-  const report = options.lintReport ?? lintProject(project);
-  const sections = [`# VPad UI 設計書: ${project.meta.name}`, ''];
-  sections.push(buildLintSummarySection(report, options.includeLintReport !== false));
-  sections.push(
-    buildOverviewSection(project),
-    buildStateModelSection(project),
-    buildControlsSection(project),
-    buildRuntimeRulesSection(project),
-    buildInterfaceRequirementsSection(project),
-    buildAcceptanceCriteriaSection(project, report),
-  );
-  if (project.actors.length > 0) {
-    sections.push(buildPreviewActorsAppendixSection(project));
+  const prevT = activeSpecT;
+  activeSpecT = options.locale ? i18n.getFixedT(options.locale) : i18n.t;
+  try {
+    const st = getSpecT();
+    const report = options.lintReport ?? lintProject(project, { locale: options.locale });
+    const sections = [st('spec.doc.title', { name: project.meta.name }), ''];
+    sections.push(buildLintSummarySection(report, options.includeLintReport !== false));
+    sections.push(
+      buildOverviewSection(project),
+      buildStateModelSection(project),
+      buildControlsSection(project),
+      buildRuntimeRulesSection(project),
+      buildInterfaceRequirementsSection(project),
+      buildAcceptanceCriteriaSection(project, report),
+    );
+    if (project.actors.length > 0) {
+      sections.push(buildPreviewActorsAppendixSection(project));
+    }
+    sections.push(buildJsonAppendixSection(project));
+    return sections.join('\n');
+  } finally {
+    activeSpecT = prevT;
   }
-  sections.push(buildJsonAppendixSection(project));
-  return sections.join('\n');
 }
 
 /**
@@ -91,15 +116,21 @@ export function generateDesignSpecMarkdown(project: VPadProject, options: Genera
  * @returns サマリーMarkdown文字列
  */
 function buildLintSummarySection(report: LintReport, includeDetails: boolean): string {
+  const st = getSpecT();
   const { summary, issues } = report;
   const status = summary.passed ? 'PASS' : 'FAIL';
   const lines: string[] = [
-    '## 0. 静的バリデーション結果サマリー',
+    st('spec.doc.lint.heading'),
     '',
-    `- **判定:** \`${status}\`（Error: ${summary.errorCount}件 / Warning: ${summary.warningCount}件 / Info: ${summary.infoCount}件）`,
+    st('spec.doc.lint.resultLine', {
+      status,
+      errorCount: summary.errorCount,
+      warningCount: summary.warningCount,
+      infoCount: summary.infoCount,
+    }),
   ];
   if (includeDetails && issues.length > 0) {
-    lines.push('', '| 重要度 | ルール | 対象 | 内容 |', TABLE_SEP_4COLS);
+    lines.push('', st('spec.doc.lint.tableHeader'), TABLE_SEP_4COLS);
     for (const issue of issues) {
       const target = issue.controlId ?? issue.layerId ?? '-';
       lines.push(`| \`${issue.severity}\` | \`${issue.ruleId}\` | \`${target}\` | ${issue.message} |`);
@@ -118,22 +149,23 @@ function buildLintSummarySection(report: LintReport, includeDetails: boolean): s
  * @returns スケーリング規約行配列
  */
 function buildScalingRuleLines(canvas: VPadProject['canvas']): string[] {
+  const st = getSpecT();
   const { width, height, notchPolicy } = canvas;
   if (notchPolicy === 'exclude') {
     return [
-      '- **異解像度スケーリング・ノッチ除外・`safeArea` 二重適用防止規約（`notchPolicy: "exclude"`）:**',
-      `  1. OSから取得したノッチ／ディスプレイカットアウト領域 \`osNotch = { top, right, bottom, left }\` を画面外枠から差し引いた有効領域 \`usableW = realW - osNotch.left - osNotch.right\`、\`usableH = realH - osNotch.top - osNotch.bottom\` に対し、短辺基準スケールを \`scale = Math.min(usableW / ${width}, usableH / ${height})\` で算出する。`,
-      '  2. `transform.x / y` には基準解像度上の `designSafeArea` 分の余白が既に含まれているため、ノッチ以外の残余セーフエリア（ホームバー等）による追加オフセットを各辺ごとに `extraSafe = Math.max(0, (osSafeArea - osNotch) - designSafeArea * scale)` として算出する（基準解像度等倍 `osNotch = 0, osSafeArea = 0` のときは `extraSafe = 0` となり第3章の絶対座標と完全一致する）。',
-      '  3. 有効領域境界 `usableLeft = osNotch.left + extraSafe.left`, `usableRight = realW - osNotch.right - extraSafe.right`, `usableTop = osNotch.top + extraSafe.top`, `usableBottom = realH - osNotch.bottom - extraSafe.bottom`, `centerX = (usableLeft + usableRight) / 2`, `centerY = (usableTop + usableBottom) / 2` を算出し、実機アンカー起点 `(anchorX, anchorY)` を `top-left=(usableLeft, usableTop)`, `top-center=(centerX, usableTop)`, `top-right=(usableRight, usableTop)`, `middle-left=(usableLeft, centerY)`, `middle-center=(centerX, centerY)`, `middle-right=(usableRight, centerY)`, `left=(usableLeft, usableBottom)`, `center=(centerX, usableBottom)`, `right=(usableRight, usableBottom)` とする。',
-      '  4. 部品本体は `absX = anchorX + x * scale`, `absY = anchorY + y * scale`（サイズ `r / knobR / w / h` も `* scale`）、`touchArea` 矩形は `absX = anchorX + touchArea.x * scale`, `absY = anchorY + touchArea.y * scale`, `rectW = touchArea.w * scale`, `rectH = touchArea.h * scale` へ解決する。',
+      st('spec.doc.overview.scalingExcludeTitle'),
+      st('spec.doc.overview.scalingExclude1', { width, height }),
+      st('spec.doc.overview.scalingExclude2'),
+      st('spec.doc.overview.scalingExclude3'),
+      st('spec.doc.overview.scalingExclude4'),
     ];
   }
   return [
-    '- **異解像度スケーリングと `safeArea` 二重適用防止規約:**',
-    `  1. 実機画面（\`realW x realH\`）への**短辺基準スケール**を \`scale = Math.min(realW / ${width}, realH / ${height})\` で算出する。`,
-    '  2. `transform.x / y` には基準解像度上の `designSafeArea` 分の余白が既に含まれているため、二重適用を防ぐ目的で、追加セーフエリアオフセットを各辺ごとに `extraSafe = Math.max(0, osSafeArea - designSafeArea * scale)` として算出する（基準解像度等倍 `osSafeArea = 0` のときは `extraSafe = 0` となり第3章の絶対座標と完全一致する）。',
-    '  3. 実機アンカー起点 `(anchorX, anchorY)` を `top-left=(extraSafe.left, extraSafe.top)`, `top-center=(realW/2, extraSafe.top)`, `top-right=(realW - extraSafe.right, extraSafe.top)`, `middle-left=(extraSafe.left, realH/2)`, `middle-center=(realW/2, realH/2)`, `middle-right=(realW - extraSafe.right, realH/2)`, `left=(extraSafe.left, realH - extraSafe.bottom)`, `center=(realW/2, realH - extraSafe.bottom)`, `right=(realW - extraSafe.right, realH - extraSafe.bottom)` とする。',
-    '  4. 部品本体は `absX = anchorX + x * scale`, `absY = anchorY + y * scale`（サイズ `r / knobR / w / h` も `* scale`）、`touchArea` 矩形は `absX = anchorX + touchArea.x * scale`, `absY = anchorY + touchArea.y * scale`, `rectW = touchArea.w * scale`, `rectH = touchArea.h * scale` へ解決する。',
+    st('spec.doc.overview.scalingIncludeTitle'),
+    st('spec.doc.overview.scalingInclude1', { width, height }),
+    st('spec.doc.overview.scalingInclude2'),
+    st('spec.doc.overview.scalingInclude3'),
+    st('spec.doc.overview.scalingExclude4'),
   ];
 }
 
@@ -146,49 +178,68 @@ function buildScalingRuleLines(canvas: VPadProject['canvas']): string[] {
  * @returns セクションMarkdown文字列
  */
 function buildOverviewSection(project: VPadProject): string {
+  const st = getSpecT();
+  const noneLabel = st(KEY_SPEC_NONE);
   const { meta, canvas } = project;
-  const anchorLines = ANCHOR_DEFINITIONS.map(({ key, label }) => {
+  const anchorLines = ANCHOR_KEY_DEFINITIONS.map(({ key, labelKey }) => {
     const pt = getLayerAnchor(key, canvas.width, canvas.height);
-    return `- \`${key}\`: \`(${pt.x}, ${pt.y})\`（${label}アンカー起点）`;
+    return st('spec.doc.overview.anchorLine', { key, x: pt.x, y: pt.y, label: st(labelKey) });
   });
 
   const orientationRule =
     canvas.allowOrientationSwitch === false
-      ? `画面の向きは \`${canvas.orientation}\` に固定し、縦横回転を許可しない。`
+      ? st('spec.doc.overview.orientationFixed', { orientation: canvas.orientation })
       : 'layoutVariant' in project.initialState
-        ? '縦画面（Portrait）切替時は `state.layoutVariant`（例: `portrait`）等の縦専用レイアウトが定義されていれば優先適用し、未定義時は現在幅基準でスケール縮小してアンカー起点へ追従配置する。'
-        : '縦画面（Portrait）切替時は現在幅基準でスケール縮小してアンカー起点へ追従配置する。';
+        ? st('spec.doc.overview.orientationVariant')
+        : st('spec.doc.overview.orientationFollow');
 
   const lines: string[] = [
-    '## 1. 概要・キャンバス・座標規約',
+    st('spec.doc.overview.heading'),
     '',
-    `- **プロジェクトID:** \`${meta.id}\``,
-    `- **概要:** ${meta.description || SECTION_NONE}`,
-    `- **作成者 / タグ:** ${meta.author || '未設定'} / ${(meta.tags ?? []).join(', ') || SECTION_NONE}`,
-    `- **基準論理解像度:** \`${canvas.width} x ${canvas.height}\`（向き: \`${canvas.orientation}\`）`,
-    `- **縦横切替許可:** \`allowOrientationSwitch\`: \`${canvas.allowOrientationSwitch !== false}\``,
-    `- **ノッチ領域の扱い:** \`notchPolicy\`: \`${canvas.notchPolicy ?? 'include'}\`（${canvas.notchPolicy === 'exclude' ? 'ノッチを除いた範囲でUIを構成' : 'ノッチを含めた範囲でUIを構成'}）`,
-    `- **セーフエリア (px):** top=${canvas.safeArea.top}, right=${canvas.safeArea.right}, bottom=${canvas.safeArea.bottom}, left=${canvas.safeArea.left}`,
+    st('spec.doc.overview.notice0'),
+    '>',
+    st('spec.doc.overview.notice1'),
+    st('spec.doc.overview.notice2'),
     '',
-    '### 座標系とアンカー配置規約',
-    '- 原点 `(0, 0)` は画面左上、X軸は右向き正、Y軸は下向き正とする。',
+    st('spec.doc.overview.projectId', { id: meta.id }),
+    st('spec.doc.overview.description', { description: meta.description || noneLabel }),
+    st('spec.doc.overview.authorTags', {
+      author: meta.author || st('spec.doc.unset'),
+      tags: (meta.tags ?? []).join(', ') || noneLabel,
+    }),
+    st('spec.doc.overview.resolution', { width: canvas.width, height: canvas.height, orientation: canvas.orientation }),
+    st('spec.doc.overview.allowSwitch', { allowed: String(canvas.allowOrientationSwitch !== false) }),
+    st('spec.doc.overview.notchPolicy', {
+      policy: canvas.notchPolicy ?? 'include',
+      detail:
+        canvas.notchPolicy === 'exclude' ? st('spec.doc.overview.notchExclude') : st('spec.doc.overview.notchInclude'),
+    }),
+    st('spec.doc.overview.safeArea', {
+      top: canvas.safeArea.top,
+      right: canvas.safeArea.right,
+      bottom: canvas.safeArea.bottom,
+      left: canvas.safeArea.left,
+    }),
+    '',
+    st('spec.doc.overview.coordHeading'),
+    st('spec.doc.overview.coordOrigin'),
     ...anchorLines,
-    '- **基準点（ピボット）と基準座標の定義:**',
-    `  - \`transform.x / y\` および \`behavior.touchArea.x / y\` は、基準論理解像度（\`${canvas.width} x ${canvas.height}\`）の**画面外枠アンカー起点**（セーフエリア内側ではなく、設計マージン \`designSafeArea\` を織り込み済みの画面端・辺中央）からの相対オフセットとする。`,
-    '  - 部品本体（`circle` / `rect` / `pill` 等）の `transform.x / y` は**すべて中心基準**とし、アンカー起点からの相対オフセット（`absX = anchorX + x`, `absY = anchorY + y`）が部品の幾何中心を表す（矩形・ピル等は左右端 `absX ± w/2`、上下端 `absY ± h/2`）。',
-    '  - `behavior.touchArea`（`{ x, y, w, h }`）は所属アンカー起点からの**左上基準**（`absX = anchorX + touchArea.x`, `absY = anchorY + touchArea.y` が矩形の左上角、幅 `w`・高さ `h`）とする。',
+    st('spec.doc.overview.pivotHeading'),
+    st('spec.doc.overview.pivotTransform', { width: canvas.width, height: canvas.height }),
+    st('spec.doc.overview.pivotCenter'),
+    st('spec.doc.overview.pivotTouchArea'),
     ...buildScalingRuleLines(canvas),
-    '- **左利き反転規約（`state.leftHanded === true` かつ `mirrorOnLeftHanded === true`）:**',
-    '  - 左右非対称ノッチを含む全端末でセーフエリア整合を保つため、**左右アンカー入替（`left⇔right`, `middle-left⇔middle-right`, `top-left⇔top-right`、中央系 `center` / `middle-center` / `top-center` は維持）＋ 相対X符号反転**を適用してから実機アンカー起点へ解決する：',
-    "    - 中心基準の点（部品本体）: `x' = -x`",
-    "    - 左上基準の矩形（`touchArea` 等）: `x' = -(x + w)`（`mirrorOnLeftHanded: true` のスティック部品は `touchArea` も連動して反転する）",
-    `- **縦横切替規約:** ${orientationRule}`,
+    st('spec.doc.overview.leftHandedTitle'),
+    st('spec.doc.overview.leftHandedRule'),
+    st('spec.doc.overview.leftHandedCenter'),
+    st('spec.doc.overview.leftHandedRect'),
+    st('spec.doc.overview.orientationLine', { rule: orientationRule }),
     '',
-    '### HUD 非干渉領域（hudClearanceZones）',
+    st('spec.doc.overview.hudHeading'),
   ];
 
   if (canvas.hudClearanceZones.length === 0) {
-    lines.push(`- ${SECTION_NONE}`);
+    lines.push(`- ${noneLabel}`);
   } else {
     for (const [idx, z] of canvas.hudClearanceZones.entries()) {
       lines.push(`- Zone ${idx + 1}: \`x=${z.x}, y=${z.y}, w=${z.w}, h=${z.h}\``);
@@ -358,22 +409,23 @@ const GAME_SSOT_ACTION_KEYS: Record<string, string> = {
  * @returns 所有権表示ラベル
  */
 function resolveStateOwnerLabel(project: VPadProject, key: string): string {
+  const st = getSpecT();
   const owner = project.stateMeta?.[key]?.owner;
-  if (owner === 'game') return '`game` (ゲーム側SSOT)';
-  if (owner === 'external') return '`external` (外部設定)';
-  if (owner === 'vpad') return '`vpad` (UI管理)';
+  if (owner === 'game') return st('spec.doc.stateModel.ownerGame');
+  if (owner === 'external') return st('spec.doc.stateModel.ownerExternal');
+  if (owner === 'vpad') return st('spec.doc.stateModel.ownerVpad');
 
   const bindings = project.controls.flatMap((c) => [
     ...Object.values(c.actions),
     ...(c.behavior?.menuItems ?? []).map((m) => m.action),
   ]);
   if (bindings.some((b) => b && GAME_SSOT_ACTION_KEYS[b.type] === key)) {
-    return '`game` (推定: ゲーム側確定)';
+    return st('spec.doc.stateModel.ownerInferredGame');
   }
   if (bindings.some((b) => b?.params?.key === key)) {
-    return '`vpad` (推定: UI管理)';
+    return st('spec.doc.stateModel.ownerInferredVpad');
   }
-  return '未指定';
+  return st('spec.doc.stateModel.ownerUnspecified');
 }
 
 /**
@@ -387,22 +439,23 @@ function resolveStateOwnerLabel(project: VPadProject, key: string): string {
 function buildStateMachineLines(project: VPadProject): string[] {
   const sm = project.stateMachine;
   if (!sm || sm.states.length === 0) return [];
+  const st = getSpecT();
+  const noneLabel = st(KEY_SPEC_NONE);
   const lines: string[] = [
     '',
-    '### ステートマシン定義（UI表示状態）',
-    `- **初期ステート:** \`${sm.initialStateId}\`（条件式からは予約変数 \`state.currentState\` で現在ステートIDを参照する。初期値: \`${sm.initialStateId}\`）`,
+    st('spec.doc.stateModel.smHeading'),
+    st('spec.doc.stateModel.smInitial', { initialStateId: sm.initialStateId }),
     '',
-    '| ステートID | 名称 | 表示レイヤー |',
+    st('spec.doc.stateModel.smTableHeader'),
     TABLE_SEP_3COLS,
   ];
-  for (const st of sm.states) {
+  for (const stateItem of sm.states) {
     const visibleLayers = (project.layers ?? [])
-      .filter((l) => !l.visibleInStates?.length || l.visibleInStates.includes(st.id))
+      .filter((l) => !l.visibleInStates?.length || l.visibleInStates.includes(stateItem.id))
       .map((l) => `\`${l.id}\``)
       .join(', ');
-    lines.push(
-      `| \`${st.id}\` | ${st.name}${st.id === sm.initialStateId ? ' (初期)' : ''} | ${visibleLayers || SECTION_NONE} |`,
-    );
+    const tag = stateItem.id === sm.initialStateId ? st('spec.doc.stateModel.initialTag') : '';
+    lines.push(`| \`${stateItem.id}\` | ${stateItem.name}${tag} | ${visibleLayers || noneLabel} |`);
   }
   return lines;
 }
@@ -474,10 +527,14 @@ function collectControlStringValuesForKey(ctrl: ControlNode, key: string, values
  * @returns 型および値域表示文字列
  */
 function formatStateTypeWithDomain(project: VPadProject, key: string, val: unknown): string {
+  const st = getSpecT();
   const baseType = `\`${typeof val}\``;
   const metaAllowed = project.stateMeta?.[key]?.allowedValues;
   if (metaAllowed && metaAllowed.length > 0) {
-    return `${baseType} (値域: ${metaAllowed.map((v) => `\`${JSON.stringify(v)}\``).join(' / ')})`;
+    return st('spec.doc.stateModel.domainSuffix', {
+      baseType,
+      values: metaAllowed.map((v) => `\`${JSON.stringify(v)}\``).join(' / '),
+    });
   }
   if (typeof val !== 'string') return baseType;
 
@@ -486,9 +543,12 @@ function formatStateTypeWithDomain(project: VPadProject, key: string, val: unkno
     collectControlStringValuesForKey(ctrl, key, values);
   }
   if (values.size <= 1) return baseType;
-  return `${baseType} (値域: ${Array.from(values)
-    .map((v) => `\`"${v}"\``)
-    .join(' / ')})`;
+  return st('spec.doc.stateModel.domainSuffix', {
+    baseType,
+    values: Array.from(values)
+      .map((v) => `\`"${v}"\``)
+      .join(' / '),
+  });
 }
 
 /**
@@ -500,15 +560,17 @@ function formatStateTypeWithDomain(project: VPadProject, key: string, val: unkno
  * @returns セクションMarkdown文字列
  */
 function buildStateModelSection(project: VPadProject): string {
+  const st = getSpecT();
+  const noneLabel = st(KEY_SPEC_NONE);
   const referenced = collectReferencedVariables(project.controls);
   const transitions = collectStateTransitions(project.controls);
-  const lines: string[] = ['## 2. 状態モデル・遷移', '', '### 初期状態（initialState）'];
+  const lines: string[] = [st('spec.doc.stateModel.heading'), '', st('spec.doc.stateModel.initialHeading')];
 
   const initEntries = Object.entries(project.initialState);
   if (initEntries.length === 0) {
-    lines.push(`- ${SECTION_NONE}`);
+    lines.push(`- ${noneLabel}`);
   } else {
-    lines.push('| 変数キー | 型・値域 | 初期値 | 所有権 (SSOT) |');
+    lines.push(st('spec.doc.stateModel.initialTableHeader'));
     lines.push(TABLE_SEP_4COLS);
     for (const [key, val] of initEntries) {
       const ownerLabel = resolveStateOwnerLabel(project, key);
@@ -518,20 +580,20 @@ function buildStateModelSection(project: VPadProject): string {
   }
 
   lines.push(...buildStateMachineLines(project));
-  lines.push('', '### 条件式で参照される状態・プレイヤー変数');
+  lines.push('', st('spec.doc.stateModel.refsHeading'));
   if (referenced.size === 0) {
-    lines.push(`- ${SECTION_NONE}`);
+    lines.push(`- ${noneLabel}`);
   } else {
     for (const v of Array.from(referenced).sort()) {
       lines.push(`- \`${v}\``);
     }
   }
 
-  lines.push('', '### 状態変更トリガー一覧');
+  lines.push('', st('spec.doc.stateModel.triggersHeading'));
   if (transitions.length === 0) {
-    lines.push(`- ${SECTION_NONE}`);
+    lines.push(`- ${noneLabel}`);
   } else {
-    lines.push('| 部品ID (名称) | トリガー | アクション | パラメータ |');
+    lines.push(st('spec.doc.stateModel.triggersTableHeader'));
     lines.push(TABLE_SEP_4COLS);
     lines.push(...transitions);
   }
@@ -550,13 +612,14 @@ function buildStateModelSection(project: VPadProject): string {
  * @returns 整形済み表示レイヤー文字列
  */
 function formatControlLayerInfo(layerId: string | undefined, layers: UILayer[]): string {
-  if (!layerId) return '未指定 (常時表示)';
+  const st = getSpecT();
+  if (!layerId) return st('spec.doc.controls.layerUnassigned');
   const found = layers.find((l) => l.id === layerId);
-  if (!found) return `\`${layerId}\` (未定義レイヤー)`;
+  if (!found) return st('spec.doc.controls.layerUndefined', { layerId });
   const condition = found.visibleInStates?.length
     ? `states: [${found.visibleInStates.map((s) => `\`${s}\``).join(', ')}]`
-    : '全ステート表示';
-  return `\`${found.id}\` (${found.name} / 表示: ${condition})`;
+    : st('spec.doc.controls.allStates');
+  return st('spec.doc.controls.layerSummary', { id: found.id, name: found.name, condition });
 }
 
 /**
@@ -568,30 +631,42 @@ function formatControlLayerInfo(layerId: string | undefined, layers: UILayer[]):
  * @param width 基準キャンバス幅
  * @param height 基準キャンバス高さ
  * @param layers プロジェクトの表示レイヤー一覧
- * @param usableArea 配置可能エリア矩形
  * @returns コントロール詳細Markdown文字列
  */
 function formatControlDetail(ctrl: ControlNode, width: number, height: number, layers: UILayer[]): string {
+  const st = getSpecT();
   const anchorKey = ctrl.layer ?? 'left';
   const anchor = getLayerAnchor(anchorKey, width, height);
   const abs = toAbsolutePosition(ctrl.transform.x, ctrl.transform.y, anchorKey, width, height);
   const sizeParts = formatControlSize(ctrl);
+  const appearanceParts = [
+    `label=\`${ctrl.appearance.label}\``,
+    ctrl.appearance.subLabel ? `subLabel=\`${ctrl.appearance.subLabel}\`` : '',
+    ctrl.appearance.color ? `color=\`${ctrl.appearance.color}\`` : '',
+    ctrl.appearance.primary ? '`primary=true`' : '',
+  ]
+    .filter(Boolean)
+    .join(', ');
 
   const lines: string[] = [
     `### ${ctrl.name} (\`${ctrl.id}\`)`,
-    `- **種別 / zIndex:** \`${ctrl.type}\` / \`zIndex=${ctrl.zIndex ?? 0}\``,
-    `- **配置アンカー:** \`${anchorKey}\` (起点 \`(${anchor.x}, ${anchor.y})\`)`,
-    `- **表示レイヤー:** ${formatControlLayerInfo(ctrl.layerId, layers)}`,
-    `- **座標:** 相対 \`(${ctrl.transform.x}, ${ctrl.transform.y})\` → 基準解像度絶対座標 \`(${abs.x}, ${abs.y})\``,
-    `- **サイズ・形状:** 形状=\`${ctrl.appearance.shape ?? 'circle'}\`, ${sizeParts}, 左利き反転=\`${Boolean(ctrl.transform.mirrorOnLeftHanded)}\``,
-    `- **外観:** label=\`${ctrl.appearance.label}\`${ctrl.appearance.subLabel ? `, subLabel=\`${ctrl.appearance.subLabel}\`` : ''}${ctrl.appearance.color ? `, color=\`${ctrl.appearance.color}\`` : ''}${ctrl.appearance.primary ? ', `primary=true`' : ''}`,
+    st('spec.doc.controls.kindZIndex', { type: ctrl.type, zIndex: ctrl.zIndex ?? 0 }),
+    st('spec.doc.controls.anchor', { anchorKey, x: anchor.x, y: anchor.y }),
+    st('spec.doc.controls.layerLine', { info: formatControlLayerInfo(ctrl.layerId, layers) }),
+    st('spec.doc.controls.coordsLine', { rx: ctrl.transform.x, ry: ctrl.transform.y, ax: abs.x, ay: abs.y }),
+    st('spec.doc.controls.sizeShapeLine', {
+      shape: ctrl.appearance.shape ?? 'circle',
+      size: sizeParts,
+      mirror: String(Boolean(ctrl.transform.mirrorOnLeftHanded)),
+    }),
+    st('spec.doc.controls.appearanceLine', { parts: appearanceParts }),
   ];
 
   if (ctrl.appearance.annotation) {
-    lines.push(`- **設計注釈:** ${ctrl.appearance.annotation}`);
+    lines.push(st('spec.doc.controls.annotationLine', { annotation: ctrl.appearance.annotation }));
   }
   if (ctrl.visibleWhen) {
-    lines.push(`- **表示条件 (visibleWhen):** \`${ctrl.visibleWhen}\``);
+    lines.push(st('spec.doc.controls.visibleWhenLine', { expr: ctrl.visibleWhen }));
   }
 
   appendBehaviorLines(ctrl, lines);
@@ -611,13 +686,14 @@ function formatControlDetail(ctrl: ControlNode, width: number, height: number, l
  * @returns サイズ文字列
  */
 function formatControlSize(ctrl: ControlNode): string {
+  const st = getSpecT();
   const { r, knobR, w, h } = ctrl.transform;
   const parts: string[] = [];
   if (r !== undefined) parts.push(`r=${r}`);
   if (knobR !== undefined) parts.push(`knobR=${knobR}`);
   if (w !== undefined) parts.push(`w=${w}`);
   if (h !== undefined) parts.push(`h=${h}`);
-  return parts.length > 0 ? parts.join(', ') : 'サイズ未指定';
+  return parts.length > 0 ? parts.join(', ') : st('spec.doc.controls.sizeUnspecified');
 }
 
 /**
@@ -638,8 +714,9 @@ function appendBehaviorLines(ctrl: ControlNode, lines: string[]): void {
   );
   if (entries.length === 0) return;
 
+  const st = getSpecT();
   const formatted = entries.map(([key, val]) => `\`${key}\`: \`${JSON.stringify(val)}\``).join(', ');
-  lines.push(`- **操作挙動・閾値 (behavior):** ${formatted}`);
+  lines.push(st('spec.doc.controls.behaviorLine', { formatted }));
 }
 
 /**
@@ -655,7 +732,8 @@ function appendActionLines(ctrl: ControlNode, lines: string[]): void {
   const entries = Object.entries(ctrl.actions).filter(([, val]) => val !== undefined);
   if (entries.length === 0) return;
 
-  lines.push('- **イベント結線 (actions):**');
+  const st = getSpecT();
+  lines.push(st('spec.doc.controls.actionsHeading'));
   for (const [trigger, binding] of entries) {
     if (!binding) continue;
     const params = binding.params ? ` (params: \`${JSON.stringify(binding.params)}\`)` : '';
@@ -676,9 +754,10 @@ function appendOverrideLines(ctrl: ControlNode, lines: string[]): void {
   const overrides = ctrl.stateOverrides ?? [];
   if (overrides.length === 0) return;
 
-  lines.push('- **状態上書きルール (stateOverrides・上から順に適用):**');
+  const st = getSpecT();
+  lines.push(st('spec.doc.controls.overridesHeading'));
   for (const [idx, ov] of overrides.entries()) {
-    lines.push(`  ${idx + 1}. 条件 \`${ov.when}\` → \`${JSON.stringify(ov.patch)}\``);
+    lines.push(st('spec.doc.controls.overrideItem', { num: idx + 1, when: ov.when, patch: JSON.stringify(ov.patch) }));
   }
 }
 
@@ -691,35 +770,29 @@ function appendOverrideLines(ctrl: ControlNode, lines: string[]): void {
  * @returns 表示レイヤー一覧Markdown行配列
  */
 function buildLayersTableLines(project: VPadProject): string[] {
+  const st = getSpecT();
+  const noneLabel = st(KEY_SPEC_NONE);
   const layers = project.layers ?? [];
-  const lines: string[] = ['### 表示レイヤー一覧'];
+  const lines: string[] = [st('spec.doc.controls.layersHeading')];
   if (layers.length === 0) {
-    lines.push(`- ${SECTION_NONE}`, '');
+    lines.push(`- ${noneLabel}`, '');
     return lines;
   }
 
-  lines.push('| レイヤーID | 名称 | 表示ステート (`visibleInStates`) | 所属部品 |');
+  lines.push(st('spec.doc.controls.layersTableHeader'));
   lines.push(TABLE_SEP_4COLS);
   for (const layer of layers) {
     const cond = layer.visibleInStates?.length
       ? `states: [${layer.visibleInStates.map((s) => `\`${s}\``).join(', ')}]`
-      : '全ステート表示';
+      : st('spec.doc.controls.allStates');
     const memberIds = project.controls.filter((c) => c.layerId === layer.id).map((c) => `\`${c.id}\``);
-    const membersText = memberIds.length > 0 ? memberIds.join(', ') : SECTION_NONE;
+    const membersText = memberIds.length > 0 ? memberIds.join(', ') : noneLabel;
     lines.push(`| \`${layer.id}\` | ${layer.name} | ${cond} | ${membersText} |`);
   }
   lines.push('');
   return lines;
 }
 
-/**
- * 1. 処理名: ステート別SVGワイヤーフレーム行生成ヘルパー
- * 2. 処理概要: stateMachine.states の全ステート（未定義時は単一図）ごとのSVGブロック行を生成する
- * 3. 実装理由: buildControlsSection の認知的複雑度を抑えつつ全ステートの配置を視覚化するため
- *
- * @param project プロジェクトデータ
- * @returns SVGセクション行配列
- */
 /**
  * 1. 処理名: 単一ステートSVGワイヤーフレームブロック生成ヘルパー
  * 2. 処理概要: 指定ステートのSVG文字列と初期非表示の条件付き部品注記を生成する
@@ -730,11 +803,12 @@ function buildLayersTableLines(project: VPadProject): string[] {
  * @returns SVGブロック行配列
  */
 function buildSingleStateWireframeBlock(project: VPadProject, stateId?: string): string[] {
+  const st = getSpecT();
   const lines = [generateControlsSvg(project, stateId)];
   const hiddenIds = collectHiddenConditionalControlIds(project, stateId);
   if (hiddenIds.length > 0) {
     const idList = hiddenIds.map((id) => `\`${id}\``).join(', ');
-    lines.push('', `> ※初期非表示の条件付き部品（${idList}）は図から除外しています。`);
+    lines.push('', st('spec.doc.controls.svgHiddenNote', { ids: idList }));
   }
   lines.push('');
   return lines;
@@ -749,14 +823,19 @@ function buildSingleStateWireframeBlock(project: VPadProject, stateId?: string):
  * @returns SVGセクション行配列
  */
 function buildStateWireframeLines(project: VPadProject): string[] {
+  const st = getSpecT();
   const sm = project.stateMachine;
   if (!sm || sm.states.length === 0) {
     return buildSingleStateWireframeBlock(project);
   }
   const lines: string[] = [];
-  for (const st of sm.states) {
-    const suffix = st.id === sm.initialStateId ? ' (初期)' : '';
-    lines.push(`#### ${st.name} (\`${st.id}\`)${suffix}`, '', ...buildSingleStateWireframeBlock(project, st.id));
+  for (const stateItem of sm.states) {
+    const suffix = stateItem.id === sm.initialStateId ? st('spec.doc.stateModel.initialTag') : '';
+    lines.push(
+      `#### ${stateItem.name} (\`${stateItem.id}\`)${suffix}`,
+      '',
+      ...buildSingleStateWireframeBlock(project, stateItem.id),
+    );
   }
   return lines;
 }
@@ -770,18 +849,19 @@ function buildStateWireframeLines(project: VPadProject): string[] {
  * @returns セクションMarkdown文字列
  */
 function buildControlsSection(project: VPadProject): string {
+  const st = getSpecT();
   const layers = project.layers ?? [];
   const lines: string[] = [
-    '## 3. UI部品インベントリ',
+    st('spec.doc.controls.heading'),
     '',
-    '### UIレイアウト ワイヤーフレーム図 (SVG)',
-    '> グリッド・サムゾーン・設計注釈・HUD・ノッチ・ダミーアクターを除いた純粋なUI構成図です。',
+    st('spec.doc.controls.svgHeading'),
+    st('spec.doc.controls.svgNote'),
     '',
     ...buildStateWireframeLines(project),
     ...buildLayersTableLines(project),
   ];
   if (project.controls.length === 0) {
-    lines.push(`- ${SECTION_NONE}`, '');
+    lines.push(`- ${st(KEY_SPEC_NONE)}`, '');
     return lines.join('\n');
   }
 
@@ -857,14 +937,15 @@ function filterAimStickRules(rules: readonly string[], controls: ControlNode[]):
  * @returns リファレンス行配列
  */
 function buildWidgetReferenceLines(controls: ControlNode[]): string[] {
+  const st = getSpecT();
   const usedTypes = collectUsedWidgetTypes(controls);
-  const lines: string[] = ['', '### 使用中ウィジェット標準挙動リファレンス'];
+  const lines: string[] = ['', st('spec.doc.runtime.widgetRefHeading')];
   if (usedTypes.length === 0) {
-    lines.push(`- ${SECTION_NONE}`);
+    lines.push(`- ${st(KEY_SPEC_NONE)}`);
     return lines;
   }
   for (const type of usedTypes) {
-    const spec = WIDGET_BEHAVIOR_SPECS[type];
+    const spec = getWidgetBehaviorSpec(type, st);
     const rules = type === 'ui_aim_stick' ? filterAimStickRules(spec.rules, controls) : spec.rules;
     lines.push(`#### ${spec.title}`);
     for (const rule of rules) {
@@ -964,21 +1045,22 @@ function analyzeRuntimeFeatures(controls: ControlNode[]): RuntimeFeatureFlags {
  * @returns リセット通知文言
  */
 function formatActiveCancelResetClause(flags: RuntimeFeatureFlags): string {
+  const st = getSpecT();
   const parts: string[] = [];
   if (flags.hasStick && flags.hasSlider) {
-    parts.push('スティック・スライダーはニュートラル値（移動量 `0` / 値 `0`）');
+    parts.push(st('spec.doc.runtime.resetStickSlider'));
   } else if (flags.hasStick) {
-    parts.push('スティックはニュートラル値（移動量 `0`）');
+    parts.push(st('spec.doc.runtime.resetStick'));
   } else if (flags.hasSlider) {
-    parts.push('スライダーはニュートラル値（値 `0`）');
+    parts.push(st('spec.doc.runtime.resetSlider'));
   }
   if (flags.hasHoldButton) {
-    parts.push('ホールド中ボタンはリリース相当（継続入力停止・`onRelease` 通知）');
+    parts.push(st('spec.doc.runtime.resetHoldButton'));
   }
   if (parts.length === 0) {
-    return '操作中部品はニュートラル／リリース相当をゲーム側へ通知する';
+    return st('spec.doc.runtime.resetDefault');
   }
-  return `${parts.join('、')}をゲーム側へ通知する`;
+  return st('spec.doc.runtime.resetNotify', { parts: parts.join(st('spec.doc.runtime.resetJoin')) });
 }
 
 /**
@@ -990,16 +1072,20 @@ function formatActiveCancelResetClause(flags: RuntimeFeatureFlags): string {
  * @returns 例外規約行（該当なしの場合は undefined）
  */
 function formatHitTestExceptionRule(flags: RuntimeFeatureFlags): string | undefined {
+  const st = getSpecT();
   const targets: string[] = [];
   if (flags.hasFloatingMoveStick) {
-    targets.push('浮遊スティックの `touchArea`（`ui_move_stick` かつ `floating: true`）');
+    targets.push(st('spec.doc.runtime.exceptionFloating'));
   }
   if (flags.hasGestureZone) {
-    targets.push('全面ジェスチャー領域（`ui_gesture_zone`）');
+    targets.push(st('spec.doc.runtime.exceptionGesture'));
   }
   if (targets.length === 0) return undefined;
-  const note = flags.hasFloatingMoveStick ? '（`touchArea` 内のすべての通常部品が優先される）' : '';
-  return `   3. **例外規約:** ${targets.join('および')}は、個別ボタン・インベントリスロット等の通常部品よりヒットテスト優先度を下げる${note}。`;
+  const note = flags.hasFloatingMoveStick ? st('spec.doc.runtime.exceptionNoteFloating') : '';
+  return st('spec.doc.runtime.exceptionLine', {
+    targets: targets.join(st('spec.doc.runtime.exceptionJoin')),
+    note,
+  });
 }
 
 /**
@@ -1011,17 +1097,16 @@ function formatHitTestExceptionRule(flags: RuntimeFeatureFlags): string | undefi
  * @returns キャンセル判定規約文言（未使用時は undefined）
  */
 function formatCancelRule(flags: RuntimeFeatureFlags): string | undefined {
+  const st = getSpecT();
   const parts: string[] = [];
   if (flags.hasCancelCenter) {
-    parts.push(
-      '`cancelMode: "center"` は一定時間経過後（`> 220ms`）にデッドゾーン内（`< 16px`）へ戻して離した場合にキャンセル',
-    );
+    parts.push(st('spec.doc.runtime.cancelCenter'));
   }
   if (flags.hasCancelZone) {
-    parts.push('`cancelMode: "zone"` は `ui_cancel_zone` 領域内で指を離した場合にキャンセル');
+    parts.push(st('spec.doc.runtime.cancelZone'));
   }
   if (parts.length === 0) return undefined;
-  return `**キャンセル判定規約:** ${parts.join('、')}とする。`;
+  return st('spec.doc.runtime.cancelRule', { parts: parts.join(st('spec.doc.runtime.resetJoin')) });
 }
 
 /**
@@ -1033,49 +1118,39 @@ function formatCancelRule(flags: RuntimeFeatureFlags): string | undefined {
  * @returns セクションMarkdown文字列
  */
 function buildRuntimeRulesSection(project: VPadProject): string {
+  const st = getSpecT();
   const flags = analyzeRuntimeFeatures(project.controls);
   const rules: string[][] = [];
 
   const resolutionSteps = [
-    '**毎フレーム／状態変更時の解決順序:**',
-    '   1. 所属レイヤーの `visibleInStates`（設定時）に `state.currentState` が含まれ、かつ部品固有の `visibleWhen`（設定時）が真である場合のみ描画・ヒットテスト対象とする（いずれかを満たさない場合は除外する）。',
-    '   2. 表示対象に対し `stateOverrides` を**ベース定義のコピーに対して非破壊で配列の上から順に適用**する（条件が偽に戻った属性は自動的にベース定義値へ戻る）。',
+    st('spec.doc.runtime.resolutionTitle'),
+    st('spec.doc.runtime.resolution1'),
+    st('spec.doc.runtime.resolution2'),
   ];
   if (flags.hasMirrorOnLeftHanded) {
-    resolutionSteps.push(
-      "   3. `state.leftHanded === true` かつ `mirrorOnLeftHanded === true` なら、左右アンカー入替（`left⇔right`, `middle-left⇔middle-right`, `top-left⇔top-right`、中央系 `center` / `middle-center` / `top-center` は維持）＋ 相対X符号反転（中心基準の点: `x' = -x`、左上基準の矩形: `x' = -(x + w)`）を適用する。",
-    );
+    resolutionSteps.push(st('spec.doc.runtime.resolution3Mirror'));
   }
   const scaleStepNum = flags.hasMirrorOnLeftHanded ? 4 : 3;
   const scaleFormula =
     project.canvas.notchPolicy === 'exclude'
-      ? '有効領域（`usableW = realW - osNotch.left - osNotch.right`, `usableH = realH - osNotch.top - osNotch.bottom`）に対する短辺基準スケール（`scale = Math.min(usableW / W, usableH / H)`）および残余セーフエリア（`extraSafe = Math.max(0, (osSafeArea - osNotch) - designSafeArea * scale)`）'
-      : '短辺基準スケール（`scale = Math.min(realW / W, realH / H)`）および追加セーフエリア（`extraSafe = Math.max(0, osSafeArea - designSafeArea * scale)`）';
-  resolutionSteps.push(
-    `   ${scaleStepNum}. ${scaleFormula}を用い、実機アンカー起点からスケーリング後の絶対座標（\`absX = anchorX + x * scale\`, \`absY = anchorY + y * scale\`）へ解決する。`,
-  );
+      ? st('spec.doc.runtime.scaleExcludeFormula')
+      : st('spec.doc.runtime.scaleIncludeFormula');
+  resolutionSteps.push(st('spec.doc.runtime.resolutionScale', { num: scaleStepNum, formula: scaleFormula }));
   rules.push(resolutionSteps);
 
-  rules.push([
-    '**ヒット判定拡張量・スワイプ／ドラッグ閾値の単位規約:** 各ウィジェット標準挙動リファレンスに記載するヒット判定拡張量・ドラッグ／スワイプ閾値等のピクセル値はすべて**基準論理解像度上の論理px**であり、実機実行時は `* scale` を乗じて判定する。',
-  ]);
+  rules.push([st('spec.doc.runtime.unitRule')]);
 
   const triggerList =
     flags.continuousTriggers.length > 0
       ? `（${flags.continuousTriggers.map((t) => `\`${t}\``).join(' / ')}）`
-      : 'イベント';
-  rules.push([
-    `**フレームレート非依存性（\`dt\` 制御）と視覚表現の実装裁量:** 毎フレーム継続発火${triggerList}は入力継続中のステート通知として扱い、移動量・旋回量の積分や連射間隔はゲーム側のデルタタイム（\`dt\`）およびクールダウンで制御する。透過率（\`opacity\`）・押下アニメーション・\`primary\` / \`contextMode\` / \`active\` の具体的演出など数値を持たない視覚表現は実装先ゲームのデザインシステムに委ねる。`,
-  ]);
-
-  rules.push([
-    '**条件式DSLの評価規約:** `eval()` / `new Function()` は禁止。サポート演算子は論理（`!`, `&&`, `||`）、括弧（`(...)`）、比較（`==`, `!=`, `>=`, `<=`, `>`, `<`）、変数（`state.*`・予約変数 `state.currentState`・`player.*`、未定義時は `false`）、リテラル（数値・単一/二重引用符文字列 `\'...\'` / `"..."`・`true`/`false`）、組み込み関数（`near(actorType, distancePx)`）に限定する。演算子優先順位は `!` > 比較 > `&&` > `||` とする。',
-  ]);
+      : st('spec.doc.runtime.triggerEventWord');
+  rules.push([st('spec.doc.runtime.dtRule', { triggerList })]);
+  rules.push([st('spec.doc.runtime.dslRule')]);
 
   const hitTestSteps = [
-    '**マルチタッチ・ヒットテスト順:** Pointer ID ごとに独立して押下状態を追跡し、以下の優先順位で判定する。',
-    '   1. `zIndex` 降順（値が大きいほど優先）で判定する。',
-    '   2. 同一 `zIndex` の場合は、コントロール配列の後ろ（描画順で手前）を優先するタイブレーク規則とする。',
+    st('spec.doc.runtime.hitTestTitle'),
+    st('spec.doc.runtime.hitTest1'),
+    st('spec.doc.runtime.hitTest2'),
   ];
   const exceptionRule = formatHitTestExceptionRule(flags);
   if (exceptionRule) hitTestSteps.push(exceptionRule);
@@ -1084,18 +1159,19 @@ function buildRuntimeRulesSection(project: VPadProject): string {
   const { externalKeys } = collectSsotStateKeys(project);
   const externalChangeClause =
     externalKeys.length > 0
-      ? `外部設定状態（${externalKeys.map((k) => `\`state.${k}\``).join(' / ')}）`
+      ? st('spec.doc.runtime.externalKeysLabel', { keys: externalKeys.map((k) => `\`state.${k}\``).join(' / ') })
       : flags.hasMirrorOnLeftHanded
         ? '`state.leftHanded`'
-        : '画面向き・レイアウト設定';
+        : st('spec.doc.runtime.externalFallbackLabel');
   rules.push([
-    `**状態遷移時のアクティブ入力キャンセル規約:** 操作中の部品が \`visibleWhen == false\` またはステート遷移（\`state.currentState\` の変化）による所属レイヤーの非表示化で非表示になった場合、あるいは ${externalChangeClause} が切り替わった場合は、即座に該当 Pointer ID の追跡を強制解除し、${formatActiveCancelResetClause(flags)}。`,
+    st('spec.doc.runtime.cancelActiveRule', {
+      externalChangeClause,
+      resetClause: formatActiveCancelResetClause(flags),
+    }),
   ]);
 
   if (flags.hasAimOrientation) {
-    rules.push([
-      '**移動向きと照準向きの分離:** 移動向き（`angle`）とエイム／視界コーン向き（`aimAngle`）は独立して保持し、照準操作中に移動入力で `aimAngle` を上書きしない。',
-    ]);
+    rules.push([st('spec.doc.runtime.aimOrientationRule')]);
   }
 
   const cancelRule = formatCancelRule(flags);
@@ -1105,7 +1181,7 @@ function buildRuntimeRulesSection(project: VPadProject): string {
 
   const numberedRules = rules.flatMap((block, idx) => [`${idx + 1}. ${block[0]}`, ...block.slice(1)]);
   return [
-    '## 4. ランタイム評価パイプラインと操作規約',
+    st('spec.doc.runtime.heading'),
     '',
     ...numberedRules,
     ...buildWidgetReferenceLines(project.controls),
@@ -1152,11 +1228,14 @@ function collectNearRequirements(controls: ControlNode[]): NearRequirement[] {
  * @returns テーブル行文字列
  */
 function formatActorRow(actor: ActorNode): string {
+  const st = getSpecT();
   const propsJson = JSON.stringify(actor.props);
-  const vis = actor.visibleInStates?.length ? actor.visibleInStates.map((s) => `\`${s}\``).join(', ') : '全ステート';
+  const vis = actor.visibleInStates?.length
+    ? actor.visibleInStates.map((s) => `\`${s}\``).join(', ')
+    : st('spec.doc.appendix.allStates');
   const ctrl = actor.controllableInStates?.length
     ? actor.controllableInStates.map((s) => `\`${s}\``).join(', ')
-    : SECTION_NONE;
+    : st(KEY_SPEC_NONE);
   return `| \`${actor.id}\` | \`${actor.type}\` | ${actor.name} | (${actor.x}, ${actor.y}) | ${vis} | ${ctrl} | \`${propsJson}\` |`;
 }
 
@@ -1164,24 +1243,21 @@ function formatActorRow(actor: ActorNode): string {
  * 1. 処理名: 使用アクション種別収集ヘルパー
  * 2. 処理概要: 全コントロールに紐づけられた ActionType 名を重複なく昇順リストで返す
  * 3. 実装理由: buildActorsAndInterfaceSection の認知的複雑度を下げるため
- *
- * @param controls コントロール配列
- * @returns ソート済みアクション種別配列
  */
-const ACTION_TRIGGER_TIMING_MAP: Record<string, string> = {
-  onPress: '押下時1回 (`onPress`)',
-  onHold: '押下中毎フレーム (`onHold`)',
-  onRelease: '離上時1回 (`onRelease`)',
-  onTap: '短タップ時1回 (`onTap`)',
-  onMove: '操作中毎フレーム (`onMove`) + 離上時0復帰1回',
-  onOuterHold: '閾値超過中毎フレーム (`onOuterHold`)',
-  onAimRelease: 'ドラッグ離上時1回 (`onAimRelease`)',
-  onLongHoldRelease: '長押し離上時1回 (`onLongHoldRelease`)',
-  onFlick: 'フリック時1回 (`onFlick`)',
-  onValueChange: '操作中毎フレーム (`onValueChange`) + 離上時 `0.0` 復帰',
-  onSlideHold: '上スライド中毎フレーム (`onSlideHold`)',
-  menuItem: '項目選択時1回',
-};
+const ACTION_TRIGGER_TIMING_KEYS = {
+  onPress: 'spec.doc.interface.triggerTimings.onPress',
+  onHold: 'spec.doc.interface.triggerTimings.onHold',
+  onRelease: 'spec.doc.interface.triggerTimings.onRelease',
+  onTap: 'spec.doc.interface.triggerTimings.onTap',
+  onMove: 'spec.doc.interface.triggerTimings.onMove',
+  onOuterHold: 'spec.doc.interface.triggerTimings.onOuterHold',
+  onAimRelease: 'spec.doc.interface.triggerTimings.onAimRelease',
+  onLongHoldRelease: 'spec.doc.interface.triggerTimings.onLongHoldRelease',
+  onFlick: 'spec.doc.interface.triggerTimings.onFlick',
+  onValueChange: 'spec.doc.interface.triggerTimings.onValueChange',
+  onSlideHold: 'spec.doc.interface.triggerTimings.onSlideHold',
+  menuItem: 'spec.doc.interface.triggerTimings.menuItem',
+} as const;
 
 /**
  * 1. 処理名: アクション別結線トリガー追記ヘルパー
@@ -1265,8 +1341,12 @@ function collectUsedActionTriggers(controls: ControlNode[]): Array<[string, Set<
  * @returns 整形済み発火タイミング文字列
  */
 function formatBoundTiming(triggers: Set<string>, fallback: string): string {
+  const st = getSpecT();
   const labels = Array.from(triggers)
-    .map((t) => ACTION_TRIGGER_TIMING_MAP[t] ?? `\`${t}\``)
+    .map((trig) => {
+      const key = ACTION_TRIGGER_TIMING_KEYS[trig as keyof typeof ACTION_TRIGGER_TIMING_KEYS];
+      return key ? st(key) : `\`${trig}\``;
+    })
     .filter((v, idx, arr) => arr.indexOf(v) === idx);
   return labels.length > 0 ? labels.join(' / ') : fallback;
 }
@@ -1281,9 +1361,21 @@ function formatBoundTiming(triggers: Set<string>, fallback: string): string {
  * @returns テーブル行文字列
  */
 function formatActionIOTableRow(actionType: string, triggers: Set<string>): string {
-  const spec = ACTION_IO_SPECS[actionType as ActionType];
+  const st = getSpecT();
+  const isKnownAction = Object.hasOwn(GAME_SSOT_ACTION_KEYS, actionType) || actionType !== '';
+  let spec: ReturnType<typeof getActionIOSpec> | undefined;
+  if (isKnownAction) {
+    try {
+      const candidate = getActionIOSpec(actionType as ActionType, st);
+      if (candidate.timing && !candidate.timing.startsWith('spec.actions.')) {
+        spec = candidate;
+      }
+    } catch {
+      spec = undefined;
+    }
+  }
   if (!spec) {
-    return `| \`${actionType}\` | ${formatBoundTiming(triggers, '定義イベント発火時')} | \`{}\` | カスタムアクション |`;
+    return `| \`${actionType}\` | ${formatBoundTiming(triggers, st('spec.doc.interface.customTimingFallback'))} | \`{}\` | ${st('spec.doc.interface.customActionNotes')} |`;
   }
   const safePayload = spec.payload.replaceAll('|', '\\|');
   const timing = formatBoundTiming(triggers, spec.timing);
@@ -1347,30 +1439,28 @@ function collectSsotStateKeys(project: VPadProject): { gameKeys: string[]; exter
  * @returns なし
  */
 function appendSsotDataContractItems(project: VPadProject, nearReqs: NearRequirement[], items: string[]): void {
+  const st = getSpecT();
   if (project.stateMachine && project.stateMachine.states.length > 0) {
     const stateIds = project.stateMachine.states.map((s) => `\`${s.id}\``).join(', ');
     items.push(
-      `- **ステートマシン状態同期（${stateIds}）:** UI側の表示切替はゲーム側の現在ステート（初期値: \`${project.stateMachine.initialStateId}\`）をSSOTとして参照し、\`transition_state\` 等の遷移リクエスト確定後に最新ステートIDをUIへ反映する。`,
+      st('spec.doc.interface.contractStateMachine', {
+        stateIds,
+        initialStateId: project.stateMachine.initialStateId,
+      }),
     );
   }
   if (nearReqs.length > 0) {
     const targets = Array.from(new Set(nearReqs.map((r) => `\`near('${r.actorType}', ${r.distancePx})\``))).join(', ');
-    items.push(
-      `- **近接センサー判定結果（\`near\`）の供給:** ゲーム側ワールドが ${targets} の成否（\`boolean\`）を毎フレーム評価し、UIの \`visibleWhen\` / \`stateOverrides\` へ供給する。`,
-    );
+    items.push(st('spec.doc.interface.contractNear', { targets }));
   }
   const { gameKeys, externalKeys } = collectSsotStateKeys(project);
   if (gameKeys.length > 0) {
     const keyList = gameKeys.map((k) => `\`state.${k}\``).join(', ');
-    items.push(
-      `- **ゲーム側確定状態（SSOT）のUI反映（${keyList}）:** UIからの \`toggle_vehicle\` / \`toggle_pause\` 等のリクエストに対してゲーム側が可否判定・確定した最新値を真実のソース（SSOT）としてUI状態へ即時反映する（UI単独で状態を先行確定させない）。`,
-    );
+    items.push(st('spec.doc.interface.contractGameSsot', { keyList }));
   }
   if (externalKeys.length > 0) {
     const extList = externalKeys.map((k) => `\`state.${k}\``).join(', ');
-    items.push(
-      `- **外部設定状態の同期インターフェース（${extList}）:** ゲーム本編外のオプション画面等から変更される状態変数について、初期化時の設定値注入および設定変更時のUI状態同期インターフェース（\`setState\` 相当）を提供する。`,
-    );
+    items.push(st('spec.doc.interface.contractExternalSsot', { extList }));
   }
 }
 
@@ -1384,8 +1474,9 @@ function appendSsotDataContractItems(project: VPadProject, nearReqs: NearRequire
  * @returns データ供給契約行配列
  */
 function buildGameToUiDataContractLines(project: VPadProject, nearReqs: NearRequirement[]): string[] {
+  const st = getSpecT();
   const controls = project.controls;
-  const lines: string[] = ['', '### ゲーム → UI 方向のデータ供給契約（SSOT同期）'];
+  const lines: string[] = ['', st('spec.doc.interface.contractHeading')];
   const items: string[] = [];
 
   appendSsotDataContractItems(project, nearReqs, items);
@@ -1394,26 +1485,22 @@ function buildGameToUiDataContractLines(project: VPadProject, nearReqs: NearRequ
   if (invControls.length > 0) {
     const maxSlotsList = invControls.map((c) => `\`${c.id}\`: maxSlots=${c.behavior?.maxSlots ?? 6}`).join(', ');
     items.push(
-      `- **\`ui_inventory_slots\` データ供給（${maxSlotsList}）:**`,
-      '  - スロット配列（各要素: アイテムID・表示ラベル/アイコン・スタック数・クールダウン進捗、配列長 `<= maxSlots`）',
-      '  - 選択中スロットインデックス（`selectedSlotIndex: number`、0始まり整数）',
+      st('spec.doc.interface.contractInventoryTitle', { maxSlotsList }),
+      st('spec.doc.interface.contractInventory1'),
+      st('spec.doc.interface.contractInventory2'),
     );
   }
 
   if (controls.some((c) => c.type === 'ui_hud')) {
-    items.push(
-      '- **`ui_hud` データ供給:** 表示種別（`hudKind`）に応じたプレイヤーHP・残弾・タイマー・ミニマップ座標等の読み取り専用状態。',
-    );
+    items.push(st('spec.doc.interface.contractHud'));
   }
 
   const hasTemplateTokens = controls.some((c) => /\{[a-zA-Z0-9_]+\}/.test(c.appearance.subLabel ?? ''));
   if (hasTemplateTokens) {
-    items.push(
-      '- **動的ラベル展開用読み取り値:** `player.ammo`, `player.maxAmmo`, `player.ultCharge`, `player.weaponIdx` 等の現在値。',
-    );
+    items.push(st('spec.doc.interface.contractDynamicLabel'));
   }
 
-  lines.push(...(items.length > 0 ? items : [`- ${SECTION_NONE}`]));
+  lines.push(...(items.length > 0 ? items : [`- ${st(KEY_SPEC_NONE)}`]));
   return lines;
 }
 
@@ -1426,29 +1513,35 @@ function buildGameToUiDataContractLines(project: VPadProject, nearReqs: NearRequ
  * @returns セクションMarkdown文字列
  */
 function buildInterfaceRequirementsSection(project: VPadProject): string {
-  const lines: string[] = ['## 5. ゲーム側インターフェース要件（I/F契約）'];
+  const st = getSpecT();
+  const noneLabel = st(KEY_SPEC_NONE);
+  const lines: string[] = [st('spec.doc.interface.heading')];
 
   const nearReqs = collectNearRequirements(project.controls);
-  lines.push('', '### 必要な近接センサー要件 (`near`)');
+  lines.push('', st('spec.doc.interface.nearHeading'));
   if (nearReqs.length > 0) {
     lines.push(
-      `- **距離単位規約:** \`near(actorType, distance)\` の距離は**基準論理解像度（\`${project.canvas.width} x ${project.canvas.height}\`）上の論理px**におけるユークリッド距離とする（実ゲームのワールド座標系を用いる場合は、設計ツール基準の近接距離（例: \`105px\`）に対応するゲーム側インタラクション距離定数へマッピングして判定すること）。`,
-      ...nearReqs.map(
-        (r) => `- 対象 \`${r.actorType}\` との距離 \`${r.distancePx}px\` 以内判定（参照元: \`${r.controlId}\`）`,
+      st('spec.doc.interface.nearUnitRule', { width: project.canvas.width, height: project.canvas.height }),
+      ...nearReqs.map((r) =>
+        st('spec.doc.interface.nearItem', {
+          actorType: r.actorType,
+          distancePx: r.distancePx,
+          controlId: r.controlId,
+        }),
       ),
     );
   } else {
-    lines.push(`- ${SECTION_NONE}`);
+    lines.push(`- ${noneLabel}`);
   }
 
   const usedActions = collectUsedActionTriggers(project.controls);
-  lines.push('', '### ゲーム側で実装すべきアクションコマンド');
+  lines.push('', st('spec.doc.interface.commandsHeading'));
   if (usedActions.length > 0) {
-    lines.push('| コマンド名 | 発火タイミング | 引数ペイロード（型・値域・座標系） | 備考 |');
+    lines.push(st('spec.doc.interface.commandsTableHeader'));
     lines.push(TABLE_SEP_4COLS);
     lines.push(...usedActions.map(([actionType, triggers]) => formatActionIOTableRow(actionType, triggers)));
   } else {
-    lines.push(`- ${SECTION_NONE}`);
+    lines.push(`- ${noneLabel}`);
   }
 
   lines.push(...buildGameToUiDataContractLines(project, nearReqs));
@@ -1465,6 +1558,7 @@ function buildInterfaceRequirementsSection(project: VPadProject): string {
  * @returns 変更カテゴリ名配列
  */
 function classifyOverridePatchCategories(patch: Record<string, unknown>): string[] {
+  const st = getSpecT();
   const keys = Object.keys(patch);
   const categories: string[] = [];
   const hasSizeKey = keys.some(
@@ -1473,15 +1567,15 @@ function classifyOverridePatchCategories(patch: Record<string, unknown>): string
   const hasPosKey = keys.some((k) => k.startsWith('transform.') || k === 'layer');
 
   if (hasSizeKey) {
-    categories.push('配置座標・サイズ');
+    categories.push(st('spec.doc.acceptance.patchPosSize'));
   } else if (hasPosKey) {
-    categories.push('配置座標');
+    categories.push(st('spec.doc.acceptance.patchPos'));
   }
-  if (keys.some((k) => k.startsWith('appearance.'))) categories.push('見た目・ラベル');
-  if (keys.some((k) => k.startsWith('behavior.'))) categories.push('操作挙動・閾値');
-  if (keys.some((k) => k.startsWith('actions.'))) categories.push('発火アクション');
+  if (keys.some((k) => k.startsWith('appearance.'))) categories.push(st('spec.doc.acceptance.patchAppearance'));
+  if (keys.some((k) => k.startsWith('behavior.'))) categories.push(st('spec.doc.acceptance.patchBehavior'));
+  if (keys.some((k) => k.startsWith('actions.'))) categories.push(st('spec.doc.acceptance.patchActions'));
 
-  return categories.length > 0 ? categories : ['指定プロパティ'];
+  return categories.length > 0 ? categories : [st('spec.doc.acceptance.patchDefault')];
 }
 
 /**
@@ -1495,10 +1589,17 @@ function classifyOverridePatchCategories(patch: Record<string, unknown>): string
  */
 function appendMenuItemAcceptanceChecks(ctrl: ControlNode, checks: string[]): void {
   if (ctrl.type !== 'ui_menu_button') return;
+  const st = getSpecT();
   for (const item of ctrl.behavior?.menuItems ?? []) {
-    const targetKey = typeof item.action.params?.key === 'string' ? `（\`state.${item.action.params.key}\`）` : '';
+    const targetKey = typeof item.action.params?.key === 'string' ? ` (\`state.${item.action.params.key}\`)` : '';
     checks.push(
-      `- [ ] \`${ctrl.id}\` メニュー項目 \`${item.id}\` (${item.label}): 選択により \`${item.action.type}\`${targetKey} が実行され、状態が正しく反映されてメニューが閉じること。`,
+      st('spec.doc.acceptance.menuItemCheck', {
+        ctrlId: ctrl.id,
+        itemId: item.id,
+        label: item.label,
+        actionType: item.action.type,
+        targetKey,
+      }),
     );
   }
 }
@@ -1543,33 +1644,24 @@ function buildControlAcceptanceChecks(
   unreachableOverrides: Set<string>,
   untestable: string[],
 ): string[] {
+  const st = getSpecT();
   const checks: string[] = [];
   if (ctrl.visibleWhen) {
-    checks.push(
-      `- [ ] \`${ctrl.id}\`: 条件 \`${ctrl.visibleWhen}\` の真偽切り替わりで表示・非表示および入力可否が即時切り替わること。`,
-    );
+    checks.push(st('spec.doc.acceptance.visibleWhenCheck', { id: ctrl.id, expr: ctrl.visibleWhen }));
   }
   for (const ov of ctrl.stateOverrides ?? []) {
-    const categories = classifyOverridePatchCategories(ov.patch);
+    const categories = classifyOverridePatchCategories(ov.patch).join(st('spec.doc.acceptance.listJoin'));
     if (unreachableOverrides.has(`${ctrl.id}::${ov.when}`)) {
-      untestable.push(
-        `- ⚠️ \`${ctrl.id}\`: 条件 \`${ov.when}\`（${categories.join('・')}上書き）は到達不能のためテスト不可・データ要修正`,
-      );
+      untestable.push(st('spec.doc.acceptance.overrideUnreachable', { id: ctrl.id, when: ov.when, categories }));
       continue;
     }
-    checks.push(
-      `- [ ] \`${ctrl.id}\`: 条件 \`${ov.when}\` 成立時に${categories.join('・')}が指定通り上書きされること。`,
-    );
+    checks.push(st('spec.doc.acceptance.overrideCheck', { id: ctrl.id, when: ov.when, categories }));
   }
   if (ctrl.behavior?.fullRatio !== undefined) {
-    checks.push(
-      `- [ ] \`${ctrl.id}\`: スライダー位置 \`fullRatio=${ctrl.behavior.fullRatio}\` 以上で100%出力（FULL状態）になること。`,
-    );
+    checks.push(st('spec.doc.acceptance.fullRatioCheck', { id: ctrl.id, fullRatio: ctrl.behavior.fullRatio }));
   }
   if (ctrl.behavior?.cancelMode && ctrl.behavior.cancelMode !== 'none') {
-    checks.push(
-      `- [ ] \`${ctrl.id}\`: \`cancelMode="${ctrl.behavior.cancelMode}"\` の条件でリリースした際、発射アクションがキャンセルされること。`,
-    );
+    checks.push(st('spec.doc.acceptance.cancelModeCheck', { id: ctrl.id, cancelMode: ctrl.behavior.cancelMode }));
   }
   appendMenuItemAcceptanceChecks(ctrl, checks);
   return checks;
@@ -1586,17 +1678,18 @@ function buildControlAcceptanceChecks(
  * @returns 受け入れテスト観点行
  */
 function formatLayerAcceptanceCheck(layer: UILayer, controls: ControlNode[], allStateIds: string[]): string {
+  const st = getSpecT();
   const states = layer.visibleInStates ?? [];
   const stateList = states.map((s) => `\`${s}\``).join(', ');
   const coversAllStates = allStateIds.length > 0 && allStateIds.every((id) => states.includes(id));
   if (!coversAllStates) {
-    return `- [ ] レイヤー \`${layer.id}\` (${layer.name}): ステート [${stateList}] の切替に応じて所属部品の表示・非表示および入力可否が切り替わること。`;
+    return st('spec.doc.acceptance.layerSwitch', { id: layer.id, name: layer.name, stateList });
   }
   const hasConditionalChild = controls.some((c) => c.layerId === layer.id && Boolean(c.visibleWhen));
   const detail = hasConditionalChild
-    ? 'レイヤー有効状態を維持すること（各部品の表示可否は部品固有の `visibleWhen` に従う）。'
-    : '表示および入力可能状態を維持すること。';
-  return `- [ ] レイヤー \`${layer.id}\` (${layer.name}): 全ステート（${stateList}）を通じて${detail}`;
+    ? st('spec.doc.acceptance.layerAllStatesConditional')
+    : st('spec.doc.acceptance.layerAllStatesPlain');
+  return st('spec.doc.acceptance.layerAllStates', { id: layer.id, name: layer.name, stateList, detail });
 }
 
 /**
@@ -1620,11 +1713,16 @@ function appendLayerAcceptanceChecks(
   checks: string[],
   untestable: string[],
 ): void {
+  const st = getSpecT();
   for (const layer of layers) {
     if (!layer.visibleInStates?.length) continue;
     if (unreachableLayers.has(layer.id)) {
       untestable.push(
-        `- ⚠️ レイヤー \`${layer.id}\` (${layer.name}): 参照ステート [${layer.visibleInStates.join(', ')}] は到達不能のためテスト不可・データ要修正`,
+        st('spec.doc.acceptance.layerUnreachable', {
+          id: layer.id,
+          name: layer.name,
+          states: layer.visibleInStates.join(', '),
+        }),
       );
       continue;
     }
@@ -1647,21 +1745,20 @@ function appendHiddenDuringOperationCheck(project: VPadProject, checks: string[]
     project.controls.some((c) => Boolean(c.visibleWhen));
   if (!hasConditionalVisibility) return;
 
+  const st = getSpecT();
   const flags = analyzeRuntimeFeatures(project.controls);
   const widgetNames = [
-    flags.hasStick ? 'スティック' : '',
-    flags.hasSlider ? 'スライダー' : '',
-    flags.hasHoldButton ? '長押しボタン' : '',
+    flags.hasStick ? st('spec.doc.acceptance.stickWord') : '',
+    flags.hasSlider ? st('spec.doc.acceptance.sliderWord') : '',
+    flags.hasHoldButton ? st('spec.doc.acceptance.holdButtonWord') : '',
   ].filter(Boolean);
-  const targetText = widgetNames.length > 0 ? widgetNames.join('・') : 'UI部品';
+  const targetText = widgetNames.length > 0 ? widgetNames.join(', ') : st('spec.doc.acceptance.uiPartWord');
   const resetStates = [
-    flags.hasStick || flags.hasSlider ? 'ニュートラル（`0`）' : '',
-    flags.hasHoldButton ? 'リリース（`onRelease`）' : '',
+    flags.hasStick || flags.hasSlider ? st('spec.doc.acceptance.neutralReset') : '',
+    flags.hasHoldButton ? st('spec.doc.acceptance.releaseReset') : '',
   ].filter(Boolean);
-  const resetText = resetStates.length > 0 ? resetStates.join('／') : 'ニュートラル／リリース相当';
-  checks.push(
-    `- [ ] 異常系（操作中非表示）: ${targetText}の操作中に \`visibleWhen\` 条件が偽へ遷移した際、またはステート遷移（\`state.currentState\` の変化）により所属レイヤーが非表示になった際、入力が張り付かず即座に${resetText}扱いとなること。`,
-  );
+  const resetText = resetStates.length > 0 ? resetStates.join(' / ') : st('spec.doc.acceptance.defaultReset');
+  checks.push(st('spec.doc.acceptance.hiddenDuringOp', { targetText, resetText }));
 }
 
 /**
@@ -1674,24 +1771,19 @@ function appendHiddenDuringOperationCheck(project: VPadProject, checks: string[]
  * @returns なし
  */
 function appendGlobalAcceptanceChecks(project: VPadProject, checks: string[]): void {
+  const st = getSpecT();
   const mirroredCount = project.controls.filter((c) => Boolean(c.transform.mirrorOnLeftHanded)).length;
   const nonMirroredCount = project.controls.length - mirroredCount;
   if (mirroredCount > 0 && nonMirroredCount > 0) {
-    checks.push(
-      '- [ ] `state.leftHanded=true` 切替時、`mirrorOnLeftHanded=true` の部品のみ左右反転し、`false` の部品は元の位置を維持すること。',
-    );
+    checks.push(st('spec.doc.acceptance.leftHandedPartial'));
   } else if (mirroredCount > 0) {
-    checks.push(
-      '- [ ] `state.leftHanded=true` 切替時、全部品（`mirrorOnLeftHanded=true`）が左右反転規約通りに反転配置されること。',
-    );
+    checks.push(st('spec.doc.acceptance.leftHandedAll'));
   }
   if (project.canvas.allowOrientationSwitch !== false) {
-    checks.push(
-      '- [ ] 画面向き切替（縦／横）時、各アンカー起点への追従再配置によりレイアウト破綻や操作不能が発生しないこと。',
-    );
+    checks.push(st('spec.doc.acceptance.orientationSwitch'));
   }
   if (project.canvas.notchPolicy === 'exclude') {
-    checks.push('- [ ] 実機のノッチ／ディスプレイカットアウト領域へ部品本体および `touchArea` が侵入しないこと。');
+    checks.push(st('spec.doc.acceptance.notchExclude'));
   }
   appendHiddenDuringOperationCheck(project, checks);
 }
@@ -1706,19 +1798,29 @@ function appendGlobalAcceptanceChecks(project: VPadProject, checks: string[]): v
  * @returns セクションMarkdown文字列
  */
 function buildAcceptanceCriteriaSection(project: VPadProject, lintReport: LintReport): string {
+  const st = getSpecT();
   const { unreachableOverrides, unreachableLayers } = buildUnreachableIndex(lintReport);
   const ignoredIds = project.controls.filter((c) => c.ignoreHudClearance).map((c) => `\`${c.id}\``);
   const hudCheckLine =
     ignoredIds.length > 0
-      ? `- [ ] 基準解像度 \`${project.canvas.width}x${project.canvas.height}\` で全部品がアンカー起点規約通りに配置され、${ignoredIds.join('、')} を除く全部品が \`hudClearanceZones\` と重ならないこと。`
-      : `- [ ] 基準解像度 \`${project.canvas.width}x${project.canvas.height}\` で全部品がアンカー起点規約通りに配置され、\`hudClearanceZones\` と重ならないこと。`;
+      ? st('spec.doc.acceptance.hudCheckWithIgnore', {
+          width: project.canvas.width,
+          height: project.canvas.height,
+          ignored: ignoredIds.join(', '),
+        })
+      : st('spec.doc.acceptance.hudCheckAll', {
+          width: project.canvas.width,
+          height: project.canvas.height,
+        });
 
   const checks: string[] = [hudCheckLine];
   const untestable: string[] = [];
 
   if (project.stateMachine && project.stateMachine.states.length > 0) {
     checks.push(
-      `- [ ] ステートマシン遷移: 各状態（${project.stateMachine.states.map((s) => `\`${s.id}\``).join(', ')}）への切替時、レイヤーの \`visibleInStates\` に応じてUI表示が切り替わること。`,
+      st('spec.doc.acceptance.smCheck', {
+        states: project.stateMachine.states.map((s) => `\`${s.id}\``).join(', '),
+      }),
     );
   }
 
@@ -1734,9 +1836,9 @@ function buildAcceptanceCriteriaSection(project: VPadProject, lintReport: LintRe
   checks.push(...project.controls.flatMap((c) => buildControlAcceptanceChecks(c, unreachableOverrides, untestable)));
   appendGlobalAcceptanceChecks(project, checks);
 
-  const lines = ['## 6. 受け入れテスト観点', '', ...checks];
+  const lines = [st('spec.doc.acceptance.heading'), '', ...checks];
   if (untestable.length > 0) {
-    lines.push('', '### ⚠️ 到達不能のためテスト不可（データ要修正）', ...untestable);
+    lines.push('', st('spec.doc.acceptance.untestableHeading'), ...untestable);
   }
   lines.push('');
   return lines.join('\n');
@@ -1751,13 +1853,14 @@ function buildAcceptanceCriteriaSection(project: VPadProject, lintReport: LintRe
  * @returns セクションMarkdown文字列
  */
 function buildPreviewActorsAppendixSection(project: VPadProject): string {
+  const st = getSpecT();
   const lines: string[] = [
-    '## 7. 付録A: 設計ツール用プレビュー／シミュレータ設定（参考）',
+    st('spec.doc.appendix.actorsHeading'),
     '',
-    '> **注記:** 本セクションの内容は設計ツール上の動作確認用データであり、本番ゲーム側の必須実装要件ではありません。',
+    st('spec.doc.appendix.actorsNote'),
     '',
-    '### 配置アクター一覧（参考）',
-    '| ID | 種別 | 名称 | 初期座標 | 表示ステート | 操作対象ステート | プロパティ |',
+    st('spec.doc.appendix.actorsSubheading'),
+    st('spec.doc.appendix.actorsTableHeader'),
     '| :--- | :--- | :--- | :--- | :--- | :--- | :--- |',
     ...project.actors.map(formatActorRow),
     '',
@@ -1765,8 +1868,8 @@ function buildPreviewActorsAppendixSection(project: VPadProject): string {
   const boundControls = project.controls.filter((c) => Boolean(c.targetActorId));
   if (boundControls.length > 0) {
     lines.push(
-      '### プレビュー用コントロール→アクターバインド（参考）',
-      '| 部品ID | 名称 | 対象アクターID |',
+      st('spec.doc.appendix.bindingsSubheading'),
+      st('spec.doc.appendix.bindingsTableHeader'),
       TABLE_SEP_3COLS,
       ...boundControls.map((c) => `| \`${c.id}\` | ${c.name} | \`${c.targetActorId}\` |`),
       '',
@@ -1784,6 +1887,10 @@ function buildPreviewActorsAppendixSection(project: VPadProject): string {
  * @returns セクションMarkdown文字列
  */
 function buildJsonAppendixSection(project: VPadProject): string {
-  const heading = project.actors.length > 0 ? '## 8. 付録B（.vpad.json）' : '## 7. 付録（.vpad.json）';
+  const st = getSpecT();
+  const heading =
+    project.actors.length > 0
+      ? st('spec.doc.appendix.jsonHeadingWithActors')
+      : st('spec.doc.appendix.jsonHeadingNoActors');
   return [heading, '', '```json', JSON.stringify(project, null, 2), '```', ''].join('\n');
 }
