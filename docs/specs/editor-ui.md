@@ -138,7 +138,7 @@ PCブラウザで起動した際の標準モード（Host）。一般的なデ�
   * 現在の `draftDocument` から純粋関数（`generateDesignSpecMarkdown`）により、他の開発エージェントが認識相違なく実装できる Markdown 設計書（`<id>.vpad-spec.md`）を生成して保存する。
   * 対応ブラウザでは `window.showSaveFilePicker({ suggestedName: '<id>.vpad-spec.md', types: [{ description: 'Markdown Design Specification', accept: { 'text/markdown': ['.md'] } }] })` を使用し（既存の `.vpad.json` 用 `FileSystemFileHandle` とは独立させ上書きしない）、非対応ブラウザでは Blob ダウンロードへフォールバックする。
   * 設計書には以下の7セクションを必ず含める：
-    1. **概要・キャンバス・座標規約:** 論理解像度、向き、3レイヤー起点（`left: (0, H)`, `center: (W/2, H)`, `right: (W, H)`）、相対→絶対座標変換式、Safe Area、`hudClearanceZones`、左利きミラー規約。
+    1. **概要・キャンバス・座標規約:** 冒頭に設計ツール由来の注意書き（アクション名は組み込み先の既存動作に合わせて読み替えること、ボタンのデザイン・色合いは組み込み側の規約を優先すること）、論理解像度、向き、3レイヤー起点（`left: (0, H)`, `center: (W/2, H)`, `right: (W, H)`）、相対→絶対座標変換式、Safe Area、`hudClearanceZones`、左利きミラー規約。
     2. **状態モデル・遷移:** `initialState` および式・アクションで参照される状態変数一覧と、状態変更アクションの対応表。
     3. **UI部品インベントリ（Controls）:** 各部品の `id` / `type` / `layer` / `zIndex`、相対座標と基準解像度における絶対座標、サイズ・形状、外観・設計注釈（`annotation`）、`behavior` 閾値、`actions` 結線、`visibleWhen`・`stateOverrides`（適用順）。
     4. **ランタイム評価パイプラインと操作規約:** `visibleWhen` → `stateOverrides` → レイヤー起点解決 → `leftHanded` ミラーの評価順、マルチタッチ＆`zIndex` 降順ヒットテスト、移動向きと照準向きの分離、キャンセル判定規約。

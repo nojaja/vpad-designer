@@ -5,6 +5,7 @@ import { generateDesignSpecMarkdown } from '../../src/io/specExporter.ts';
 import { createEmptyProject } from '../../src/schema/presets.ts';
 import type { VPadProject } from '../../src/schema/types.ts';
 
+const CH1_HEADING = '## 1. 概要・キャンバス・座標規約';
 const CH3_HEADING = '## 3. UI部品インベントリ';
 const CH4_HEADING = '## 4. ランタイム評価パイプラインと操作規約';
 const CH6_HEADING = '## 6. 受け入れテスト観点';
@@ -111,12 +112,24 @@ function createRichTestProject(): VPadProject {
 }
 
 describe('specExporter', () => {
+  test('概要付近に設計ツール由来の読み替え注意書き（アクション名・デザイン規約優先）を出力する', () => {
+    const md = generateDesignSpecMarkdown(createRichTestProject());
+    const ch1 = md.split(CH1_HEADING)[1]?.split('### 座標系とアンカー配置規約')[0] ?? '';
+
+    expect(ch1).toContain('> **注意:**');
+    expect(ch1).toContain('仮想コントローラー（バーチャルパッド）UI設計用のツール');
+    expect(ch1).toContain('アクション名');
+    expect(ch1).toContain('既存の動作・命名に合わせて');
+    expect(ch1).toContain('ボタンのデザインや色合い');
+    expect(ch1).toContain('組み込み側の規約');
+  });
+
   test('開発エージェント向け設計書の全7セクションと座標変換・動的仕様を正確に出力する', () => {
     const project = createRichTestProject();
     const md = generateDesignSpecMarkdown(project);
 
     // 全セクションの存在確認
-    expect(md).toContain('## 1. 概要・キャンバス・座標規約');
+    expect(md).toContain(CH1_HEADING);
     expect(md).toContain('## 2. 状態モデル・遷移');
     expect(md).toContain(CH3_HEADING);
     expect(md).toContain(CH4_HEADING);
@@ -561,7 +574,7 @@ describe('specExporter', () => {
     };
 
     const md = generateDesignSpecMarkdown(project);
-    const ch1 = md.split('## 1. 概要・キャンバス・座標規約')[1]?.split('## 2. ')[0] ?? '';
+    const ch1 = md.split(CH1_HEADING)[1]?.split('## 2. ')[0] ?? '';
     const ch3 = md.split(CH3_HEADING)[1]?.split(CH4_HEADING)[0] ?? '';
     const ch4 = md.split(CH4_HEADING)[1]?.split('## 5. ')[0] ?? '';
     const ch5 = md.split('## 5. ')[1]?.split(CH6_HEADING)[0] ?? '';
