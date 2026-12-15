@@ -264,6 +264,7 @@
     },
     "actor": {
       "kindLabel": "種類: {{label}} ({{type}})",
+      "id": "ID",
       "name": "名前",
       "x": "X",
       "y": "Y",
@@ -277,6 +278,7 @@
     },
     "control": {
       "kindLabel": "種類: {{label}} ({{type}})",
+      "id": "ID",
       "name": "名前",
       "layerGroup": "所属レイヤー（表示条件グループ）",
       "anchorOrigin": "配置起点アンカー",

@@ -264,6 +264,7 @@
     },
     "actor": {
       "kindLabel": "Type: {{label}} ({{type}})",
+      "id": "ID",
       "name": "Name",
       "x": "X",
       "y": "Y",
@@ -277,6 +278,7 @@
     },
     "control": {
       "kindLabel": "Type: {{label}} ({{type}})",
+      "id": "ID",
       "name": "Name",
       "layerGroup": "Layer (Visibility Group)",
       "anchorOrigin": "Anchor Origin",

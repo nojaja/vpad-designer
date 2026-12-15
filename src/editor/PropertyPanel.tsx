@@ -27,7 +27,7 @@ import {
 } from './BoundFields.tsx';
 import { CommitInput } from './CommitInput.tsx';
 import { computeSafeAreaFitTransform, resolveOrientedCanvasSize } from './canvasGeometry.ts';
-import { parseNumberCommit } from './commitValue.ts';
+import { parseNodeNameCommit, parseNumberCommit } from './commitValue.ts';
 import { PRESET_LABEL_KEYS } from './presetLabels.ts';
 import { getOverrideEditableStates, resolveOverrideTargetStateId } from './stateOverrideEditing.ts';
 import { useEditorStore } from './store/editorStore.ts';
@@ -417,14 +417,69 @@ function ActorStateSettings(props: ActorInspectorProps) {
 }
 
 /**
+ * 1. 処理名: ノード識別情報ヘッダプロパティ型
+ * 2. 処理概要: アクター・コントロール共通の種別ラベル・見出し・ID・名称編集に必要なプロパティを定義する
+ * 3. 実装理由: ActorInspector と ControlInspector のID表示・名称編集ロジックを共通化するため
+ */
+interface NodeIdentityHeaderProps {
+  kindLabel: string;
+  titlePrefix: string;
+  idLabel: string;
+  nameLabel: string;
+  id: string;
+  name: string;
+  onRename: (nextName: string) => void;
+}
+
+/**
+ * 1. 処理名: ノード識別情報ヘッダ
+ * 2. 処理概要: 配置部品の種類表示・ID確認欄・名称編集欄を描画する
+ * 3. 実装理由: 右パネルから配置済みアクター・コントロール双方のID確認と名称変更を行えるようにするため
+ *
+ * @param props NodeIdentityHeaderProps
+ * @returns JSX要素
+ */
+function NodeIdentityHeader(props: NodeIdentityHeaderProps) {
+  const { kindLabel, titlePrefix, idLabel, nameLabel, id, name, onRename } = props;
+  return (
+    <>
+      <div className="rounded border border-slate-700 bg-slate-800/80 px-2 py-1 text-[11px] font-semibold text-sky-300">
+        {kindLabel}
+      </div>
+      <h3 className="text-xs font-semibold text-slate-200">
+        {titlePrefix}: {name}
+      </h3>
+      <Field label={idLabel}>
+        <input
+          type="text"
+          readOnly
+          value={id}
+          className={`${INPUT_CLS} cursor-text bg-slate-900/80 font-mono text-[11px] text-slate-300 select-all`}
+        />
+      </Field>
+      <Field label={nameLabel}>
+        <CommitInput
+          className={INPUT_CLS}
+          value={name}
+          onCommit={(raw) => {
+            const result = parseNodeNameCommit(raw);
+            if (result.kind === 'set') onRename(result.value);
+          }}
+        />
+      </Field>
+    </>
+  );
+}
+
+/**
  * 1. 処理名: ダミーアクターインスペクタ
- * 2. 処理概要: 選択中の ActorNode の座標・角度・速度・HP・オート攻撃モード等を編集する
+ * 2. 処理概要: 選択中の ActorNode のID確認・名称・座標・角度・速度・HP・オート攻撃モード等を編集する
  * 3. 実装理由: フィールド上のターゲットやプレイヤーの検証条件を直接変更できるようにするため
  *
  * @param props 選択中アクターを含むプロパティ
  * @returns JSX要素
  */
-function ActorInspector(props: ActorInspectorProps) {
+export function ActorInspector(props: ActorInspectorProps) {
   const { t } = useTranslation();
   const commitActorNumber = (raw: string, apply: (n: number) => void) => {
     const result = parseNumberCommit(raw, { overrideMode: false });
@@ -435,17 +490,18 @@ function ActorInspector(props: ActorInspectorProps) {
 
   return (
     <div className="space-y-3">
-      <div className="rounded border border-slate-700 bg-slate-800/80 px-2 py-1 text-[11px] font-semibold text-sky-300">
-        {t('propertyPanel.actor.kindLabel', { label: t(ACTOR_TYPE_LABEL_KEYS[actor.type]), type: actor.type })}
-      </div>
-      <h3 className="text-xs font-semibold text-slate-200">Actor: {actor.name}</h3>
-      <Field label={t('propertyPanel.actor.name')}>
-        <CommitInput
-          className={INPUT_CLS}
-          value={actor.name}
-          onCommit={(raw) => updateActor(actor.id, { name: raw })}
-        />
-      </Field>
+      <NodeIdentityHeader
+        kindLabel={t('propertyPanel.actor.kindLabel', {
+          label: t(ACTOR_TYPE_LABEL_KEYS[actor.type]),
+          type: actor.type,
+        })}
+        titlePrefix="Actor"
+        idLabel={t('propertyPanel.actor.id')}
+        nameLabel={t('propertyPanel.actor.name')}
+        id={actor.id}
+        name={actor.name}
+        onRename={(nextName) => updateActor(actor.id, { name: nextName })}
+      />
       <div className="grid grid-cols-2 gap-2">
         <Field label="X">
           <CommitInput
@@ -1284,7 +1340,7 @@ function BehaviorSection(props: ControlSectionProps & { actors: ActorNode[] }) {
  * @param props ControlInspectorProps
  * @returns JSX要素
  */
-function ControlInspector(props: ControlInspectorProps) {
+export function ControlInspector(props: ControlInspectorProps) {
   const { control, actors, layers } = props;
   const { t } = useTranslation();
   const updateControl = useEditorStore((s) => s.updateControl);
@@ -1297,13 +1353,18 @@ function ControlInspector(props: ControlInspectorProps) {
 
   return (
     <div className="space-y-4">
-      <div className="rounded border border-slate-700 bg-slate-800/80 px-2 py-1 text-[11px] font-semibold text-sky-300">
-        {t('propertyPanel.control.kindLabel', {
+      <NodeIdentityHeader
+        kindLabel={t('propertyPanel.control.kindLabel', {
           label: t(CONTROL_TYPE_LABEL_KEYS[control.type]),
           type: control.type,
         })}
-      </div>
-      <h3 className="text-xs font-semibold text-slate-200">Control: {control.name}</h3>
+        titlePrefix="Control"
+        idLabel={t('propertyPanel.control.id')}
+        nameLabel={t('propertyPanel.control.name')}
+        id={control.id}
+        name={control.name}
+        onRename={(nextName) => updateControl(control.id, { name: nextName })}
+      />
 
       <LayerTransformSection control={control} binder={binder} layers={layers} overrideStateIds={overrideStateIds} />
       <AppearanceSection control={control} binder={binder} />
