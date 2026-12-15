@@ -50,6 +50,38 @@ export type EditorSelection =
   | { kind: 'control'; ids: string[] };
 
 /**
+ * 1. 処理名: トースト通知キー型
+ * 2. 処理概要: エディタ内で表示するトースト通知の翻訳キーを列挙する
+ * 3. 実装理由: ストアに翻訳済み文字列を持たせず、型安全なキーのみを保持するため
+ */
+export type ToastMessageKey =
+  | 'toast.pasted'
+  | 'toast.copied'
+  | 'toast.saved'
+  | 'toast.saveCancelled'
+  | 'toast.specExported'
+  | 'toast.specExportCancelled'
+  | 'toast.loaded'
+  | 'toast.loadError'
+  | 'toast.sampleLoaded'
+  | 'toast.sampleValidationError'
+  | 'toast.sampleFetchError'
+  | 'toast.resendCompleted'
+  | 'toast.payloadSizeExceeded'
+  | 'toast.roomRegenerated'
+  | 'toast.clientUrlCopied';
+
+/**
+ * 1. 処理名: トースト通知ペイロード型
+ * 2. 処理概要: トースト翻訳キーと補間パラメータのペアを保持する
+ * 3. 実装理由: 表示直前にコンポーネント側で t(key, params) により文字列解決するため
+ */
+export interface ToastPayload {
+  key: ToastMessageKey;
+  params?: Record<string, string | number>;
+}
+
+/**
  * 1. 処理名: エディタストア状態型
  * 2. 処理概要: draftDocument と lastRunSnapshot の分離、履歴、選択状態、操作アクションを定義する
  * 3. 実装理由: ADR-0002 の実行スナップショット分離と Undo/Redo を単一ストアで保証するため
@@ -69,7 +101,7 @@ export interface EditorStoreState {
   overrideEditStateId: string;
   past: VPadProject[];
   future: VPadProject[];
-  toastMessage: string | null;
+  toastMessage: ToastPayload | null;
   loadProject: (project: VPadProject) => void;
   selectLayer: (layerId: string) => void;
   setPreviewStateId: (stateId: string) => void;
@@ -111,7 +143,7 @@ export interface EditorStoreState {
   setSnapToGrid: (enabled: boolean) => void;
   startRun: () => void;
   stopRun: () => void;
-  setToast: (message: string | null) => void;
+  setToast: (message: ToastPayload | null) => void;
 }
 
 const MAX_HISTORY = 50;
@@ -704,14 +736,14 @@ export const useEditorStore = create<EditorStoreState>((set, get) => ({
         return {
           ...commitDraft(state, next, true),
           selection: { kind: 'control', ids: newIds },
-          toastMessage: `貼り付けました (${newIds.length}件)`,
+          toastMessage: { key: 'toast.pasted', params: { count: newIds.length } },
         };
       }
       const newIds = appendClonedActors(next, payload.items);
       return {
         ...commitDraft(state, next, true),
         selection: { kind: 'actor', ids: newIds },
-        toastMessage: `貼り付けました (${newIds.length}件)`,
+        toastMessage: { key: 'toast.pasted', params: { count: newIds.length } },
       };
     }),
 

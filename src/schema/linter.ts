@@ -1,3 +1,4 @@
+import { i18n, type SupportedLocale } from '../i18n/index.ts';
 import { evaluateExpression } from './expressionEval.ts';
 import {
   computeInventorySlotPositions,
@@ -86,6 +87,20 @@ export interface LintReport {
  */
 export interface LintOptions {
   touchAreaOverlapSeverity?: LintSeverity;
+  locale?: SupportedLocale;
+}
+
+let activeLintT: typeof i18n.t = i18n.t;
+
+/**
+ * 1. 処理名: Lint翻訳ヘルパー
+ * 2. 処理概要: 現在の Lint 実行コンテキストに設定された言語の翻訳関数を呼び出す
+ * 3. 実装理由: lintProject のオプション指定および i18n の現在言語に追従してメッセージを生成するため
+ *
+ * @returns 現在有効な翻訳関数
+ */
+function getLintT(): typeof i18n.t {
+  return activeLintT;
 }
 
 /**
@@ -803,10 +818,11 @@ function checkSingleControlOverrides(
   initialState: Record<string, StatePrimitive>,
   issues: LintIssue[],
 ): void {
+  const lt = getLintT();
   const localEnvs = buildLocalEnvsForControl(ctrl, layer, initialState);
   const hint = layer?.visibleInStates?.length
-    ? `所属レイヤーのステート [${layer.visibleInStates.join(', ')}] と両立するよう条件を見直すか、不要な上書きルールを削除してください。`
-    : '部品の visibleWhen 条件と矛盾しないよう見直すか、不要な上書きルールを削除してください。';
+    ? lt('linter.override.unreachableHintLayer', { states: layer.visibleInStates.join(', ') })
+    : lt('linter.override.unreachableHintVisibleWhen');
 
   for (const rule of ctrl.stateOverrides ?? []) {
     if (!isRuleReachable(ctrl, layer, rule.when, localEnvs)) {
@@ -815,7 +831,7 @@ function checkSingleControlOverrides(
         severity: 'warning',
         controlId: ctrl.id,
         condition: rule.when,
-        message: `部品 "${ctrl.id}" の stateOverrides 条件 "${rule.when}" は表示条件と矛盾し到達不能です。`,
+        message: lt('linter.override.unreachableMessage', { controlId: ctrl.id, when: rule.when }),
         hint,
       });
       continue;
@@ -826,8 +842,12 @@ function checkSingleControlOverrides(
         severity: 'info',
         controlId: ctrl.id,
         condition: rule.when,
-        message: `部品 "${ctrl.id}" の stateOverrides 条件 "${rule.when}" は所属レイヤー "${layer?.id ?? ''}" の visibleInStates の下で常に真となり冗長です。`,
-        hint: 'ベース定義へ統合するか、ステート以外の条件に限定してください。',
+        message: lt('linter.override.redundantStateMessage', {
+          controlId: ctrl.id,
+          when: rule.when,
+          layerId: layer?.id ?? '',
+        }),
+        hint: lt('linter.override.redundantStateHint'),
       });
     }
     if (isRuleAlwaysTrue(ctrl, layer, rule.when, localEnvs)) {
@@ -836,8 +856,8 @@ function checkSingleControlOverrides(
         severity: 'info',
         controlId: ctrl.id,
         condition: rule.when,
-        message: `部品 "${ctrl.id}" の stateOverrides 条件 "${rule.when}" は表示条件の下で常に真となり、ベース定義が常に上書きされます。`,
-        hint: 'ベース定義へ統合するか、適用条件を限定してください。',
+        message: lt('linter.override.alwaysTrueMessage', { controlId: ctrl.id, when: rule.when }),
+        hint: lt('linter.override.alwaysTrueHint'),
       });
     }
   }
@@ -1046,20 +1066,21 @@ function checkBoundsAndHud(
     }
   }
 
+  const lt = getLintT();
   emitBoundsIssues(
     collectors.oobCanvasMap,
     RULE_OOB,
     'error',
-    'キャンバス外',
-    'transform の座標または stateOverrides を画面内に収まるよう調整してください。',
+    lt('linter.bounds.canvas'),
+    lt('linter.bounds.canvasHint'),
     issues,
   );
   emitBoundsIssues(
     collectors.oobSafeMap,
     RULE_SAFE_AREA_BREACH,
     'warning',
-    'セーフエリア外',
-    'safeArea 内側に収まるよう座標または余白を調整してください。',
+    lt('linter.bounds.safeArea'),
+    lt('linter.bounds.safeAreaHint'),
     issues,
   );
   emitHudIssues(collectors.hudMap, issues);
@@ -1067,8 +1088,8 @@ function checkBoundsAndHud(
     collectors.notchMap,
     RULE_NOTCH,
     'warning',
-    'ノッチ領域内',
-    'ノッチ／Dynamic Island 領域を避けるよう配置座標または safeArea を調整してください。',
+    lt('linter.bounds.notch'),
+    lt('linter.bounds.notchHint'),
     issues,
   );
 }
@@ -1135,13 +1156,14 @@ function emitBoundsIssues(
   hint: string,
   issues: LintIssue[],
 ): void {
+  const lt = getLintT();
   for (const [controlId, conds] of map.entries()) {
     issues.push({
       ruleId,
       severity,
       controlId,
       condition: formatCondSummary(conds),
-      message: `部品 "${controlId}" が${label}にはみ出しています。`,
+      message: lt('linter.bounds.message', { controlId, label }),
       hint,
     });
   }
@@ -1157,14 +1179,15 @@ function emitBoundsIssues(
  * @returns なし
  */
 function emitHudIssues(map: Map<string, { zoneIdx: number; conds: CondSnapshot[] }>, issues: LintIssue[]): void {
+  const lt = getLintT();
   for (const [controlId, entry] of map.entries()) {
     issues.push({
       ruleId: RULE_HUD,
       severity: 'warning',
       controlId,
       condition: formatCondSummary(entry.conds),
-      message: `部品 "${controlId}" が hudClearanceZones (Zone ${entry.zoneIdx + 1}) と重なっています。`,
-      hint: 'HUD領域外へ移動するか、意図的な配置の場合は ignoreHudClearance: true を設定してください。',
+      message: lt('linter.hud.message', { controlId, zone: entry.zoneIdx + 1 }),
+      hint: lt('linter.hud.hint'),
     });
   }
 }
@@ -1178,11 +1201,12 @@ function emitHudIssues(map: Map<string, { zoneIdx: number; conds: CondSnapshot[]
  * @returns 整形済み条件文字列
  */
 function formatCondSummary(conds: CondSnapshot[]): string {
-  if (conds.length === 0) return '初期状態';
+  const lt = getLintT();
+  if (conds.length === 0) return lt('linter.cond.initialState');
   if (conds.length === 1) return conds[0].diffCond;
   const common = conds[0].fullEntries.filter((entry) => conds.every((c) => c.fullEntries.includes(entry)));
   const head = common.length > 0 ? common.join(', ') : conds[0].diffCond;
-  return `${head} (他${conds.length - 1}状態)`;
+  return lt('linter.cond.otherStates', { head, count: conds.length - 1 });
 }
 
 /**
@@ -1195,6 +1219,7 @@ function formatCondSummary(conds: CondSnapshot[]): string {
  * @returns なし
  */
 function checkShapeDimensions(project: VPadProject, issues: LintIssue[]): void {
+  const lt = getLintT();
   for (const ctrl of project.controls) {
     if (ctrl.type === 'ui_inventory_slots') continue;
     const shape = ctrl.appearance.shape ?? 'circle';
@@ -1208,8 +1233,8 @@ function checkShapeDimensions(project: VPadProject, issues: LintIssue[]): void {
           ruleId: RULE_SHAPE,
           severity: 'error',
           controlId: ctrl.id,
-          message: `部品 "${ctrl.id}" は shape="${shape}" ですが、有効な transform.w / h (> 0) が不足しています。`,
-          hint: 'transform.w と transform.h に正の数値を設定するか、shape を "circle" へ変更してください。',
+          message: lt('linter.shape.rectMissingSizeMessage', { controlId: ctrl.id, shape }),
+          hint: lt('linter.shape.rectMissingSizeHint'),
         });
       }
     }
@@ -1233,13 +1258,14 @@ function checkCircleDimensions(
   knobR: number | undefined,
   issues: LintIssue[],
 ): void {
+  const lt = getLintT();
   if (typeof r !== 'number' || r <= 0) {
     issues.push({
       ruleId: RULE_SHAPE,
       severity: 'error',
       controlId: ctrl.id,
-      message: `部品 "${ctrl.id}" は shape="circle" ですが、有効な transform.r (> 0) が設定されていません。`,
-      hint: 'transform.r に正の数値を設定してください。',
+      message: lt('linter.shape.circleMissingRadiusMessage', { controlId: ctrl.id }),
+      hint: lt('linter.shape.circleMissingRadiusHint'),
     });
     return;
   }
@@ -1249,8 +1275,8 @@ function checkCircleDimensions(
       ruleId: RULE_SHAPE,
       severity: 'error',
       controlId: ctrl.id,
-      message: `スティック部品 "${ctrl.id}" の knobR (${String(knobR)}) が 0 < knobR < r (${r}) を満たしていません。`,
-      hint: 'transform.knobR に 0 より大きく transform.r 未満の数値を設定してください。',
+      message: lt('linter.shape.stickInvalidKnobMessage', { controlId: ctrl.id, knobR: String(knobR), r }),
+      hint: lt('linter.shape.stickInvalidKnobHint'),
     });
   }
 }
@@ -1300,20 +1326,21 @@ function computeExpandedHitbox(ctrl: ControlNode, box: ControlGeometry): Control
  * @returns なし
  */
 function checkHoldableActionMismatch(project: VPadProject, issues: LintIssue[]): void {
+  const lt = getLintT();
   for (const ctrl of project.controls) {
     if (ctrl.type === 'ui_shift_slider') continue;
     const hasOnHold = Boolean(ctrl.actions?.onHold);
     const isHoldable = ctrl.behavior?.holdable === true;
     if (hasOnHold === isHoldable) continue;
-    const detail = hasOnHold
-      ? 'actions.onHold が定義されていますが behavior.holdable !== true です。'
-      : 'behavior.holdable: true ですが actions.onHold が未定義です。';
+    const message = hasOnHold
+      ? lt('linter.holdable.missingFlagMessage', { controlId: ctrl.id })
+      : lt('linter.holdable.missingActionMessage', { controlId: ctrl.id });
     issues.push({
       ruleId: RULE_HOLDABLE_MISMATCH,
       severity: 'warning',
       controlId: ctrl.id,
-      message: `部品 "${ctrl.id}" は ${detail}`,
-      hint: '長押し継続操作の場合は behavior.holdable: true と actions.onHold を揃えて設定してください。',
+      message,
+      hint: lt('linter.holdable.hint'),
     });
   }
 }
@@ -1352,30 +1379,10 @@ function checkControlOverlaps(
     scanEnvOverlaps(resolvedList, cond, bodyPairs, touchPairs, hitboxPairs);
   }
 
-  emitOverlapIssues(
-    bodyPairs,
-    RULE_OVERLAP,
-    'warning',
-    'body',
-    '配置座標を離すか、zIndex・表示条件(visibleWhen)を分離してください。',
-    issues,
-  );
-  emitOverlapIssues(
-    hitboxPairs,
-    RULE_HITBOX_OVERLAP,
-    'info',
-    'hitbox',
-    'ヒット拡張領域の誤タップを避けるため余白を広げるか、意図した近接配置であれば許容してください。',
-    issues,
-  );
-  emitOverlapIssues(
-    touchPairs,
-    RULE_OVERLAP,
-    touchSeverity,
-    'touch',
-    '意図した優先度設計であれば zIndex を調整するか info として許容してください。',
-    issues,
-  );
+  const lt = getLintT();
+  emitOverlapIssues(bodyPairs, RULE_OVERLAP, 'warning', 'body', lt('linter.overlap.bodyHint'), issues);
+  emitOverlapIssues(hitboxPairs, RULE_HITBOX_OVERLAP, 'info', 'hitbox', lt('linter.overlap.hitboxHint'), issues);
+  emitOverlapIssues(touchPairs, RULE_OVERLAP, touchSeverity, 'touch', lt('linter.overlap.touchHint'), issues);
 }
 
 /**
@@ -1501,22 +1508,21 @@ function emitOverlapIssues(
   hint: string,
   issues: LintIssue[],
 ): void {
-  const kindLabelMap: Record<'body' | 'touch' | 'hitbox', string> = {
-    body: '本体同士が同一 zIndex 上で',
-    touch: '同一 zIndex 上で touchArea と',
-    hitbox: 'ヒット拡張領域（+6px等）同士が同一 zIndex 上で',
-  };
+  const lt = getLintT();
+  const keyMap = {
+    body: 'linter.overlap.bodyMessage',
+    touch: 'linter.overlap.touchMessage',
+    hitbox: 'linter.overlap.hitboxMessage',
+  } as const;
   for (const entry of map.values()) {
     const condText = formatCondSummary(entry.conds);
-    const tail = kind === 'touch' ? `部品 "${entry.a}" と "${entry.b}" が` : `部品 "${entry.a}" と "${entry.b}" の`;
-    const detailText = `${tail}${kindLabelMap[kind]}約${entry.maxOverlapPx}px重なっています。`;
     issues.push({
       ruleId,
       severity,
       controlId: entry.a,
       relatedControlIds: [entry.b],
       condition: condText,
-      message: `条件 [${condText}] において${detailText}`,
+      message: lt(keyMap[kind], { condText, a: entry.a, b: entry.b, px: entry.maxOverlapPx }),
       hint,
     });
   }
@@ -1551,14 +1557,15 @@ function checkStateIdArrayRefs(
   layerId: string | undefined,
   issues: LintIssue[],
 ): void {
+  const lt = getLintT();
   for (const sid of stateIds ?? []) {
     if (!validStates.has(sid)) {
       issues.push({
         ruleId: RULE_UNDEF,
         severity: 'error',
         layerId,
-        message: `${refLabel} が参照するステート "${sid}" が stateMachine.states に存在しません。`,
-        hint: 'stateMachine.states に定義されている有効なステートIDへ修正してください。',
+        message: lt('linter.undef.stateMissingMessage', { refLabel, stateId: sid }),
+        hint: lt('linter.undef.stateMissingHint'),
       });
     }
   }
@@ -1577,18 +1584,20 @@ function checkStateMachineReferences(project: VPadProject, issues: LintIssue[]):
   const validStates = new Set((project.stateMachine?.states ?? []).map((s) => s.id));
   if (validStates.size === 0) return;
 
+  const lt = getLintT();
   for (const layer of project.layers ?? []) {
     checkStateIdArrayRefs(
       layer.visibleInStates,
       validStates,
-      `レイヤー "${layer.id}" の visibleInStates`,
+      lt('linter.undef.layerVisibleInStatesRef', { layerId: layer.id }),
       layer.id,
       issues,
     );
   }
   for (const actor of project.actors) {
-    checkStateIdArrayRefs(actor.visibleInStates, validStates, `アクター "${actor.id}"`, undefined, issues);
-    checkStateIdArrayRefs(actor.controllableInStates, validStates, `アクター "${actor.id}"`, undefined, issues);
+    const actorRef = lt('linter.undef.actorRef', { actorId: actor.id });
+    checkStateIdArrayRefs(actor.visibleInStates, validStates, actorRef, undefined, issues);
+    checkStateIdArrayRefs(actor.controllableInStates, validStates, actorRef, undefined, issues);
   }
 }
 
@@ -1609,6 +1618,7 @@ function checkUndefinedReferences(project: VPadProject, layerMap: Map<string, UI
   }
   checkStateMachineReferences(project, issues);
 
+  const lt = getLintT();
   for (const ctrl of project.controls) {
     if (ctrl.layerId && !layerMap.has(ctrl.layerId)) {
       issues.push({
@@ -1616,8 +1626,8 @@ function checkUndefinedReferences(project: VPadProject, layerMap: Map<string, UI
         severity: 'error',
         controlId: ctrl.id,
         layerId: ctrl.layerId,
-        message: `部品 "${ctrl.id}" が参照する layerId "${ctrl.layerId}" が layers[] に存在しません。`,
-        hint: '存在するレイヤーIDへ変更するか、layers[] に該当レイヤーを追加してください。',
+        message: lt('linter.undef.layerMissingMessage', { controlId: ctrl.id, layerId: ctrl.layerId }),
+        hint: lt('linter.undef.layerMissingHint'),
       });
     }
     checkExprStateKeys(ctrl.visibleWhen, stateKeys, { controlId: ctrl.id }, issues);
@@ -1656,6 +1666,7 @@ function checkExprStateKeys(
   issues: LintIssue[],
 ): void {
   if (!expr) return;
+  const lt = getLintT();
   for (const match of expr.matchAll(STATE_KEY_RE)) {
     const key = match[1];
     if (!stateKeys.has(key)) {
@@ -1665,8 +1676,8 @@ function checkExprStateKeys(
         controlId: target.controlId,
         layerId: target.layerId,
         condition: expr,
-        message: `条件式 "${expr}" が参照する "state.${key}" は initialState に未定義です。`,
-        hint: `initialState に "${key}" の初期値を追加するか、正しい状態キー名に修正してください。`,
+        message: lt('linter.undef.exprStateMissingMessage', { expr, key }),
+        hint: lt('linter.undef.exprStateMissingHint', { key }),
       });
     }
   }
@@ -1691,6 +1702,7 @@ function checkControlActionKeys(ctrl: ControlNode, stateKeys: Set<string>, issue
     bindings.push({ label: `menuItems.${item.id}`, binding: item.action });
   }
 
+  const lt = getLintT();
   for (const { label, binding } of bindings) {
     if (!binding || !STATE_MUTATING_ACTIONS.has(binding.type)) continue;
     const key = binding.params?.key;
@@ -1699,8 +1711,13 @@ function checkControlActionKeys(ctrl: ControlNode, stateKeys: Set<string>, issue
         ruleId: RULE_UNDEF,
         severity: 'error',
         controlId: ctrl.id,
-        message: `部品 "${ctrl.id}" の ${label} (${binding.type}) が参照する状態キー "${String(key)}" が initialState に未定義です。`,
-        hint: 'initialState に対象キーを追加するか、params.key を正しい状態キーに修正してください。',
+        message: lt('linter.undef.actionStateMissingMessage', {
+          controlId: ctrl.id,
+          label,
+          actionType: binding.type,
+          key: String(key),
+        }),
+        hint: lt('linter.undef.actionStateMissingHint'),
       });
     }
   }
@@ -1927,21 +1944,22 @@ function buildReachableEnvs(
  * @returns なし
  */
 function checkUnusedAndUntriggeredStates(project: VPadProject, usage: StateUsageSummary, issues: LintIssue[]): void {
+  const lt = getLintT();
   for (const key of Object.keys(project.initialState)) {
     if (!usage.triggeredKeys.has(key) && !usage.externallyManagedKeys.has(key)) {
       issues.push({
         ruleId: RULE_UNTRIGGERED_STATE,
         severity: 'warning',
-        message: `状態変数 "state.${key}" が initialState に定義されていますが、UI内に変更トリガーが存在しません。`,
-        hint: `操作トリガーを追加するか、ゲーム側・外部設定で変更される場合は stateMeta.${key}.owner に "game" または "external" を指定してください。`,
+        message: lt('linter.lifecycle.untriggeredMessage', { key }),
+        hint: lt('linter.lifecycle.untriggeredHint', { key }),
       });
     }
     if (!usage.referencedKeys.has(key)) {
       issues.push({
         ruleId: RULE_UNUSED_STATE,
         severity: 'info',
-        message: `状態変数 "state.${key}" はどの表示条件・状態上書きからも参照されていません。`,
-        hint: '不要な初期状態であれば削除し、利用予定がある場合は visibleWhen または stateOverrides で参照してください。',
+        message: lt('linter.lifecycle.unusedMessage', { key }),
+        hint: lt('linter.lifecycle.unusedHint'),
       });
     }
   }
@@ -1958,6 +1976,7 @@ function checkUnusedAndUntriggeredStates(project: VPadProject, usage: StateUsage
  * @returns なし
  */
 function checkUnreachableLayers(project: VPadProject, reachableEnvs: StateEnv[], issues: LintIssue[]): void {
+  const lt = getLintT();
   for (const layer of project.layers ?? []) {
     if (!layer.visibleInStates?.length) continue;
     const states = layer.visibleInStates;
@@ -1970,8 +1989,12 @@ function checkUnreachableLayers(project: VPadProject, reachableEnvs: StateEnv[],
         severity: 'warning',
         layerId: layer.id,
         condition: `states: [${states.join(', ')}]`,
-        message: `表示レイヤー "${layer.id}" (${layer.name}) が参照するステート [${states.join(', ')}] は到達不能です。`,
-        hint: 'stateMachine の遷移アクションまたは visibleInStates の設定を確認してください。',
+        message: lt('linter.lifecycle.unreachableLayerMessage', {
+          layerId: layer.id,
+          layerName: layer.name,
+          states: states.join(', '),
+        }),
+        hint: lt('linter.lifecycle.unreachableLayerHint'),
       });
     }
   }
@@ -2011,13 +2034,14 @@ function checkStateLifecycleAndLayers(
  * @returns なし
  */
 function checkOrphanStateMeta(project: VPadProject, issues: LintIssue[]): void {
+  const lt = getLintT();
   for (const key of Object.keys(project.stateMeta ?? {})) {
     if (key in project.initialState) continue;
     issues.push({
       ruleId: 'orphan-state-meta',
       severity: 'warning',
-      message: `stateMeta のキー "${key}" は initialState に存在しないため孤立しています。`,
-      hint: `initialState に "${key}" を追加するか、不要であれば stateMeta から削除してください。`,
+      message: lt('linter.lifecycle.orphanMetaMessage', { key }),
+      hint: lt('linter.lifecycle.orphanMetaHint', { key }),
     });
   }
 }
@@ -2032,34 +2056,40 @@ function checkOrphanStateMeta(project: VPadProject, issues: LintIssue[]): void {
  * @returns 指摘事項一覧と集計サマリーを含む LintReport
  */
 export function lintProject(project: VPadProject, options: LintOptions = {}): LintReport {
-  const issues: LintIssue[] = [];
-  const layerMap = new Map<string, UILayer>();
-  for (const layer of project.layers ?? []) {
-    layerMap.set(layer.id, layer);
+  const prevT = activeLintT;
+  activeLintT = options.locale ? i18n.getFixedT(options.locale) : i18n.t;
+  try {
+    const issues: LintIssue[] = [];
+    const layerMap = new Map<string, UILayer>();
+    for (const layer of project.layers ?? []) {
+      layerMap.set(layer.id, layer);
+    }
+
+    const { stateDomains, nearKeys } = collectProjectAxes(project);
+    const envs = expandStateEnvs(stateDomains, nearKeys, project.initialState);
+
+    checkUndefinedReferences(project, layerMap, issues);
+    checkShapeDimensions(project, issues);
+    checkHoldableActionMismatch(project, issues);
+    checkUnreachableOverrides(project, layerMap, issues);
+    checkStateLifecycleAndLayers(project, nearKeys, stateDomains, issues);
+    checkBoundsAndHud(project, envs, layerMap, issues);
+    checkControlOverlaps(project, envs, layerMap, options.touchAreaOverlapSeverity ?? 'info', issues);
+
+    const errorCount = issues.filter((i) => i.severity === 'error').length;
+    const warningCount = issues.filter((i) => i.severity === 'warning').length;
+    const infoCount = issues.filter((i) => i.severity === 'info').length;
+
+    return {
+      issues,
+      summary: {
+        errorCount,
+        warningCount,
+        infoCount,
+        passed: errorCount === 0,
+      },
+    };
+  } finally {
+    activeLintT = prevT;
   }
-
-  const { stateDomains, nearKeys } = collectProjectAxes(project);
-  const envs = expandStateEnvs(stateDomains, nearKeys, project.initialState);
-
-  checkUndefinedReferences(project, layerMap, issues);
-  checkShapeDimensions(project, issues);
-  checkHoldableActionMismatch(project, issues);
-  checkUnreachableOverrides(project, layerMap, issues);
-  checkStateLifecycleAndLayers(project, nearKeys, stateDomains, issues);
-  checkBoundsAndHud(project, envs, layerMap, issues);
-  checkControlOverlaps(project, envs, layerMap, options.touchAreaOverlapSeverity ?? 'info', issues);
-
-  const errorCount = issues.filter((i) => i.severity === 'error').length;
-  const warningCount = issues.filter((i) => i.severity === 'warning').length;
-  const infoCount = issues.filter((i) => i.severity === 'info').length;
-
-  return {
-    issues,
-    summary: {
-      errorCount,
-      warningCount,
-      infoCount,
-      passed: errorCount === 0,
-    },
-  };
 }

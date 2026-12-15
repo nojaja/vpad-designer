@@ -24,11 +24,13 @@
     "qa:ci": "node scripts/qa_runner.mjs --ci"
   },
   "dependencies": {
+    "i18next": "^27.2.13",
     "immer": "^10.1.1",
     "jsqr": "^1.4.0",
     "qrcode": "^1.5.4",
     "react": "^19.0.0",
     "react-dom": "^19.0.0",
+    "react-i18next": "^18.0.3",
     "three": "^0.187.0",
     "trystero": "^0.27.0",
     "zustand": "^5.0.3"

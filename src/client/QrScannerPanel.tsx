@@ -1,5 +1,6 @@
 import jsQR from 'jsqr';
 import { type FormEvent, useEffect, useRef, useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import { extractRoomIdFromQrText } from './clientConnection.ts';
 
 /**
@@ -55,21 +56,28 @@ export function scanVideoFrameForRoomId(video: HTMLVideoElement, canvas: HTMLCan
 }
 
 /**
- * 1. 処理名: カメラ起動エラーメッセージ変換ヘルパー
- * 2. 処理概要: getUserMedia の失敗理由に応じた分かりやすい日本語エラー文を返す
+ * 1. 処理名: カメラエラー翻訳キー型
+ * 2. 処理概要: QRスキャナーのカメラ起動失敗理由に対応する翻訳キーを定義する
+ * 3. 実装理由: 表示時の言語設定に応じて動的にエラー文言を切り替えるため
+ */
+type CameraErrorKey = 'qrScanner.cameraHttpsError' | 'qrScanner.cameraPermissionError' | 'qrScanner.cameraStartError';
+
+/**
+ * 1. 処理名: カメラ起動エラーメッセージキー変換ヘルパー
+ * 2. 処理概要: getUserMedia の失敗理由に応じた翻訳キーを返す
  * 3. 実装理由: HTTPS 未対応やカメラ権限拒否時にユーザーが原因と代替手段を把握できるようにするため
  *
  * @param err 例外オブジェクト
- * @returns エラーメッセージ文字列
+ * @returns エラー翻訳キー
  */
-function formatCameraError(err: unknown): string {
+function resolveCameraErrorKey(err: unknown): CameraErrorKey {
   if (typeof window !== 'undefined' && !window.isSecureContext) {
-    return 'カメラ起動には HTTPS 接続が必要です。下の入力欄から直接接続できます。';
+    return 'qrScanner.cameraHttpsError';
   }
   if (err instanceof DOMException && err.name === 'NotAllowedError') {
-    return 'カメラへのアクセスが拒否されました。権限を許可するか下の入力欄をご利用ください。';
+    return 'qrScanner.cameraPermissionError';
   }
-  return 'カメラを起動できませんでした。下の入力欄からルームIDまたはURLを入力して接続できます。';
+  return 'qrScanner.cameraStartError';
 }
 
 /**
@@ -82,14 +90,15 @@ function formatCameraError(err: unknown): string {
  */
 export function QrScannerPanel(props: QrScannerPanelProps) {
   const { onDetected, onCancel } = props;
+  const { t } = useTranslation();
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const onDetectedRef = useRef(onDetected);
   onDetectedRef.current = onDetected;
 
-  const [cameraError, setCameraError] = useState<string | null>(null);
+  const [cameraErrorKey, setCameraErrorKey] = useState<CameraErrorKey | null>(null);
   const [manualInput, setManualInput] = useState('');
-  const [manualError, setManualError] = useState<string | null>(null);
+  const [manualInvalid, setManualInvalid] = useState(false);
 
   useEffect(() => {
     let active = true;
@@ -113,7 +122,7 @@ export function QrScannerPanel(props: QrScannerPanelProps) {
 
     const startCamera = async () => {
       if (!navigator.mediaDevices?.getUserMedia) {
-        setCameraError(formatCameraError(null));
+        setCameraErrorKey(resolveCameraErrorKey(null));
         return;
       }
       try {
@@ -133,7 +142,7 @@ export function QrScannerPanel(props: QrScannerPanelProps) {
         }
       } catch (err) {
         if (active) {
-          setCameraError(formatCameraError(err));
+          setCameraErrorKey(resolveCameraErrorKey(err));
         }
       }
     };
@@ -151,28 +160,30 @@ export function QrScannerPanel(props: QrScannerPanelProps) {
     e.preventDefault();
     const roomId = extractRoomIdFromQrText(manualInput);
     if (!roomId) {
-      setManualError('有効なルームIDまたは共有URLを入力してください');
+      setManualInvalid(true);
       return;
     }
-    setManualError(null);
+    setManualInvalid(false);
     onDetected(roomId);
   };
 
   return (
     <div className="mx-4 w-full max-w-sm rounded-xl border border-slate-800 bg-slate-900 p-4 text-xs text-slate-200 shadow-2xl">
       <div className="mb-3 flex items-center justify-between">
-        <span className="font-semibold text-slate-100">QRコードを読み取る</span>
+        <span className="font-semibold text-slate-100">{t('qrScanner.title')}</span>
         <button
           type="button"
           onClick={onCancel}
           className="rounded border border-slate-700 px-2.5 py-1 text-slate-300 hover:bg-slate-800"
         >
-          戻る
+          {t('common.back')}
         </button>
       </div>
 
-      {cameraError ? (
-        <div className="rounded-lg border border-amber-700/60 bg-amber-950/40 p-3 text-amber-200">{cameraError}</div>
+      {cameraErrorKey ? (
+        <div className="rounded-lg border border-amber-700/60 bg-amber-950/40 p-3 text-amber-200">
+          {t(cameraErrorKey)}
+        </div>
       ) : (
         <div className="relative overflow-hidden rounded-lg border border-slate-700 bg-black">
           <video ref={videoRef} playsInline muted className="aspect-square w-full object-cover" />
@@ -185,21 +196,21 @@ export function QrScannerPanel(props: QrScannerPanelProps) {
 
       <form onSubmit={handleManualSubmit} className="mt-3 space-y-2 border-t border-slate-800 pt-3">
         <label className="block text-[11px] text-slate-400">
-          またはルームID / 共有URLを手入力
+          {t('qrScanner.manualInputLabel')}
           <input
             type="text"
             value={manualInput}
             onChange={(e) => setManualInput(e.target.value)}
-            placeholder="例: a7k9m2p4"
+            placeholder={t('qrScanner.manualInputPlaceholder')}
             className="mt-1 w-full rounded border border-slate-700 bg-slate-950 px-2.5 py-1.5 text-slate-100 outline-none focus:border-sky-500"
           />
         </label>
-        {manualError && <p className="text-[11px] text-red-400">{manualError}</p>}
+        {manualInvalid && <p className="text-[11px] text-red-400">{t('qrScanner.manualInputInvalid')}</p>}
         <button
           type="submit"
           className="w-full rounded bg-slate-800 py-1.5 font-medium text-slate-200 hover:bg-slate-700"
         >
-          入力したルームへ接続
+          {t('qrScanner.connectButton')}
         </button>
       </form>
     </div>

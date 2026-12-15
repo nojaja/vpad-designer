@@ -1,5 +1,6 @@
 import QRCode from 'qrcode';
 import { useEffect, useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import type { ConnectedPeerInfo } from '../sync/protocol.ts';
 import { buildClientShareUrl } from '../sync/protocol.ts';
 
@@ -25,11 +26,12 @@ export interface ShareModalProps {
  * 3. 実装理由: 接続クライアント一覧の最終同期時刻を簡潔に表示するため
  *
  * @param timestampMs UNIXミリ秒
+ * @param locale 表示ロケール
  * @returns フォーマット済み時刻文字列
  */
-function formatSyncTime(timestampMs: number | null): string {
+function formatSyncTime(timestampMs: number | null, locale: string): string {
   if (!timestampMs) return '--:--:--';
-  return new Date(timestampMs).toLocaleTimeString('ja-JP', { hour12: false });
+  return new Date(timestampMs).toLocaleTimeString(locale === 'ja' ? 'ja-JP' : 'en-US', { hour12: false });
 }
 
 /**
@@ -42,6 +44,7 @@ function formatSyncTime(timestampMs: number | null): string {
  */
 export function ShareModal(props: ShareModalProps) {
   const { open, roomId, runRevision, peers, onClose, onForceResend, onRegenerateRoom, onCopySuccess } = props;
+  const { t, i18n } = useTranslation();
   const [qrDataUrl, setQrDataUrl] = useState<string>('');
   const shareUrl = typeof window !== 'undefined' ? buildClientShareUrl(window.location.href, roomId) : '';
 
@@ -74,9 +77,10 @@ export function ShareModal(props: ShareModalProps) {
       <div className="w-full max-w-lg rounded-xl border border-slate-700 bg-slate-900 p-5 text-slate-100 shadow-2xl">
         <div className="flex items-center justify-between border-b border-slate-800 pb-3">
           <div>
-            <h2 className="text-base font-semibold">スマホ実機ライブ検証（WebRTC P2P）</h2>
+            <h2 className="text-base font-semibold">{t('shareModal.title')}</h2>
             <p className="text-xs text-slate-400">
-              Room: <span className="font-mono text-sky-300">{roomId}</span> / 確定スナップショット: v{runRevision}
+              {t('shareModal.roomLabel')}: <span className="font-mono text-sky-300">{roomId}</span> /{' '}
+              {t('shareModal.snapshotLabel')}: v{runRevision}
             </p>
           </div>
           <button
@@ -91,16 +95,16 @@ export function ShareModal(props: ShareModalProps) {
         <div className="mt-4 flex flex-col items-center gap-4 sm:flex-row sm:items-start">
           <div className="shrink-0 rounded-lg bg-white p-2 shadow">
             {qrDataUrl ? (
-              <img src={qrDataUrl} alt="Client QR Code" className="h-56 w-56" />
+              <img src={qrDataUrl} alt={t('shareModal.qrAlt')} className="h-56 w-56" />
             ) : (
-              <div className="flex h-56 w-56 items-center justify-center text-xs text-slate-500">QR 生成中...</div>
+              <div className="flex h-56 w-56 items-center justify-center text-xs text-slate-500">
+                {t('shareModal.qrGenerating')}
+              </div>
             )}
           </div>
 
           <div className="flex min-w-0 flex-1 flex-col gap-2.5 text-xs">
-            <p className="text-slate-300">
-              スマホのカメラで QR コードを読み取ると、最後に「▶ 実行」したコントローラーが全画面起動します。
-            </p>
+            <p className="text-slate-300">{t('shareModal.description')}</p>
             <div className="flex gap-2">
               <input
                 readOnly
@@ -110,9 +114,9 @@ export function ShareModal(props: ShareModalProps) {
               <button
                 type="button"
                 onClick={() => void handleCopy()}
-                className="shrink-0 rounded bg-blue-600 px-3 py-1.5 font-medium text-white hover:bg-blue-500"
+                className="shrink-0 whitespace-nowrap rounded bg-blue-600 px-3 py-1.5 font-medium text-white hover:bg-blue-500"
               >
-                コピー
+                {t('common.copy')}
               </button>
             </div>
             <div className="flex flex-wrap gap-2">
@@ -120,33 +124,35 @@ export function ShareModal(props: ShareModalProps) {
                 href={shareUrl}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="rounded border border-slate-700 bg-slate-800 px-3 py-1.5 font-medium text-sky-300 hover:bg-slate-700"
+                className="whitespace-nowrap rounded border border-slate-700 bg-slate-800 px-3 py-1.5 font-medium text-sky-300 hover:bg-slate-700"
               >
-                別タブでプレビュー ↗
+                {t('shareModal.previewInNewTab')}
               </a>
               <button
                 type="button"
                 onClick={onForceResend}
-                className="rounded border border-slate-700 bg-slate-800 px-3 py-1.5 font-medium text-emerald-300 hover:bg-slate-700"
+                className="whitespace-nowrap rounded border border-slate-700 bg-slate-800 px-3 py-1.5 font-medium text-emerald-300 hover:bg-slate-700"
               >
-                強制再送信
+                {t('shareModal.forceResend')}
               </button>
               <button
                 type="button"
                 onClick={onRegenerateRoom}
-                className="rounded border border-slate-700 bg-slate-800 px-3 py-1.5 font-medium text-amber-300 hover:bg-slate-700"
+                className="whitespace-nowrap rounded border border-slate-700 bg-slate-800 px-3 py-1.5 font-medium text-amber-300 hover:bg-slate-700"
               >
-                ルーム再生成
+                {t('shareModal.regenerateRoom')}
               </button>
             </div>
           </div>
         </div>
 
         <div className="mt-4 border-t border-slate-800 pt-3">
-          <div className="mb-2 text-xs font-semibold text-slate-300">接続中のクライアント ({peers.length})</div>
+          <div className="mb-2 text-xs font-semibold text-slate-300">
+            {t('shareModal.connectedClients', { count: peers.length })}
+          </div>
           {peers.length === 0 ? (
             <div className="rounded border border-dashed border-slate-800 py-3 text-center text-xs text-slate-500">
-              接続待機中...（「別タブでプレビュー」またはスマホQR読取で接続）
+              {t('shareModal.waitingConnection')}
             </div>
           ) : (
             <div className="max-h-32 space-y-1.5 overflow-y-auto">
@@ -158,9 +164,11 @@ export function ShareModal(props: ShareModalProps) {
                   <span className="truncate font-medium text-slate-200">{peer.deviceLabel}</span>
                   <div className="flex items-center gap-3 text-[11px]">
                     <span className={peer.appliedRev !== null ? 'text-emerald-400' : 'text-amber-400'}>
-                      {peer.appliedRev !== null ? `v${peer.appliedRev} 同期済` : '同期中...'}
+                      {peer.appliedRev !== null
+                        ? t('shareModal.syncedRev', { rev: peer.appliedRev })
+                        : t('shareModal.syncing')}
                     </span>
-                    <span className="font-mono text-slate-500">{formatSyncTime(peer.lastSyncAt)}</span>
+                    <span className="font-mono text-slate-500">{formatSyncTime(peer.lastSyncAt, i18n.language)}</span>
                   </div>
                 </div>
               ))}

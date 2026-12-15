@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react';
+import { useTranslation } from 'react-i18next';
 import type { ControlNode } from '../schema/types.ts';
 import { CommitInput } from './CommitInput.tsx';
 import { type CommitResult, parseNumberCommit, parseTextCommit } from './commitValue.ts';
@@ -235,6 +236,7 @@ interface BoundSelectProps {
  */
 export function BoundSelect(props: BoundSelectProps) {
   const { binder, path, fallback, options, emptyAsUndefined } = props;
+  const { t } = useTranslation();
   const overrideMode = Boolean(binder.stateId);
   const baseValue = toText(binder.base(path)) || fallback;
   const baseLabel = options.find((o) => o.value === baseValue)?.label ?? baseValue;
@@ -249,7 +251,7 @@ export function BoundSelect(props: BoundSelectProps) {
         else binder.commitMany({ [path]: emptyAsUndefined && next === '' ? undefined : next });
       }}
     >
-      {overrideMode && <option value={INHERIT_VALUE}>基本設定を使用（{baseLabel}）</option>}
+      {overrideMode && <option value={INHERIT_VALUE}>{t('boundFields.useBaseWithLabel', { baseLabel })}</option>}
       {options.map((o) => (
         <option key={o.value} value={o.value}>
           {o.label}
@@ -280,6 +282,7 @@ interface BoundCheckboxProps {
  */
 export function BoundCheckbox(props: BoundCheckboxProps) {
   const { binder, path, label } = props;
+  const { t } = useTranslation();
   if (!binder.stateId) {
     return (
       <label className="flex items-center gap-1.5 text-xs text-slate-300">
@@ -303,9 +306,11 @@ export function BoundCheckbox(props: BoundCheckboxProps) {
           binder.commitMany({ [path]: e.target.value === INHERIT_VALUE ? undefined : e.target.value === 'true' })
         }
       >
-        <option value={INHERIT_VALUE}>基本設定を使用（{binder.base(path) ? 'ON' : 'OFF'}）</option>
-        <option value="true">ON</option>
-        <option value="false">OFF</option>
+        <option value={INHERIT_VALUE}>
+          {t('boundFields.useBaseWithBool', { state: binder.base(path) ? t('common.on') : t('common.off') })}
+        </option>
+        <option value="true">{t('common.on')}</option>
+        <option value="false">{t('common.off')}</option>
       </select>
     </Field>
   );
@@ -332,6 +337,7 @@ interface BoundColorInputProps {
  */
 export function BoundColorInput(props: BoundColorInputProps) {
   const { binder, path, fallback } = props;
+  const { t } = useTranslation();
   const overridden = binder.isOverridden(path);
   const shown = toText(binder.current(path)) || toText(binder.base(path)) || fallback;
   return (
@@ -345,11 +351,11 @@ export function BoundColorInput(props: BoundColorInputProps) {
       {overridden && (
         <button
           type="button"
-          title="基本設定の色に戻す"
+          title={t('boundFields.resetColorTitle')}
           onClick={() => binder.commitMany({ [path]: undefined })}
           className="shrink-0 rounded border border-slate-700 bg-slate-800 px-1.5 py-1 text-[10px] text-slate-300 hover:text-white"
         >
-          解除
+          {t('boundFields.clearOverride')}
         </button>
       )}
     </div>
