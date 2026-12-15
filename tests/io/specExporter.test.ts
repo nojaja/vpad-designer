@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { describe, expect, test } from 'vitest';
+import { beforeEach, describe, expect, test } from 'vitest';
+import { i18n } from '../../src/i18n/index.ts';
 import { generateDesignSpecMarkdown } from '../../src/io/specExporter.ts';
 import { createEmptyProject } from '../../src/schema/presets.ts';
 import type { VPadProject } from '../../src/schema/types.ts';
@@ -8,6 +9,7 @@ import type { VPadProject } from '../../src/schema/types.ts';
 const CH1_HEADING = '## 1. 概要・キャンバス・座標規約';
 const CH3_HEADING = '## 3. UI部品インベントリ';
 const CH4_HEADING = '## 4. ランタイム評価パイプラインと操作規約';
+const CH5_HEADING = '## 5. ゲーム側インターフェース要件（I/F契約）';
 const CH6_HEADING = '## 6. 受け入れテスト観点';
 const STATE_IN_VEHICLE = 'state.inVehicle';
 const APPENDIX_JSON_HEADING_WITH_ACTORS = '## 8. 付録B（.vpad.json）';
@@ -112,6 +114,9 @@ function createRichTestProject(): VPadProject {
 }
 
 describe('specExporter', () => {
+  beforeEach(() => {
+    void i18n.changeLanguage('ja');
+  });
   test('概要付近に設計ツール由来の読み替え注意書き（アクション名・デザイン規約優先）を出力する', () => {
     const md = generateDesignSpecMarkdown(createRichTestProject());
     const ch1 = md.split(CH1_HEADING)[1]?.split('### 座標系とアンカー配置規約')[0] ?? '';
@@ -133,7 +138,7 @@ describe('specExporter', () => {
     expect(md).toContain('## 2. 状態モデル・遷移');
     expect(md).toContain(CH3_HEADING);
     expect(md).toContain(CH4_HEADING);
-    expect(md).toContain('## 5. ゲーム側インターフェース要件（I/F契約）');
+    expect(md).toContain(CH5_HEADING);
     expect(md).toContain(CH6_HEADING);
     expect(md).toContain(APPENDIX_ACTORS_HEADING);
     expect(md).toContain(APPENDIX_JSON_HEADING_WITH_ACTORS);
@@ -605,4 +610,30 @@ describe('specExporter', () => {
     expect(appendixA).toContain('`stick_move`');
     expect(appendixA).toContain('`player_1`');
   });
+
+  test.each([
+    {
+      locale: 'en' as const,
+      expectedTitle: '# VPad UI Design Specification:',
+      expectedCh1: '## 1. Overview, Canvas & Coordinate Conventions',
+      expectedCh5: '## 5. Game-Side Interface Requirements (I/F Contract)',
+      expectedCh6: '## 6. Acceptance Test Criteria',
+    },
+    {
+      locale: 'ja' as const,
+      expectedTitle: '# VPad UI 設計書:',
+      expectedCh1: CH1_HEADING,
+      expectedCh5: CH5_HEADING,
+      expectedCh6: CH6_HEADING,
+    },
+  ])(
+    'locale=$locale で設計書全体の見出し・規約・辞書を出力する',
+    ({ locale, expectedTitle, expectedCh1, expectedCh5, expectedCh6 }) => {
+      const md = generateDesignSpecMarkdown(createRichTestProject(), { locale });
+      expect(md).toContain(expectedTitle);
+      expect(md).toContain(expectedCh1);
+      expect(md).toContain(expectedCh5);
+      expect(md).toContain(expectedCh6);
+    },
+  );
 });

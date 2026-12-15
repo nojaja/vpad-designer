@@ -1,0 +1,1012 @@
+{
+  "common": {
+    "appName": "VPad Designer",
+    "language": "言語",
+    "english": "English",
+    "japanese": "日本語",
+    "close": "閉じる",
+    "cancel": "キャンセル",
+    "delete": "削除",
+    "reset": "リセット",
+    "back": "戻る",
+    "copy": "コピー",
+    "show": "表示",
+    "hide": "非表示",
+    "on": "ON",
+    "off": "OFF"
+  },
+  "toast": {
+    "pasted": "貼り付けました ({{count}}件)",
+    "copied": "コピーしました ({{count}}件)",
+    "saved": "保存完了: {{fileName}}",
+    "saveCancelled": "保存中断: {{error}}",
+    "specExported": "設計書出力完了: {{fileName}}",
+    "specExportCancelled": "設計書出力中断: {{error}}",
+    "loaded": "読込完了: {{name}}",
+    "loadError": "読込エラー: {{error}}",
+    "sampleLoaded": "サンプル読込: {{name}}",
+    "sampleValidationError": "サンプル検証エラー: {{error}}",
+    "sampleFetchError": "サンプル取得失敗: {{error}}",
+    "resendCompleted": "再送信完了 (v{{rev}})",
+    "payloadSizeExceeded": "ペイロードサイズ超過 (256KB上限)",
+    "roomRegenerated": "新しいルームIDを発行しました",
+    "clientUrlCopied": "クライアントURLをコピーしました"
+  },
+  "toolbar": {
+    "select": "選択",
+    "selectTitle": "選択ツール (V)",
+    "undo": "↶ 戻す",
+    "undoTitle": "元に戻す (Ctrl+Z)",
+    "redo": "↷ やり直す",
+    "redoTitle": "やり直す (Ctrl+Shift+Z / Ctrl+Y)",
+    "toggleGrid": "グリッド",
+    "toggleThumbZone": "サムゾーン",
+    "toggleAnnotations": "設計注釈",
+    "toggleHud": "HUD",
+    "toggleHudTitle": "Game HUD 表示切替",
+    "toggleSafeArea": "Safe Area",
+    "toggleSafeAreaTitle": "Safe Area / Safe Area Insets / ノッチ表示切替",
+    "save": "上書き",
+    "saveTitle": "上書き保存 (Ctrl+S)",
+    "saveAs": "別名保存",
+    "saveAsTitle": "名前を付けて保存",
+    "lint": "検証",
+    "lintTitle": "設計データの静的バリデーション (Lint) を実行",
+    "exportSpec": "設計書",
+    "exportSpecTitle": "開発エージェント向け設計書を出力 (.md)",
+    "openMenu": "開く ▾",
+    "openLocalFile": "ローカルファイルを開く (.vpad.json)...",
+    "samplesHeading": "サンプル12種から開く",
+    "run": "▶ 実行",
+    "stop": "■ 停止",
+    "share": "共有",
+    "shareWithCount": "共有 ({{count}})"
+  },
+  "samples": {
+    "01-onehand-floating.vpad.json": "01. ワンハンド・フローティング型",
+    "02-fullscreen-gesture.vpad.json": "02. 全面ジェスチャー＋下部スキルバー型",
+    "03-skill-stick.vpad.json": "03. ツインスティック＋スキル・スティック型",
+    "04-moba-arc.vpad.json": "04. 扇状（アーク）配列型",
+    "05-twinstick-tactical.vpad.json": "05. ツインスティック＋戦術ボタン型",
+    "06-vision-autofire.vpad.json": "06. 視界方向エイム＋自動射撃型",
+    "07-context-dual.vpad.json": "07. オート照準＋コンテキスト兼用型",
+    "08-high-density-4btn.vpad.json": "08. 高密度4ボタン＋条件出現型",
+    "09-turbo-squad.vpad.json": "09. 二役ターボ＋単一呪文型",
+    "10-survival-build-layer.vpad.json": "10. サバイバル採集＋建築レイヤー型",
+    "11-vehicle-context-switch.vpad.json": "11. 乗降コンテキスト一括切替型",
+    "12-gamepad-throttle.vpad.json": "12. ゲームパッド配色＋アナログスロットル型"
+  },
+  "shareModal": {
+    "title": "スマホ実機ライブ検証（WebRTC P2P）",
+    "roomLabel": "Room",
+    "snapshotLabel": "確定スナップショット",
+    "qrGenerating": "QR 生成中...",
+    "qrAlt": "Client QR Code",
+    "description": "スマホのカメラで QR コードを読み取ると、最後に「▶ 実行」したコントローラーが全画面起動します。",
+    "previewInNewTab": "別タブでプレビュー ↗",
+    "forceResend": "強制再送信",
+    "regenerateRoom": "ルーム再生成",
+    "connectedClients": "接続中のクライアント ({{count}})",
+    "waitingConnection": "接続待機中...（「別タブでプレビュー」またはスマホQR読取で接続）",
+    "syncedRev": "v{{rev}} 同期済",
+    "syncing": "同期中..."
+  },
+  "lintModal": {
+    "exportTitle": "設計書エクスポート前 静的バリデーション",
+    "inspectTitle": "静的バリデーション (Lint) 結果",
+    "summary": "Error: {{errorCount}}件 / Warning: {{warningCount}}件 / Info: {{infoCount}}件",
+    "passMessage": "静的バリデーションに問題はありません (PASS)。",
+    "conditionLabel": "条件: {{condition}}",
+    "hintLabel": "ヒント: {{hint}}",
+    "includeReportLabel": "設計書にバリデーション結果サマリーを付記する",
+    "forceExportWithErrors": "警告・エラー付きで強制出力",
+    "exportSpec": "設計書を出力"
+  },
+  "client": {
+    "title": "VPad 実機クライアント",
+    "selectMethodHint": "PCホストへの接続方法を選択してください",
+    "reconnectWithRoom": "再接続 (Room: {{roomId}})",
+    "reconnectNoHistory": "再接続（履歴なし）",
+    "newConnectionQr": "新規接続（QR読み込み）",
+    "roomLabel": "Room: {{roomId}}",
+    "waitingSnapshot": "PCホストからのスナップショット受信を待機中...",
+    "changeTarget": "接続先を変更",
+    "resetTitle": "リセット",
+    "thumbZoneTitle": "サムゾーン切替",
+    "annotationsTitle": "注釈切替",
+    "fullscreenTitle": "全画面",
+    "updatedToRev": "v{{rev}} へ更新しました",
+    "runtimeReset": "ランタイムをリセットしました"
+  },
+  "qrScanner": {
+    "title": "QRコードを読み取る",
+    "cameraHttpsError": "カメラ起動には HTTPS 接続が必要です。下の入力欄から直接接続できます。",
+    "cameraPermissionError": "カメラへのアクセスが拒否されました。権限を許可するか下の入力欄をご利用ください。",
+    "cameraStartError": "カメラを起動できませんでした。下の入力欄からルームIDまたはURLを入力して接続できます。",
+    "manualInputLabel": "またはルームID / 共有URLを手入力",
+    "manualInputPlaceholder": "例: a7k9m2p4",
+    "manualInputInvalid": "有効なルームIDまたは共有URLを入力してください",
+    "connectButton": "入力したルームへ接続"
+  },
+  "canvas": {
+    "customPreset": "Responsive (Custom)",
+    "widthTitle": "確認用 幅 (px)",
+    "heightTitle": "確認用 高さ (px)",
+    "rotateTitle": "縦横切り替え (Rotate)",
+    "orientationFixedTitle": "縦横切り替え禁止のため向き固定",
+    "portraitShort": "縦",
+    "landscapeShort": "横",
+    "portraitFixed": "縦固定",
+    "landscapeFixed": "横固定",
+    "leftHandedTitle": "左利き反転プレビュー切替 (initialState.leftHanded)",
+    "leftHanded": "左利き",
+    "zoomTitle": "表示倍率",
+    "previewDevice": "Preview Device:",
+    "designFrame": "設計確認用フレーム: {{width}}×{{height}}",
+    "liveLog": "WASD + Pointer Live: {{log}}"
+  },
+  "presets": {
+    "portrait-standard": "スマホ縦 (390×680)",
+    "landscape-standard": "スマホ横 (760×440)",
+    "landscape-wide": "スマホワイド横 (844×390)",
+    "tablet-landscape": "タブレット横 (960×720)"
+  },
+  "boundFields": {
+    "useBaseWithLabel": "基本設定を使用（{{baseLabel}}）",
+    "useBaseWithBool": "基本設定を使用（{{state}}）",
+    "resetColorTitle": "基本設定の色に戻す",
+    "clearOverride": "解除"
+  },
+  "layerPanel": {
+    "tabs": {
+      "add": "部品追加",
+      "state": "ステート",
+      "layers": "レイヤー"
+    },
+    "anchors": {
+      "top-left": "左上 (top-left)",
+      "top-center": "中央上 (top-center)",
+      "top-right": "右上 (top-right)",
+      "middle-left": "左中央 (middle-left)",
+      "middle-center": "中心 (middle-center)",
+      "middle-right": "右中央 (middle-right)",
+      "left": "左下 (left)",
+      "center": "中央下 (center)",
+      "right": "右下 (right)"
+    },
+    "actors": {
+      "actor_player": "プレイヤー",
+      "actor_enemy": "敵Mob",
+      "actor_chest": "宝箱",
+      "actor_resource": "採取資源",
+      "actor_vehicle": "駐車車両",
+      "actor_building": "建築物"
+    },
+    "controls": {
+      "ui_move_stick": "移動スティック",
+      "ui_aim_stick": "エイムスティック",
+      "ui_button": "アクションボタン",
+      "ui_slider": "アナログスライダー",
+      "ui_shift_slider": "上スライド切替スライダー",
+      "ui_gesture_zone": "全面ジェスチャー",
+      "ui_cancel_zone": "キャンセル領域",
+      "ui_menu_button": "オプションメニュー",
+      "ui_inventory_slots": "インベントリスロット",
+      "ui_hud": "HUD"
+    },
+    "dragHandleAria": "ドラッグして並び替え・クリックで選択",
+    "dragHandleTitle": "ドラッグして並び替え / クリックで選択",
+    "bringForward": "前面へ",
+    "sendBackward": "背面へ",
+    "toggleControlVisibility": "部品表示切替",
+    "visibleShort": "目",
+    "hiddenShort": "非",
+    "toggleLock": "ロック切替",
+    "lockedShort": "鍵",
+    "unlockedShort": "開",
+    "toggleLayerEditorVisibility": "エディタ上での表示有無を切替",
+    "editLayerNameTitle": "クリックしてアクティブ化 / レイヤー名編集",
+    "deleteLayer": "レイヤー削除",
+    "visibleStatesLabel": "表示ステート:",
+    "visibleStatesTitle": "クリックで表示ステートに含める/外す（全て未選択時は全ステート表示）",
+    "noControlsInLayer": "部品なし",
+    "toggleActorVisibility": "表示切替",
+    "toggleAllActorsVisibility": "ダミーアクター全体の表示有無を切替",
+    "dummyActors": "ダミーアクター",
+    "noActors": "アクターなし",
+    "stateMachine": "ステートマシン",
+    "stateMachineCount": "ステートマシン ({{count}})",
+    "createStateMachine": "+ 定義を作成",
+    "addState": "+ 状態追加",
+    "previewStateTitle": "エディタ上でこの状態をプレビュー表示",
+    "previewing": "表示中",
+    "preview": "表示",
+    "setInitialStateTitle": "初期ステートに設定",
+    "initialShort": "初期",
+    "deleteStateTitle": "ステート削除",
+    "dummyActorsPalette": "ダミーアクター（D&D追加）",
+    "controlsPalette": "コントローラUI（D&D追加）",
+    "hudPalette": "Game HUD（D&D追加）",
+    "layersHeading": "レイヤー一覧 ({{count}})",
+    "addLayer": "+ レイヤー追加"
+  },
+  "propertyPanel": {
+    "title": "プロパティ",
+    "multiActorSelected": "複数選択: アクター {{count}}件",
+    "multiControlSelected": "複数選択: UI部品 {{count}}件",
+    "multiHint": "ドラッグまたは矢印キーで一括移動、Deleteキーで一括削除できます。",
+    "deleteSelected": "選択項目を削除",
+    "runningNotice": "実行モード中です。「■ 停止」を押すと編集プロパティへ復帰します。",
+    "canvas": {
+      "title": "Canvas / プロジェクト",
+      "projectName": "プロジェクト名",
+      "description": "説明",
+      "allowOrientationSwitch": "クライアント側での縦横切り替えを許可",
+      "orientationSwitch": "向き切替: {{orientation}}",
+      "orientationPortrait": "縦持ち (Portrait)",
+      "orientationLandscape": "横持ち (Landscape)",
+      "portraitOnly": "縦のみ",
+      "landscapeOnly": "横のみ",
+      "devicePreset": "端末プリセット",
+      "selectFromPreset": "プリセットから選択...",
+      "width": "幅 (W)",
+      "height": "高さ (H)",
+      "notchPolicy": "ノッチ領域の扱い",
+      "notchInclude": "ノッチを含めた範囲で構成（従来基準・警告なし）",
+      "notchExclude": "ノッチを除いた範囲で構成（ノッチ除外起点）",
+      "safeAreaTitle": "Safe Area",
+      "snapToGrid": "グリッドスナップ (16px)"
+    },
+    "stateMachine": {
+      "sectionTitle": "ステート別設定 (表示 / 操作対象)",
+      "visible": "表示",
+      "target": "操作対象"
+    },
+    "actor": {
+      "kindLabel": "種類: {{label}} ({{type}})",
+      "name": "名前",
+      "x": "X",
+      "y": "Y",
+      "angle": "Angle",
+      "speed": "Speed",
+      "maxHp": "Max HP",
+      "autoAttack": "Auto Attack",
+      "autoAttackOff": "off",
+      "autoAttackOnStop": "on_stop (停止オート)",
+      "autoAttackInVision": "in_vision_cone (視界コーン)"
+    },
+    "control": {
+      "kindLabel": "種類: {{label}} ({{type}})",
+      "name": "名前",
+      "layerGroup": "所属レイヤー（表示条件グループ）",
+      "anchorOrigin": "配置起点アンカー",
+      "anchorShort": {
+        "top-left": "左上",
+        "top-center": "中央上",
+        "top-right": "右上",
+        "middle-left": "左中央",
+        "middle-center": "中心",
+        "middle-right": "右中央",
+        "left": "左下",
+        "center": "中央下",
+        "right": "右下"
+      },
+      "xRelative": "X (起点相対)",
+      "yRelative": "Y (起点相対)",
+      "radius": "R (半径)",
+      "knobR": "Knob R",
+      "width": "W (幅)",
+      "height": "H (高さ)",
+      "fitSafeArea": "画面にフィット (SafeArea)",
+      "mirrorOnLeftHanded": "Mirror on Left-Handed (左利き反転)",
+      "ignoreHudClearance": "HUD非干渉チェックを除外 (ignoreHudClearance)",
+      "zIndex": "z-index（重なり順）",
+      "bringToFrontTitle": "他のすべての部品より手前へ移動",
+      "bringToFront": "最前面へ",
+      "sendToBackTitle": "他のすべての部品より奥へ移動",
+      "sendToBack": "最背面へ",
+      "baseSettings": "基本設定",
+      "overrideBanner": "ステート「{{stateName}}」用の上書き値を編集中です。空欄（基本設定を使用）の項目は基本設定の値が適用されます。",
+      "baseOnlyNotice": "この項目は「基本設定」でのみ編集できます。",
+      "appearance": "外観 (Appearance)",
+      "label": "Label",
+      "labelShift": "Label (A: 下段・タッチ時)",
+      "subLabel": "SubLabel",
+      "subLabelShift": "SubLabel (B: 上段・上スライド時)",
+      "annotation": "Annotation (設計注釈)",
+      "accentColor": "Accent Color",
+      "behavior": "挙動 (Behavior)",
+      "floating": "Floating",
+      "followDrag": "Follow Drag",
+      "holdable": "Holdable",
+      "draggableAim": "Draggable Aim",
+      "cancelZone": "Cancel Zone",
+      "targetActorType": "対象アクター種別",
+      "targetActorDefault": "(未指定 / デフォルトPlayer)",
+      "moveMode": "移動方式 (Move Mode)",
+      "moveModes": {
+        "auto": "自動 (標準)",
+        "follow_direction": "方向追随 (移動＋向き追随)",
+        "move_only": "移動のみ (向きはエイムスティック等)",
+        "direction_only": "方向のみ (向きのみ・移動はスライダー等)"
+      },
+      "fullRatio": "Full Ratio (例: 0.75)",
+      "switchRatio": "切替閾値 Switch Ratio (0〜1, 既定 0.5)",
+      "hudKind": "HUD表示種別 (hudKind)",
+      "hudKinds": {
+        "status_bar": "ステータスバー (HP / ULT)",
+        "minimap": "ミニマップ / レーダー",
+        "ammo_counter": "武器・残弾表示",
+        "timer": "タイマー / スコア",
+        "custom": "カスタムHUD枠"
+      },
+      "visibleWhen": "visibleWhen",
+      "visibilitySection": "表示条件 (レイヤー / 条件式)",
+      "layerVisibilityHint": "表示条件（ステートマシン参照）は左側のレイヤー一覧でレイヤー単位に設定します。",
+      "visibleStatesPrefix": "表示ステート: {{states}}",
+      "inventory": {
+        "visibleSlots": "表示スロット数",
+        "maxSlots": "最大スロット数",
+        "totalWidth": "全体幅 (W px)",
+        "totalHeight": "全体高さ / スロット基準 (H px)",
+        "autoFitWidth": "幅を表示スロット数に自動調整",
+        "slotLayout": "配置形状 (slotLayout)",
+        "layoutHorizontal": "水平バー (horizontal)",
+        "layoutDiagonal": "斜め配置 (diagonal)",
+        "layoutFan": "扇形配置 (fan)",
+        "diagonalAngle": "斜め角度 (度)",
+        "fanRadius": "半径 (px)",
+        "fanStartAngle": "開始角 (度)",
+        "fanSweepAngle": "展開角 (度)"
+      },
+      "actions": "アクション (Actions)",
+      "noneOption": "(なし)",
+      "useBaseAction": "基本設定を使用（{{actionLabel}}）",
+      "selectTargetState": "遷移先ステートを選択...",
+      "triggers": {
+        "onPress": "onPress (押下)",
+        "onHold": "onHold (長押し継続)",
+        "onRelease": "onRelease (離上)",
+        "onTap": "onTap (タップ)",
+        "onHoldShift": "onHold (A: タッチ中継続)",
+        "onSlideHold": "onSlideHold (B: 上スライド中継続)"
+      },
+      "actionTypes": {
+        "move": "移動",
+        "move_or_steer": "移動 / 車両操舵",
+        "steer_button": "車両ステアボタン",
+        "gas_button": "アクセルボタン",
+        "reverse_button": "バックボタン",
+        "analog_throttle": "アナログスロットル",
+        "brake": "ブレーキ / 後退",
+        "handbrake": "ハンドブレーキ",
+        "dash_roll": "回避 / ダッシュ",
+        "jump": "ジャンプ",
+        "toggle_vehicle": "車両乗降切替",
+        "fire_auto": "オート照準射撃",
+        "fire_manual": "手動方向射撃",
+        "fire_spread": "拡散弾射撃",
+        "fire_aoe": "範囲指定攻撃 (AoE)",
+        "melee_combo": "近接コンボ",
+        "charge_shot": "チャージショット",
+        "ult_burst": "必殺技 (全方位)",
+        "rotate_vision": "視界コーン回転",
+        "reload": "リロード",
+        "heal": "HP回復",
+        "toggle_stealth": "ステルス切替",
+        "scan_vision": "視界拡大スキャン",
+        "turbo_dual": "ターボ (移動加速 / 停止連射)",
+        "cycle_weapon": "武器切替",
+        "select_inventory_slot": "スロット選択",
+        "horn": "クラクション",
+        "swap_character": "キャラ交代",
+        "interact_or_attack": "調べる / 攻撃",
+        "interact_nearest": "最寄り対象を調べる",
+        "gather_or_attack": "採取 / 攻撃",
+        "toggle_auto": "AUTOモード切替",
+        "toggle_build_mode": "建築モード切替",
+        "select_building": "建築物選択",
+        "place_building": "建築物設置",
+        "toggle_pause": "一時停止切替",
+        "open_options_menu": "オプションメニュー展開",
+        "toggle_state": "状態フラグ反転",
+        "set_state": "状態フラグ設定",
+        "cycle_state": "状態フラグ循環切替",
+        "transition_state": "ステートマシン状態遷移"
+      }
+    }
+  },
+  "linter": {
+    "bounds": {
+      "canvas": "キャンバス外",
+      "safeArea": "セーフエリア外",
+      "notch": "ノッチ領域内",
+      "message": "部品 \"{{controlId}}\" が{{label}}にはみ出しています。",
+      "canvasHint": "transform の座標または stateOverrides を画面内に収まるよう調整してください。",
+      "safeAreaHint": "safeArea 内側に収まるよう座標または余白を調整してください。",
+      "notchHint": "ノッチ／Dynamic Island 領域を避けるよう配置座標または safeArea を調整してください。"
+    },
+    "hud": {
+      "message": "部品 \"{{controlId}}\" が hudClearanceZones (Zone {{zone}}) と重なっています。",
+      "hint": "HUD領域外へ移動するか、意図的な配置の場合は ignoreHudClearance: true を設定してください。"
+    },
+    "cond": {
+      "initialState": "初期状態",
+      "otherStates": "{{head}} (他{{count}}状態)"
+    },
+    "override": {
+      "unreachableMessage": "部品 \"{{controlId}}\" の stateOverrides 条件 \"{{when}}\" は表示条件と矛盾し到達不能です。",
+      "unreachableHintLayer": "所属レイヤーのステート [{{states}}] と両立するよう条件を見直すか、不要な上書きルールを削除してください。",
+      "unreachableHintVisibleWhen": "部品の visibleWhen 条件と矛盾しないよう見直すか、不要な上書きルールを削除してください。",
+      "redundantStateMessage": "部品 \"{{controlId}}\" の stateOverrides 条件 \"{{when}}\" は所属レイヤー \"{{layerId}}\" の visibleInStates の下で常に真となり冗長です。",
+      "redundantStateHint": "ベース定義へ統合するか、ステート以外の条件に限定してください。",
+      "alwaysTrueMessage": "部品 \"{{controlId}}\" の stateOverrides 条件 \"{{when}}\" は表示条件の下で常に真となり、ベース定義が常に上書きされます。",
+      "alwaysTrueHint": "ベース定義へ統合するか、適用条件を限定してください。"
+    },
+    "shape": {
+      "rectMissingSizeMessage": "部品 \"{{controlId}}\" は shape=\"{{shape}}\" ですが、有効な transform.w / h (> 0) が不足しています。",
+      "rectMissingSizeHint": "transform.w と transform.h に正の数値を設定するか、shape を \"circle\" へ変更してください。",
+      "circleMissingRadiusMessage": "部品 \"{{controlId}}\" は shape=\"circle\" ですが、有効な transform.r (> 0) が設定されていません。",
+      "circleMissingRadiusHint": "transform.r に正の数値を設定してください。",
+      "stickInvalidKnobMessage": "スティック部品 \"{{controlId}}\" の knobR ({{knobR}}) が 0 < knobR < r ({{r}}) を満たしていません。",
+      "stickInvalidKnobHint": "transform.knobR に 0 より大きく transform.r 未満の数値を設定してください。"
+    },
+    "holdable": {
+      "missingFlagMessage": "部品 \"{{controlId}}\" は actions.onHold が定義されていますが behavior.holdable !== true です。",
+      "missingActionMessage": "部品 \"{{controlId}}\" は behavior.holdable: true ですが actions.onHold が未定義です。",
+      "hint": "長押し継続操作の場合は behavior.holdable: true と actions.onHold を揃えて設定してください。"
+    },
+    "overlap": {
+      "bodyMessage": "条件 [{{condText}}] において部品 \"{{a}}\" と \"{{b}}\" の本体同士が同一 zIndex 上で約{{px}}px重なっています。",
+      "touchMessage": "条件 [{{condText}}] において部品 \"{{a}}\" と \"{{b}}\" が同一 zIndex 上で touchArea と約{{px}}px重なっています。",
+      "hitboxMessage": "条件 [{{condText}}] において部品 \"{{a}}\" と \"{{b}}\" のヒット拡張領域（+6px等）同士が同一 zIndex 上で約{{px}}px重なっています。",
+      "bodyHint": "配置座標を離すか、zIndex・表示条件(visibleWhen)を分離してください。",
+      "hitboxHint": "ヒット拡張領域の誤タップを避けるため余白を広げるか、意図した近接配置であれば許容してください。",
+      "touchHint": "意図した優先度設計であれば zIndex を調整するか info として許容してください。"
+    },
+    "undef": {
+      "layerVisibleInStatesRef": "レイヤー \"{{layerId}}\" の visibleInStates",
+      "actorRef": "アクター \"{{actorId}}\"",
+      "stateMissingMessage": "{{refLabel}} が参照するステート \"{{stateId}}\" が stateMachine.states に存在しません。",
+      "stateMissingHint": "stateMachine.states に定義されている有効なステートIDへ修正してください。",
+      "layerMissingMessage": "部品 \"{{controlId}}\" が参照する layerId \"{{layerId}}\" が layers[] に存在しません。",
+      "layerMissingHint": "存在するレイヤーIDへ変更するか、layers[] に該当レイヤーを追加してください。",
+      "exprStateMissingMessage": "条件式 \"{{expr}}\" が参照する \"state.{{key}}\" は initialState に未定義です。",
+      "exprStateMissingHint": "initialState に \"{{key}}\" の初期値を追加するか、正しい状態キー名に修正してください。",
+      "actionStateMissingMessage": "部品 \"{{controlId}}\" の {{label}} ({{actionType}}) が参照する状態キー \"{{key}}\" が initialState に未定義です。",
+      "actionStateMissingHint": "initialState に対象キーを追加するか、params.key を正しい状態キーに修正してください。"
+    },
+    "lifecycle": {
+      "untriggeredMessage": "状態変数 \"state.{{key}}\" が initialState に定義されていますが、UI内に変更トリガーが存在しません。",
+      "untriggeredHint": "操作トリガーを追加するか、ゲーム側・外部設定で変更される場合は stateMeta.{{key}}.owner に \"game\" または \"external\" を指定してください。",
+      "unusedMessage": "状態変数 \"state.{{key}}\" はどの表示条件・状態上書きからも参照されていません。",
+      "unusedHint": "不要な初期状態であれば削除し、利用予定がある場合は visibleWhen または stateOverrides で参照してください。",
+      "unreachableLayerMessage": "表示レイヤー \"{{layerId}}\" ({{layerName}}) が参照するステート [{{states}}] は到達不能です。",
+      "unreachableLayerHint": "stateMachine の遷移アクションまたは visibleInStates の設定を確認してください。",
+      "orphanMetaMessage": "stateMeta のキー \"{{key}}\" は initialState に存在しないため孤立しています。",
+      "orphanMetaHint": "initialState に \"{{key}}\" を追加するか、不要であれば stateMeta から削除してください。"
+    }
+  },
+  "spec": {
+    "doc": {
+      "none": "（なし）",
+      "unset": "未設定",
+      "title": "# VPad UI 設計書: {{name}}",
+      "lint": {
+        "heading": "## 0. 静的バリデーション結果サマリー",
+        "resultLine": "- **判定:** `{{status}}`（Error: {{errorCount}}件 / Warning: {{warningCount}}件 / Info: {{infoCount}}件）",
+        "tableHeader": "| 重要度 | ルール | 対象 | 内容 |"
+      },
+      "anchors": {
+        "top-left": "左上",
+        "top-center": "中央上",
+        "top-right": "右上",
+        "middle-left": "左中央",
+        "middle-center": "中心",
+        "middle-right": "右中央",
+        "left": "左下",
+        "center": "中央下",
+        "right": "右下"
+      },
+      "overview": {
+        "heading": "## 1. 概要・キャンバス・座標規約",
+        "notice0": "> **注意:** 本設計書は仮想コントローラー（バーチャルパッド）UI設計用のツールで作成したものです。組み込み時は以下の点に留意してください。",
+        "notice1": "> - ボタン押下時のアクション名（`actions.*.type` 等）は設計ツール上の名称です。組み込み先ゲームの既存の動作・命名に合わせて設計書を読み替えてください。",
+        "notice2": "> - 同様に、ボタンのデザインや色合いについても、組み込み側の規約（UIガイドライン・テーマ等）があればそちらを優先してください。",
+        "projectId": "- **プロジェクトID:** `{{id}}`",
+        "description": "- **概要:** {{description}}",
+        "authorTags": "- **作成者 / タグ:** {{author}} / {{tags}}",
+        "resolution": "- **基準論理解像度:** `{{width}} x {{height}}`（向き: `{{orientation}}`）",
+        "allowSwitch": "- **縦横切替許可:** `allowOrientationSwitch`: `{{allowed}}`",
+        "notchPolicy": "- **ノッチ領域の扱い:** `notchPolicy`: `{{policy}}`（{{detail}}）",
+        "notchExclude": "ノッチを除いた範囲でUIを構成",
+        "notchInclude": "ノッチを含めた範囲でUIを構成",
+        "safeArea": "- **セーフエリア (px):** top={{top}}, right={{right}}, bottom={{bottom}}, left={{left}}",
+        "coordHeading": "### 座標系とアンカー配置規約",
+        "coordOrigin": "- 原点 `(0, 0)` は画面左上、X軸は右向き正、Y軸は下向き正とする。",
+        "anchorLine": "- `{{key}}`: `({{x}}, {{y}})`（{{label}}アンカー起点）",
+        "pivotHeading": "- **基準点（ピボット）と基準座標の定義:**",
+        "pivotTransform": "  - `transform.x / y` および `behavior.touchArea.x / y` は、基準論理解像度（`{{width}} x {{height}}`）の**画面外枠アンカー起点**（セーフエリア内側ではなく、設計マージン `designSafeArea` を織り込み済みの画面端・辺中央）からの相対オフセットとする。",
+        "pivotCenter": "  - 部品本体（`circle` / `rect` / `pill` 等）の `transform.x / y` は**すべて中心基準**とし、アンカー起点からの相対オフセット（`absX = anchorX + x`, `absY = anchorY + y`）が部品の幾何中心を表す（矩形・ピル等は左右端 `absX ± w/2`、上下端 `absY ± h/2`）。",
+        "pivotTouchArea": "  - `behavior.touchArea`（`{ x, y, w, h }`）は所属アンカー起点からの**左上基準**（`absX = anchorX + touchArea.x`, `absY = anchorY + touchArea.y` が矩形の左上角、幅 `w`・高さ `h`）とする。",
+        "scalingExcludeTitle": "- **異解像度スケーリング・ノッチ除外・`safeArea` 二重適用防止規約（`notchPolicy: \"exclude\"`）:**",
+        "scalingExclude1": "  1. OSから取得したノッチ／ディスプレイカットアウト領域 `osNotch = { top, right, bottom, left }` を画面外枠から差し引いた有効領域 `usableW = realW - osNotch.left - osNotch.right`、`usableH = realH - osNotch.top - osNotch.bottom` に対し、短辺基準スケールを `scale = Math.min(usableW / {{width}}, usableH / {{height}})` で算出する。",
+        "scalingExclude2": "  2. `transform.x / y` には基準解像度上の `designSafeArea` 分の余白が既に含まれているため、ノッチ以外の残余セーフエリア（ホームバー等）による追加オフセットを各辺ごとに `extraSafe = Math.max(0, (osSafeArea - osNotch) - designSafeArea * scale)` として算出する（基準解像度等倍 `osNotch = 0, osSafeArea = 0` のときは `extraSafe = 0` となり第3章の絶対座標と完全一致する）。",
+        "scalingExclude3": "  3. 有効領域境界 `usableLeft = osNotch.left + extraSafe.left`, `usableRight = realW - osNotch.right - extraSafe.right`, `usableTop = osNotch.top + extraSafe.top`, `usableBottom = realH - osNotch.bottom - extraSafe.bottom`, `centerX = (usableLeft + usableRight) / 2`, `centerY = (usableTop + usableBottom) / 2` を算出し、実機アンカー起点 `(anchorX, anchorY)` を `top-left=(usableLeft, usableTop)`, `top-center=(centerX, usableTop)`, `top-right=(usableRight, usableTop)`, `middle-left=(usableLeft, centerY)`, `middle-center=(centerX, centerY)`, `middle-right=(usableRight, centerY)`, `left=(usableLeft, usableBottom)`, `center=(centerX, usableBottom)`, `right=(usableRight, usableBottom)` とする。",
+        "scalingExclude4": "  4. 部品本体は `absX = anchorX + x * scale`, `absY = anchorY + y * scale`（サイズ `r / knobR / w / h` も `* scale`）、`touchArea` 矩形は `absX = anchorX + touchArea.x * scale`, `absY = anchorY + touchArea.y * scale`, `rectW = touchArea.w * scale`, `rectH = touchArea.h * scale` へ解決する。",
+        "scalingIncludeTitle": "- **異解像度スケーリングと `safeArea` 二重適用防止規約:**",
+        "scalingInclude1": "  1. 実機画面（`realW x realH`）への**短辺基準スケール**を `scale = Math.min(realW / {{width}}, realH / {{height}})` で算出する。",
+        "scalingInclude2": "  2. `transform.x / y` には基準解像度上の `designSafeArea` 分の余白が既に含まれているため、二重適用を防ぐ目的で、追加セーフエリアオフセットを各辺ごとに `extraSafe = Math.max(0, osSafeArea - designSafeArea * scale)` として算出する（基準解像度等倍 `osSafeArea = 0` のときは `extraSafe = 0` となり第3章の絶対座標と完全一致する）。",
+        "scalingInclude3": "  3. 実機アンカー起点 `(anchorX, anchorY)` を `top-left=(extraSafe.left, extraSafe.top)`, `top-center=(realW/2, extraSafe.top)`, `top-right=(realW - extraSafe.right, extraSafe.top)`, `middle-left=(extraSafe.left, realH/2)`, `middle-center=(realW/2, realH/2)`, `middle-right=(realW - extraSafe.right, realH/2)`, `left=(extraSafe.left, realH - extraSafe.bottom)`, `center=(realW/2, realH - extraSafe.bottom)`, `right=(realW - extraSafe.right, realH - extraSafe.bottom)` とする。",
+        "leftHandedTitle": "- **左利き反転規約（`state.leftHanded === true` かつ `mirrorOnLeftHanded === true`）:**",
+        "leftHandedRule": "  - 左右非対称ノッチを含む全端末でセーフエリア整合を保つため、**左右アンカー入替（`left⇔right`, `middle-left⇔middle-right`, `top-left⇔top-right`、中央系 `center` / `middle-center` / `top-center` は維持）＋ 相対X符号反転**を適用してから実機アンカー起点へ解決する：",
+        "leftHandedCenter": "    - 中心基準の点（部品本体）: `x' = -x`",
+        "leftHandedRect": "    - 左上基準の矩形（`touchArea` 等）: `x' = -(x + w)`（`mirrorOnLeftHanded: true` のスティック部品は `touchArea` も連動して反転する）",
+        "orientationFixed": "画面の向きは `{{orientation}}` に固定し、縦横回転を許可しない。",
+        "orientationVariant": "縦画面（Portrait）切替時は `state.layoutVariant`（例: `portrait`）等の縦専用レイアウトが定義されていれば優先適用し、未定義時は現在幅基準でスケール縮小してアンカー起点へ追従配置する。",
+        "orientationFollow": "縦画面（Portrait）切替時は現在幅基準でスケール縮小してアンカー起点へ追従配置する。",
+        "orientationLine": "- **縦横切替規約:** {{rule}}",
+        "hudHeading": "### HUD 非干渉領域（hudClearanceZones）"
+      },
+      "stateModel": {
+        "heading": "## 2. 状態モデル・遷移",
+        "initialHeading": "### 初期状態（initialState）",
+        "initialTableHeader": "| 変数キー | 型・値域 | 初期値 | 所有権 (SSOT) |",
+        "domainSuffix": "{{baseType}} (値域: {{values}})",
+        "ownerGame": "`game` (ゲーム側SSOT)",
+        "ownerExternal": "`external` (外部設定)",
+        "ownerVpad": "`vpad` (UI管理)",
+        "ownerInferredGame": "`game` (推定: ゲーム側確定)",
+        "ownerInferredVpad": "`vpad` (推定: UI管理)",
+        "ownerUnspecified": "未指定",
+        "smHeading": "### ステートマシン定義（UI表示状態）",
+        "smInitial": "- **初期ステート:** `{{initialStateId}}`（条件式からは予約変数 `state.currentState` で現在ステートIDを参照する。初期値: `{{initialStateId}}`）",
+        "smTableHeader": "| ステートID | 名称 | 表示レイヤー |",
+        "initialTag": " (初期)",
+        "refsHeading": "### 条件式で参照される状態・プレイヤー変数",
+        "triggersHeading": "### 状態変更トリガー一覧",
+        "triggersTableHeader": "| 部品ID (名称) | トリガー | アクション | パラメータ |"
+      },
+      "controls": {
+        "heading": "## 3. UI部品インベントリ",
+        "svgHeading": "### UIレイアウト ワイヤーフレーム図 (SVG)",
+        "svgNote": "> グリッド・サムゾーン・設計注釈・HUD・ノッチ・ダミーアクターを除いた純粋なUI構成図です。",
+        "svgHiddenNote": "> ※初期非表示の条件付き部品（{{ids}}）は図から除外しています。",
+        "layersHeading": "### 表示レイヤー一覧",
+        "layersTableHeader": "| レイヤーID | 名称 | 表示ステート (`visibleInStates`) | 所属部品 |",
+        "allStates": "全ステート表示",
+        "layerUnassigned": "未指定 (常時表示)",
+        "layerUndefined": "`{{layerId}}` (未定義レイヤー)",
+        "layerSummary": "`{{id}}` ({{name}} / 表示: {{condition}})",
+        "kindZIndex": "- **種別 / zIndex:** `{{type}}` / `zIndex={{zIndex}}`",
+        "anchor": "- **配置アンカー:** `{{anchorKey}}` (起点 `({{x}}, {{y}})`)",
+        "layerLine": "- **表示レイヤー:** {{info}}",
+        "coordsLine": "- **座標:** 相対 `({{rx}}, {{ry}})` → 基準解像度絶対座標 `({{ax}}, {{ay}})`",
+        "sizeShapeLine": "- **サイズ・形状:** 形状=`{{shape}}`, {{size}}, 左利き反転=`{{mirror}}`",
+        "sizeUnspecified": "サイズ未指定",
+        "appearanceLine": "- **外観:** {{parts}}",
+        "annotationLine": "- **設計注釈:** {{annotation}}",
+        "visibleWhenLine": "- **表示条件 (visibleWhen):** `{{expr}}`",
+        "behaviorLine": "- **操作挙動・閾値 (behavior):** {{formatted}}",
+        "actionsHeading": "- **イベント結線 (actions):**",
+        "overridesHeading": "- **状態上書きルール (stateOverrides・上から順に適用):**",
+        "overrideItem": "  {{num}}. 条件 `{{when}}` → `{{patch}}`"
+      },
+      "runtime": {
+        "heading": "## 4. ランタイム評価パイプラインと操作規約",
+        "widgetRefHeading": "### 使用中ウィジェット標準挙動リファレンス",
+        "resolutionTitle": "**毎フレーム／状態変更時の解決順序:**",
+        "resolution1": "   1. 所属レイヤーの `visibleInStates`（設定時）に `state.currentState` が含まれ、かつ部品固有の `visibleWhen`（設定時）が真である場合のみ描画・ヒットテスト対象とする（いずれかを満たさない場合は除外する）。",
+        "resolution2": "   2. 表示対象に対し `stateOverrides` を**ベース定義のコピーに対して非破壊で配列の上から順に適用**する（条件が偽に戻った属性は自動的にベース定義値へ戻る）。",
+        "resolution3Mirror": "   3. `state.leftHanded === true` かつ `mirrorOnLeftHanded === true` なら、左右アンカー入替（`left⇔right`, `middle-left⇔middle-right`, `top-left⇔top-right`、中央系 `center` / `middle-center` / `top-center` は維持）＋ 相対X符号反転（中心基準の点: `x' = -x`、左上基準の矩形: `x' = -(x + w)`）を適用する。",
+        "scaleExcludeFormula": "有効領域（`usableW = realW - osNotch.left - osNotch.right`, `usableH = realH - osNotch.top - osNotch.bottom`）に対する短辺基準スケール（`scale = Math.min(usableW / W, usableH / H)`）および残余セーフエリア（`extraSafe = Math.max(0, (osSafeArea - osNotch) - designSafeArea * scale)`）",
+        "scaleIncludeFormula": "短辺基準スケール（`scale = Math.min(realW / W, realH / H)`）および追加セーフエリア（`extraSafe = Math.max(0, osSafeArea - designSafeArea * scale)`）",
+        "resolutionScale": "   {{num}}. {{formula}}を用い、実機アンカー起点からスケーリング後の絶対座標（`absX = anchorX + x * scale`, `absY = anchorY + y * scale`）へ解決する。",
+        "unitRule": "**ヒット判定拡張量・スワイプ／ドラッグ閾値の単位規約:** 各ウィジェット標準挙動リファレンスに記載するヒット判定拡張量・ドラッグ／スワイプ閾値等のピクセル値はすべて**基準論理解像度上の論理px**であり、実機実行時は `* scale` を乗じて判定する。",
+        "triggerEventWord": "イベント",
+        "dtRule": "**フレームレート非依存性（`dt` 制御）と視覚表現の実装裁量:** 毎フレーム継続発火{{triggerList}}は入力継続中のステート通知として扱い、移動量・旋回量の積分や連射間隔はゲーム側のデルタタイム（`dt`）およびクールダウンで制御する。透過率（`opacity`）・押下アニメーション・`primary` / `contextMode` / `active` の具体的演出など数値を持たない視覚表現は実装先ゲームのデザインシステムに委ねる。",
+        "dslRule": "**条件式DSLの評価規約:** `eval()` / `new Function()` は禁止。サポート演算子は論理（`!`, `&&`, `||`）、括弧（`(...)`）、比較（`==`, `!=`, `>=`, `<=`, `>`, `<`）、変数（`state.*`・予約変数 `state.currentState`・`player.*`、未定義時は `false`）、リテラル（数値・単一/二重引用符文字列 `'...'` / `\"...\"`・`true`/`false`）、組み込み関数（`near(actorType, distancePx)`）に限定する。演算子優先順位は `!` > 比較 > `&&` > `||` とする。",
+        "hitTestTitle": "**マルチタッチ・ヒットテスト順:** Pointer ID ごとに独立して押下状態を追跡し、以下の優先順位で判定する。",
+        "hitTest1": "   1. `zIndex` 降順（値が大きいほど優先）で判定する。",
+        "hitTest2": "   2. 同一 `zIndex` の場合は、コントロール配列の後ろ（描画順で手前）を優先するタイブレーク規則とする。",
+        "exceptionFloating": "浮遊スティックの `touchArea`（`ui_move_stick` かつ `floating: true`）",
+        "exceptionGesture": "全面ジェスチャー領域（`ui_gesture_zone`）",
+        "exceptionJoin": "および",
+        "exceptionNoteFloating": "（`touchArea` 内のすべての通常部品が優先される）",
+        "exceptionLine": "   3. **例外規約:** {{targets}}は、個別ボタン・インベントリスロット等の通常部品よりヒットテスト優先度を下げる{{note}}。",
+        "externalKeysLabel": "外部設定状態（{{keys}}）",
+        "externalFallbackLabel": "画面向き・レイアウト設定",
+        "cancelActiveRule": "**状態遷移時のアクティブ入力キャンセル規約:** 操作中の部品が `visibleWhen == false` またはステート遷移（`state.currentState` の変化）による所属レイヤーの非表示化で非表示になった場合、あるいは {{externalChangeClause}} が切り替わった場合は、即座に該当 Pointer ID の追跡を強制解除し、{{resetClause}}。",
+        "resetStickSlider": "スティック・スライダーはニュートラル値（移動量 `0` / 値 `0`）",
+        "resetStick": "スティックはニュートラル値（移動量 `0`）",
+        "resetSlider": "スライダーはニュートラル値（値 `0`）",
+        "resetHoldButton": "ホールド中ボタンはリリース相当（継続入力停止・`onRelease` 通知）",
+        "resetDefault": "操作中部品はニュートラル／リリース相当をゲーム側へ通知する",
+        "resetJoin": "、",
+        "resetNotify": "{{parts}}をゲーム側へ通知する",
+        "aimOrientationRule": "**移動向きと照準向きの分離:** 移動向き（`angle`）とエイム／視界コーン向き（`aimAngle`）は独立して保持し、照準操作中に移動入力で `aimAngle` を上書きしない。",
+        "cancelCenter": "`cancelMode: \"center\"` は一定時間経過後（`> 220ms`）にデッドゾーン内（`< 16px`）へ戻して離した場合にキャンセル",
+        "cancelZone": "`cancelMode: \"zone\"` は `ui_cancel_zone` 領域内で指を離した場合にキャンセル",
+        "cancelRule": "**キャンセル判定規約:** {{parts}}とする。"
+      },
+      "interface": {
+        "heading": "## 5. ゲーム側インターフェース要件（I/F契約）",
+        "nearHeading": "### 必要な近接センサー要件 (`near`)",
+        "nearUnitRule": "- **距離単位規約:** `near(actorType, distance)` の距離は**基準論理解像度（`{{width}} x {{height}}`）上の論理px**におけるユークリッド距離とする（実ゲームのワールド座標系を用いる場合は、設計ツール基準の近接距離（例: `105px`）に対応するゲーム側インタラクション距離定数へマッピングして判定すること）。",
+        "nearItem": "- 対象 `{{actorType}}` との距離 `{{distancePx}}px` 以内判定（参照元: `{{controlId}}`）",
+        "commandsHeading": "### ゲーム側で実装すべきアクションコマンド",
+        "commandsTableHeader": "| コマンド名 | 発火タイミング | 引数ペイロード（型・値域・座標系） | 備考 |",
+        "customTimingFallback": "定義イベント発火時",
+        "customActionNotes": "カスタムアクション",
+        "triggerTimings": {
+          "onPress": "押下時1回 (`onPress`)",
+          "onHold": "押下中毎フレーム (`onHold`)",
+          "onRelease": "離上時1回 (`onRelease`)",
+          "onTap": "短タップ時1回 (`onTap`)",
+          "onMove": "操作中毎フレーム (`onMove`) + 離上時0復帰1回",
+          "onOuterHold": "閾値超過中毎フレーム (`onOuterHold`)",
+          "onAimRelease": "ドラッグ離上時1回 (`onAimRelease`)",
+          "onLongHoldRelease": "長押し離上時1回 (`onLongHoldRelease`)",
+          "onFlick": "フリック時1回 (`onFlick`)",
+          "onValueChange": "操作中毎フレーム (`onValueChange`) + 離上時 `0.0` 復帰",
+          "onSlideHold": "上スライド中毎フレーム (`onSlideHold`)",
+          "menuItem": "項目選択時1回"
+        },
+        "contractHeading": "### ゲーム → UI 方向のデータ供給契約（SSOT同期）",
+        "contractStateMachine": "- **ステートマシン状態同期（{{stateIds}}）:** UI側の表示切替はゲーム側の現在ステート（初期値: `{{initialStateId}}`）をSSOTとして参照し、`transition_state` 等の遷移リクエスト確定後に最新ステートIDをUIへ反映する。",
+        "contractNear": "- **近接センサー判定結果（`near`）の供給:** ゲーム側ワールドが {{targets}} の成否（`boolean`）を毎フレーム評価し、UIの `visibleWhen` / `stateOverrides` へ供給する。",
+        "contractGameSsot": "- **ゲーム側確定状態（SSOT）のUI反映（{{keyList}}）:** UIからの `toggle_vehicle` / `toggle_pause` 等のリクエストに対してゲーム側が可否判定・確定した最新値を真実のソース（SSOT）としてUI状態へ即時反映する（UI単独で状態を先行確定させない）。",
+        "contractExternalSsot": "- **外部設定状態の同期インターフェース（{{extList}}）:** ゲーム本編外のオプション画面等から変更される状態変数について、初期化時の設定値注入および設定変更時のUI状態同期インターフェース（`setState` 相当）を提供する。",
+        "contractInventoryTitle": "- **`ui_inventory_slots` データ供給（{{maxSlotsList}}）:**",
+        "contractInventory1": "  - スロット配列（各要素: アイテムID・表示ラベル/アイコン・スタック数・クールダウン進捗、配列長 `<= maxSlots`）",
+        "contractInventory2": "  - 選択中スロットインデックス（`selectedSlotIndex: number`、0始まり整数）",
+        "contractHud": "- **`ui_hud` データ供給:** 表示種別（`hudKind`）に応じたプレイヤーHP・残弾・タイマー・ミニマップ座標等の読み取り専用状態。",
+        "contractDynamicLabel": "- **動的ラベル展開用読み取り値:** `player.ammo`, `player.maxAmmo`, `player.ultCharge`, `player.weaponIdx` 等の現在値。"
+      },
+      "acceptance": {
+        "heading": "## 6. 受け入れテスト観点",
+        "untestableHeading": "### ⚠️ 到達不能のためテスト不可（データ要修正）",
+        "hudCheckWithIgnore": "- [ ] 基準解像度 `{{width}}x{{height}}` で全部品がアンカー起点規約通りに配置され、{{ignored}} を除く全部品が `hudClearanceZones` と重ならないこと。",
+        "hudCheckAll": "- [ ] 基準解像度 `{{width}}x{{height}}` で全部品がアンカー起点規約通りに配置され、`hudClearanceZones` と重ならないこと。",
+        "smCheck": "- [ ] ステートマシン遷移: 各状態（{{states}}）への切替時、レイヤーの `visibleInStates` に応じてUI表示が切り替わること。",
+        "layerUnreachable": "- ⚠️ レイヤー `{{id}}` ({{name}}): 参照ステート [{{states}}] は到達不能のためテスト不可・データ要修正",
+        "layerSwitch": "- [ ] レイヤー `{{id}}` ({{name}}): ステート [{{stateList}}] の切替に応じて所属部品の表示・非表示および入力可否が切り替わること。",
+        "layerAllStates": "- [ ] レイヤー `{{id}}` ({{name}}): 全ステート（{{stateList}}）を通じて{{detail}}",
+        "layerAllStatesConditional": "レイヤー有効状態を維持すること（各部品の表示可否は部品固有の `visibleWhen` に従う）。",
+        "layerAllStatesPlain": "表示および入力可能状態を維持すること。",
+        "patchPosSize": "配置座標・サイズ",
+        "patchPos": "配置座標",
+        "patchAppearance": "見た目・ラベル",
+        "patchBehavior": "操作挙動・閾値",
+        "patchActions": "発火アクション",
+        "patchDefault": "指定プロパティ",
+        "listJoin": "・",
+        "visibleWhenCheck": "- [ ] `{{id}}`: 条件 `{{expr}}` の真偽切り替わりで表示・非表示および入力可否が即時切り替わること。",
+        "overrideUnreachable": "- ⚠️ `{{id}}`: 条件 `{{when}}`（{{categories}}上書き）は到達不能のためテスト不可・データ要修正",
+        "overrideCheck": "- [ ] `{{id}}`: 条件 `{{when}}` 成立時に{{categories}}が指定通り上書きされること。",
+        "fullRatioCheck": "- [ ] `{{id}}`: スライダー位置 `fullRatio={{fullRatio}}` 以上で100%出力（FULL状態）になること。",
+        "cancelModeCheck": "- [ ] `{{id}}`: `cancelMode=\"{{cancelMode}}\"` の条件でリリースした際、発射アクションがキャンセルされること。",
+        "menuItemCheck": "- [ ] `{{ctrlId}}` メニュー項目 `{{itemId}}` ({{label}}): 選択により `{{actionType}}`{{targetKey}} が実行され、状態が正しく反映されてメニューが閉じること。",
+        "leftHandedPartial": "- [ ] `state.leftHanded=true` 切替時、`mirrorOnLeftHanded=true` の部品のみ左右反転し、`false` の部品は元の位置を維持すること。",
+        "leftHandedAll": "- [ ] `state.leftHanded=true` 切替時、全部品（`mirrorOnLeftHanded=true`）が左右反転規約通りに反転配置されること。",
+        "orientationSwitch": "- [ ] 画面向き切替（縦／横）時、各アンカー起点への追従再配置によりレイアウト破綻や操作不能が発生しないこと。",
+        "notchExclude": "- [ ] 実機のノッチ／ディスプレイカットアウト領域へ部品本体および `touchArea` が侵入しないこと。",
+        "stickWord": "スティック",
+        "sliderWord": "スライダー",
+        "holdButtonWord": "長押しボタン",
+        "uiPartWord": "UI部品",
+        "neutralReset": "ニュートラル（`0`）",
+        "releaseReset": "リリース（`onRelease`）",
+        "defaultReset": "ニュートラル／リリース相当",
+        "hiddenDuringOp": "- [ ] 異常系（操作中非表示）: {{targetText}}の操作中に `visibleWhen` 条件が偽へ遷移した際、またはステート遷移（`state.currentState` の変化）により所属レイヤーが非表示になった際、入力が張り付かず即座に{{resetText}}扱いとなること。"
+      },
+      "appendix": {
+        "actorsHeading": "## 7. 付録A: 設計ツール用プレビュー／シミュレータ設定（参考）",
+        "actorsNote": "> **注記:** 本セクションの内容は設計ツール上の動作確認用データであり、本番ゲーム側の必須実装要件ではありません。",
+        "actorsSubheading": "### 配置アクター一覧（参考）",
+        "actorsTableHeader": "| ID | 種別 | 名称 | 初期座標 | 表示ステート | 操作対象ステート | プロパティ |",
+        "allStates": "全ステート",
+        "bindingsSubheading": "### プレビュー用コントロール→アクターバインド（参考）",
+        "bindingsTableHeader": "| 部品ID | 名称 | 対象アクターID |",
+        "jsonHeadingWithActors": "## 8. 付録B（.vpad.json）",
+        "jsonHeadingNoActors": "## 7. 付録（.vpad.json）"
+      }
+    },
+    "widgets": {
+      "ui_move_stick": {
+        "title": "移動スティック (`ui_move_stick`)",
+        "rules": {
+          "0": "`floating: true` 時: `behavior.touchArea` 内のタッチ開始座標をスティック中心（原点）として動的に配置し、**スティック中心点（原点）**を `touchArea` 内にクランプする（外周円 `r` 全体ではなく中心点基準）。ドラッグ距離が `r` を超えても原点はタッチ開始位置に固定し（指を追ってスライドするリーシュ追従は行わない）、離上時はニュートラル値（`dx=0, dy=0, mag=0`）を1回通知して初期配置位置へ復帰する。",
+          "1": "`floating: false` 時: `behavior.touchArea` は無視し、初期配置位置のスティック円内（中心距離 `<= r * scale`、ヒット拡張なし）のみタッチ開始を受け付け、初期配置位置を固定原点として中心からの相対ベクトルで入力を算出する。",
+          "2": "**ポインタキャプチャとクランプ:** タッチ開始後は指が `touchArea` やスティック円の外へ出ても離上までポインタを追従（キャプチャ）し、ノブ表示および出力は半径 `r * scale` 上限（`mag = 1.0`）へクランプする。",
+          "3": "`mag` 算出式と `deadzone`: ドラッグ距離 `dist` から正規化大きさ `mag = Math.min(1.0, dist / (r * scale))` を算出する。`deadzone` 既定値: `0.14`（`mag < deadzone` は無入力 `{ dx: 0, dy: 0, mag: 0 }` とする）。`mag >= deadzone` 時は連続リマップを行わず生の `[deadzone, 1.0]` をそのまま通知する（`0.0` 起点が必要な場合はゲーム側で `(mag - deadzone) / (1 - deadzone)` を適用する）。",
+          "4": "**出力ベクトル定義:** `(dx, dy)` は大きさ `mag` を含むベクトル（`dx = mag * cos(angle)`, `dy = mag * sin(angle)`, `sqrt(dx^2 + dy^2) = mag`）とする（単位方向ベクトルではない）。",
+          "5": "`moveMode`: `\"follow_direction\"`（移動と向きを同期・既定）、`\"move_only\"`（移動のみ行い向きを変更しない）、`\"direction_only\"`（移動せず向きのみ変更）。"
+        }
+      },
+      "ui_aim_stick": {
+        "title": "照準スティック (`ui_aim_stick`)",
+        "rules": {
+          "0": "タッチ開始ヒット判定形状は中心距離 `<= r * scale`（拡張なし）とする。タッチ開始後は指がスティック円の外へ出ても離上までポインタを追従（キャプチャ）し、ノブ表示および出力は半径 `r * scale` 上限（`mag = 1.0`）へクランプする。ドラッグ距離 `dist` から正規化大きさ `mag = Math.min(1.0, dist / (r * scale))` を算出し、方向ベクトルで照準向き（`aimAngle`）を更新して `onMove` を発火する（`deadzone` 既定値 `0.14`、`mag >= deadzone` 時は連続リマップせず生の `[deadzone, 1.0]` を通知）。`(dx, dy)` は大きさ `mag` を含むベクトル（`dx = mag * cos(angle)`, `dy = mag * sin(angle)`, `sqrt(dx^2 + dy^2) = mag`）とする。",
+          "1": "**離上・デッドゾーン時の向き保持:** `mag == 0`（デッドゾーン内および離上時）は `aimAngle` を更新せず、直前の向きを保持する（`0 rad` へリセットしない）。",
+          "2": "`outerFireThreshold`（既定 `0.62`）以上倒している間（`mag >= outerFireThreshold`）は、`onOuterHold` を毎フレーム継続発火する。",
+          "3": "`tapAutoAim: true` 時: 短時間かつ微小移動（`< 240ms` かつ `mag < 0.24`）の離上で `onTap`（オートエイム）を発火する。",
+          "4": "`releaseFire: true` 時: 離上時に `mag >= 0.18` で `onAimRelease` を発火する（`cancelMode` 設定時はキャンセル条件を満たさない場合のみ発火）。"
+        }
+      },
+      "ui_button": {
+        "title": "ボタン (`ui_button`)",
+        "rules": {
+          "0": "`onPress` と `onHold` の併用規則: 押下直後に `onPress` を1回発火し、指を離すまで `onHold` を毎フレーム継続発火する。`onRelease` は離上時に毎回発火する。",
+          "1": "`behavior.holdable` 規約: `holdable` は長押し継続操作ボタンであることを示す視覚フィードバック／設計メタフラグであり、`onHold` の発火自体は `actions.onHold` バインディングの有無で決定する（`holdable: false`／未指定でも `actions.onHold` が定義されていれば発火する）。",
+          "2": "**押下中の領域外スライドとヒット判定形状:** 一度押下を開始したポインタは離上まで該当ボタンへロック（キャプチャ）し、領域外へスライドしても押下・ホールドを継続して離上時に `onRelease` を発火する（領域外離上キャンセルは行わない）。ヒット判定形状は `circle` が中心距離 `<= (r + hitSlop) * scale`（既定 `(r + 6) * scale`）、`rect` / `pill` が軸並行矩形 `(w + hitSlop * 2) * scale × (h + hitSlop * 2) * scale`（既定 `(w + 12) * scale × (h + 12) * scale`）とする（`hitSlop` 既定値は `6`）。",
+          "3": "`onTap` 併用時は指移動量がドラッグ閾値（`10px`）未満かつ `tapMaxMs`（既定 `260ms`）以内の離上で `onTap` を1回発火する。",
+          "4": "`appearance.primary: true` は主アクション強調表示、`appearance.contextMode: true` は接近等の文脈変容ハイライト表示を行う（具体的な透過率・アニメーション・演出表現は実装先ゲームのデザインシステムに委ねる）。",
+          "5": "`appearance.annotation` は設計意図メモであり、**実機プレイUI上には描画しない（非表示）**。"
+        }
+      },
+      "ui_slider": {
+        "title": "スライダー (`ui_slider`)",
+        "rules": {
+          "0": "`axis`（既定 `\"x\"`）方向のドラッグ位置から生比率 `rawRatio ∈ [0.0, 1.0]` を算出し、押下中毎フレーム `onValueChange` を通知する。",
+          "1": "`fullRatio`（例: `0.75`）指定時は、`rawRatio >= fullRatio` の領域（右端 `1 - fullRatio` 部分）をすべて `1.0`（FULL出力）へクランプし、`0 <= rawRatio < fullRatio` を `rawRatio / fullRatio` で `0.0..1.0` に正規化する。",
+          "2": "離上時は出力値を `0.0` へ復帰する。`showPedalGlyph: true` はペダル風グリフ装飾を描画する。"
+        }
+      },
+      "ui_shift_slider": {
+        "title": "上スライド切替スライダー (`ui_shift_slider`)",
+        "rules": {
+          "0": "タッチ開始で段階 A となり、押下直後から離上まで `onHold`（A）を毎フレーム継続発火する（`onPress` 定義時は押下直後に1回発火）。",
+          "1": "タッチ開始点からの上方向移動量を部品高さの 1/2（`h / 2`）で正規化した上スライド量 `progress ∈ [0.0, 1.0]` を算出し、`progress >= switchRatio`（既定 `0.5`）の間は段階 B として `onHold` の代わりに `onSlideHold`（B）を毎フレーム継続発火する。下へ戻して閾値を下回ると A へ復帰する。各継続発火のペイロードは `{ value: progress }`。",
+          "2": "タッチ開始位置は問わず必ず A から始まる（B を直接押下して開始することはできない）。これにより「A（例: ブレーキ）で減速してから B（例: 後進）へ移る」順序を操作で強制する。",
+          "3": "離上時は継続発火を停止し、`onRelease` 定義時は1回発火する。ヒット判定は軸並行矩形 `w × h`（`hitSlop` 既定 `0`）。タッチ開始後は領域外へ出ても離上までポインタをキャプチャする。",
+          "4": "`appearance.label` は下段（A）、`appearance.subLabel` は上段（B）のラベルとして表示する。操作中は段階 A を緑、段階 B を琥珀色で強調し、バーを上スライド量に追従させる。"
+        }
+      },
+      "ui_gesture_zone": {
+        "title": "全面ジェスチャー領域 (`ui_gesture_zone`)",
+        "rules": {
+          "0": "他部品のタッチ領域外で機能し、1指でドラッグ移動（`> 90ms`）・フリック（`<= flickMaxMs` 既定 `230ms` かつ `>= flickMinDist` 既定 `34px`）・短タップ（`<= tapMaxMs` 既定 `260ms` かつ `< 18px`）・長押しチャージ離上（`>= holdChargeMs` 既定 `380ms`）を排他判定する。"
+        }
+      },
+      "ui_cancel_zone": {
+        "title": "キャンセル領域 (`ui_cancel_zone`)",
+        "rules": {
+          "0": "`cancelMode: \"zone\"` の照準ドラッグ中にこの領域内（半径 `r + 12px` 以内）へ指を運んで離上した場合、発射アクションをキャンセルする。単体タップの対象にはしない。"
+        }
+      },
+      "ui_menu_button": {
+        "title": "オプションメニューボタン (`ui_menu_button`)",
+        "rules": {
+          "0": "タップ（`onPress` / `open_options_menu`）で `behavior.menuItems` をオーバーレイ展開する。",
+          "1": "メニュー展開中は背景のゲーム操作入力をすべてブロックし、メニュー項目タップ時は該当アクションを実行してメニューを閉じる（項目外タップ時はアクションを実行せず閉じる）。",
+          "2": "`state.paused` との連動: メニュー展開中はゲーム進行を一時停止状態として扱い、`menuItems` 内の `set_state` 等による `state.paused` 明示制御と協調する。"
+        }
+      },
+      "ui_inventory_slots": {
+        "title": "インベントリスロット (`ui_inventory_slots`)",
+        "rules": {
+          "0": "並び方向: `slotLayout`（`\"horizontal\"` 水平 / `\"diagonal\"` 斜め / `\"fan\"` 扇形、既定 `\"horizontal\"`）に従いスロットを配置する。`slotAngle` は `slotLayout` が `\"diagonal\"` または `\"fan\"` の場合のみ適用され、`\"horizontal\"` では無視される。`\"diagonal\"` 配置時は水平バー形状（外枠・クリッピング・スクロール）を保ったまま中心周りに `slotAngle` 度回転させて配置する。",
+          "1": "左利き反転時のスロット順とスワイプ方向: `mirrorOnLeftHanded: true` 指定時、`behavior.mirrorSlotOrder`（既定 `false`）が `false` の場合はコンテナ位置のみ反転し、内部スロットの並び順（0始まり・左→右）および横スワイプ方向は維持する（`mirrorSlotOrder: true` 指定時のみ並び順・スワイプ方向を反転する）。",
+          "2": "内部スロット配置・`maxScrollX` 算出規約（水平配置・すべて基準論理px、`padding = 4`, `slotGap = 4`）: `barHeight = Math.max(32, Math.round(h ?? 52))`、`slotSize = Math.max(24, barHeight - 8)`、`barWidth = Math.max(slotSize + 8, Math.round(w ?? 8 + visibleSlots * slotSize + (visibleSlots - 1) * 4))`、`contentWidth = 8 + maxSlots * slotSize + (maxSlots - 1) * 4`、`maxScrollX = Math.max(0, contentWidth - barWidth)`。各スロット `i`（`0 .. maxSlots - 1`）の左上座標は `(barLeft + 4 + i * (slotSize + 4) - clampedScrollX, barTop + 4)`、サイズは `slotSize × slotSize` とする（`barLeft = absX - barWidth / 2`, `barTop = absY - barHeight / 2`）。",
+          "3": "`visibleSlots < maxSlots` 時: 水平ドラッグ（横スワイプ、移動量 `> 12px`）で連続ピクセルスクロール（`[0, maxScrollX]` クランプ、離上時スナップは任意）を行い、移動量 `<= 12px` の短タップ離上で該当 `slotIndex`（0始まり）の `onTap` を発火する。",
+          "4": "各スロットのタップ判定はコンテナ矩形（`barWidth × barHeight`）内にクリップされた可視領域のみ有効とする。",
+          "5": "空スロットのタップ: アイテム未格納の空スロットタップ時は `onTap` を発火しない（またはゲーム側で無操作として無視する）。"
+        }
+      },
+      "ui_hud": {
+        "title": "HUDウィジェット (`ui_hud`)",
+        "rules": {
+          "0": "情報表示専用の非インタラクティブ部品であり、タップ・ドラッグのヒットテスト対象から除外する。"
+        }
+      }
+    },
+    "actions": {
+      "move": {
+        "timing": "操作中毎フレーム (`onMove`) + 離上時0復帰1回",
+        "payload": "`{ dx: number, dy: number, mag: number }` (`dx, dy ∈ [-1.0, 1.0]`, `mag ∈ [0.0, 1.0]`, Y軸下向き正。`(dx, dy)` は大きさ `mag` を含むベクトル: `dx = mag * cos(angle)`, `dy = mag * sin(angle)`, `sqrt(dx^2 + dy^2) = mag`) + `{ moveMode?: 'follow_direction' | 'move_only' | 'direction_only' }`",
+        "notes": "deadzone未満は `(0,0)`。リマップ不要（必要に応じゲーム側で実施）"
+      },
+      "move_or_steer": {
+        "timing": "操作中毎フレーム (`onMove`) + 離上時0復帰1回",
+        "payload": "`{ dx: number, dy: number, mag: number }` (`dx, dy ∈ [-1.0, 1.0]`, `mag ∈ [0.0, 1.0]`, Y軸下向き正。`(dx, dy)` は大きさ `mag` を含むベクトル: `dx = mag * cos(angle)`, `dy = mag * sin(angle)`, `sqrt(dx^2 + dy^2) = mag`) + `{ moveMode?: MoveStickMode }`",
+        "notes": "徒歩時は移動ベクトル、車両乗車時（`moveMode` 未指定）は `dx` をステアリング入力（`-1.0..1.0`）として解釈。車両乗車時に `moveMode: \"follow_direction\"` 指定時は、倒した方向 `(dx, dy)` を目標進行方向・`mag` を目標スロットル強度として扱い車両向きを追従旋回させる"
+      },
+      "steer_button": {
+        "timing": "押下中毎フレーム (`onHold`)",
+        "payload": "`params.dir?: number` (`-1` 左 / `1` 右) または `{ dx?: number }`",
+        "notes": "ステアリングボタン押下中の操舵入力"
+      },
+      "gas_button": {
+        "timing": "押下中毎フレーム (`onHold`)",
+        "payload": "`なし` (`{}`)",
+        "notes": "車両スロットル `1.0` として扱う"
+      },
+      "reverse_button": {
+        "timing": "押下中毎フレーム (`onHold`)",
+        "payload": "`なし` (`{}`)",
+        "notes": "車両後退スロットル（例: `-0.6`）として扱う"
+      },
+      "analog_throttle": {
+        "timing": "操作中毎フレーム (`onValueChange`) + 離上時 `0.0` 復帰",
+        "payload": "`{ value: number }` (`0.0 .. 1.0`, `fullRatio` 以上は `1.0` クランプ)",
+        "notes": "アナログスロットル出力値"
+      },
+      "brake": {
+        "timing": "押下中毎フレーム (`onHold`)",
+        "payload": "`なし` (`{}`)",
+        "notes": "車両ブレーキ入力（スロットルを `0` に抑制）"
+      },
+      "handbrake": {
+        "timing": "押下中毎フレーム (`onHold`)",
+        "payload": "`なし` (`{}`)",
+        "notes": "車両ハンドブレーキ／ドリフト入力"
+      },
+      "dash_roll": {
+        "timing": "押下時1回 (`onPress`) / 短タップ時1回 (`onTap`)",
+        "payload": "`なし` (`{}`)",
+        "notes": "現在の移動向き方向へ回避ダッシュを実行"
+      },
+      "jump": {
+        "timing": "押下時1回 (`onPress`)",
+        "payload": "`なし` (`{}`)",
+        "notes": "ジャンプアクションを実行"
+      },
+      "toggle_vehicle": {
+        "timing": "押下時1回 (`onPress`)",
+        "payload": "`なし` (`{}`)",
+        "notes": "近接車両への乗車／降車と `state.inVehicle` の切替を実行"
+      },
+      "fire_auto": {
+        "timing": "押下時1回 (`onPress`) / 短タップ時1回 (`onTap`)",
+        "payload": "`なし` (`{}`)",
+        "notes": "最寄りの敵方向へオートエイム射撃を実行"
+      },
+      "fire_manual": {
+        "timing": "押下時1回 (`onPress`) / 閾値超過中毎フレーム (`onOuterHold`) / 離上時1回 (`onAimRelease`)",
+        "payload": "`{ dx?: number, dy?: number, mag?: number }` (未指定時は現在の照準/移動向きを使用)",
+        "notes": "`onOuterHold` 時は `mag >= outerFireThreshold` 中継続通知（連射間隔はゲーム側クールダウンで制御）"
+      },
+      "fire_spread": {
+        "timing": "ドラッグ離上時1回 (`onAimRelease`) / 短タップ時1回 (`onTap`)",
+        "payload": "`{ dx?: number, dy?: number, mag?: number }` (未指定時は現在の照準/移動向きを使用), `params.count?: number` (既定 `3`)",
+        "notes": "扇状拡散弾を発射"
+      },
+      "fire_aoe": {
+        "timing": "ドラッグ離上時1回 (`onAimRelease`) / 短タップ時1回 (`onTap`)",
+        "payload": "`{ dx: number, dy: number, mag: number }` (着弾相対ベクトル)",
+        "notes": "指定地点へ範囲攻撃を発射"
+      },
+      "melee_combo": {
+        "timing": "押下時1回 (`onPress`) / 短タップ時1回 (`onTap`)",
+        "payload": "`なし` (`{}`)",
+        "notes": "近接コンボ攻撃を段階進行で実行"
+      },
+      "charge_shot": {
+        "timing": "長押し離上時1回 (`onLongHoldRelease`)",
+        "payload": "`なし` (`{}`)",
+        "notes": "チャージ完了後の強化射撃を実行"
+      },
+      "ult_burst": {
+        "timing": "ドラッグ離上時1回 (`onAimRelease`) / 短タップ時1回 (`onTap`)",
+        "payload": "`{ dx?: number, dy?: number, mag?: number }` (未指定時は現在の照準/移動向きを使用)",
+        "notes": "必殺ゲージ満タン時に全周囲／指定方向へ必殺技を発動"
+      },
+      "rotate_vision": {
+        "timing": "操作中毎フレーム (`onMove`) + 離上時0復帰1回",
+        "payload": "`{ dx: number, dy: number, mag: number }` (`(dx, dy)` は大きさ `mag` を含むベクトル: `dx = mag * cos(angle)`, `dy = mag * sin(angle)`, `sqrt(dx^2 + dy^2) = mag` / `angle = atan2(dy, dx)`, 単位: ラジアン `[-π, π]`, `0 rad` = 右向き `+X`, 画面座標系時計回り正)",
+        "notes": "視界コーンおよび照準向き `aimAngle` を回転更新（`mag == 0` のデッドゾーン内・離上時は更新せず直前の `aimAngle` を保持）"
+      },
+      "reload": {
+        "timing": "押下時1回 (`onPress`)",
+        "payload": "`なし` (`{}`)",
+        "notes": "弾薬を最大値へリロード"
+      },
+      "heal": {
+        "timing": "押下時1回 (`onPress`)",
+        "payload": "`なし` (`{}`)",
+        "notes": "HPを回復"
+      },
+      "toggle_stealth": {
+        "timing": "押下時1回 (`onPress`)",
+        "payload": "`なし` (`{}`)",
+        "notes": "ステルス状態（`state.stealth`）を反転"
+      },
+      "scan_vision": {
+        "timing": "押下時1回 (`onPress`)",
+        "payload": "`なし` (`{}`)",
+        "notes": "周囲の索敵スキャンを実行"
+      },
+      "turbo_dual": {
+        "timing": "押下中毎フレーム (`onHold`)",
+        "payload": "`なし` (`{}`)",
+        "notes": "移動中はダッシュ加速、停止中は攻撃速度強化として機能"
+      },
+      "cycle_weapon": {
+        "timing": "押下時1回 (`onPress`)",
+        "payload": "`なし` (`{}`)",
+        "notes": "所持武器リストを順送り／逆送り切替"
+      },
+      "select_inventory_slot": {
+        "timing": "スロット短タップ離上時1回 (`onTap`, 移動量 `<= 12px`)",
+        "payload": "`{ slotIndex: number }` (**0始まり**整数, `0 .. maxSlots - 1`)",
+        "notes": "選択中スロットを切り替え"
+      },
+      "horn": {
+        "timing": "押下時1回 (`onPress`)",
+        "payload": "`なし` (`{}`)",
+        "notes": "車両クラクションを鳴動"
+      },
+      "swap_character": {
+        "timing": "押下時1回 (`onPress`)",
+        "payload": "`なし` (`{}`)",
+        "notes": "操作キャラクターを切替"
+      },
+      "interact_or_attack": {
+        "timing": "押下時1回 (`onPress`)",
+        "payload": "`なし` (`{}`)",
+        "notes": "近接対象があればインタラクト、なければ攻撃を実行"
+      },
+      "interact_nearest": {
+        "timing": "押下時1回 (`onPress`)",
+        "payload": "`なし` (`{}`)",
+        "notes": "最寄りのインタラクト対象を操作"
+      },
+      "gather_or_attack": {
+        "timing": "押下時1回 (`onPress`)",
+        "payload": "`なし` (`{}`)",
+        "notes": "資源採取または攻撃を実行"
+      },
+      "toggle_auto": {
+        "timing": "押下時1回 (`onPress`)",
+        "payload": "`なし` (`{}`)",
+        "notes": "オート行動モード（`state.autoMode`）を反転"
+      },
+      "toggle_build_mode": {
+        "timing": "押下時1回 (`onPress`)",
+        "payload": "`なし` (`{}`)",
+        "notes": "建築モード（`state.buildMode`）を反転"
+      },
+      "select_building": {
+        "timing": "押下時1回 (`onPress`)",
+        "payload": "`params.buildingKind?: 'wall' | 'turret'`",
+        "notes": "建築物の種別を選択"
+      },
+      "place_building": {
+        "timing": "押下時1回 (`onPress`)",
+        "payload": "`なし` (`{}`)",
+        "notes": "選択中の建築物を自機前方に配置"
+      },
+      "toggle_pause": {
+        "timing": "押下時1回 (`onPress`)",
+        "payload": "`なし` (`{}`)",
+        "notes": "ポーズ状態（`state.paused`）を反転"
+      },
+      "open_options_menu": {
+        "timing": "押下時1回 (`onPress`)",
+        "payload": "`なし` (`{}`)",
+        "notes": "オプションメニューオーバーレイを展開（展開中は背景入力ブロック）"
+      },
+      "toggle_state": {
+        "timing": "押下／項目選択時1回",
+        "payload": "`params.key: string`",
+        "notes": "指定状態フラグの真偽を反転"
+      },
+      "set_state": {
+        "timing": "押下／項目選択時1回",
+        "payload": "`params: { key: string, value: boolean | number | string }`",
+        "notes": "指定状態キーへ値を直接設定"
+      },
+      "cycle_state": {
+        "timing": "押下／項目選択時1回",
+        "payload": "`params: { key: string, values: (boolean | number | string)[] }`",
+        "notes": "候補リストから次の値へ循環切替"
+      },
+      "transition_state": {
+        "timing": "押下時1回 (`onPress`)",
+        "payload": "`params: { targetStateId?: string, toggleStates?: [string, string] }`",
+        "notes": "ゲーム側へステート遷移リクエストを通知する（UI側で先行遷移せず、ゲーム側が可否確定後に最新ステートIDをUIへ反映するSSOT準拠）。`toggleStates: [A, B]` 指定時は現在ステートが `A` なら `B`、`B` なら `A`（いずれでもない場合は `A`）への遷移リクエストを通知する"
+      }
+    }
+  }
+}

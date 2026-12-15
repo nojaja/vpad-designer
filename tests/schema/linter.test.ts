@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it } from 'vitest';
+import { i18n } from '../../src/i18n/index.ts';
 import { lintProject } from '../../src/schema/linter.ts';
 import { createDefaultControl } from '../../src/schema/presets.ts';
 import type { ControlNode, VPadProject } from '../../src/schema/types.ts';
@@ -83,6 +84,9 @@ function makeButton(id: string, overrides: Partial<ControlNode> = {}): ControlNo
 }
 
 describe('lintProject', () => {
+  beforeEach(() => {
+    void i18n.changeLanguage('ja');
+  });
   it('ルール1: レイヤー条件と矛盾する stateOverrides を unreachable-state-override として検知する', () => {
     const project = createBaseProject();
     project.controls.push(
@@ -526,5 +530,23 @@ describe('lintProject', () => {
 
     const report = lintProject(project);
     expect(report.issues.some((i) => i.ruleId === 'holdable-action-mismatch' && i.controlId === 'shift_1')).toBe(false);
+  });
+
+  it.each([
+    { locale: 'en' as const, expectedSnippet: 'extends outside the canvas.' },
+    { locale: 'ja' as const, expectedSnippet: 'キャンバス外にはみ出しています。' },
+  ])('outputs localized lint messages for locale=$locale', ({ locale, expectedSnippet }) => {
+    const project = createBaseProject();
+    project.controls.push(
+      makeButton('oob_btn', {
+        layer: 'left',
+        transform: { x: -200, y: 0, r: 24 },
+      }),
+    );
+
+    const report = lintProject(project, { locale });
+    const issue = report.issues.find((i) => i.ruleId === 'out-of-bounds' && i.controlId === 'oob_btn');
+    expect(issue).toBeDefined();
+    expect(issue?.message).toContain(expectedSnippet);
   });
 });

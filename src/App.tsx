@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import { parseClientModeFromSearch } from './client/clientConnection.ts';
 import { MobilePreviewPage } from './client/MobilePreviewPage.tsx';
 import { CanvasViewport } from './editor/CanvasViewport.tsx';
@@ -18,6 +19,7 @@ import { TrysteroHostSession } from './sync/trysteroHost.ts';
  * @returns JSX要素
  */
 function EditorHostApp() {
+  const { t } = useTranslation();
   const [shareOpen, setShareOpen] = useState(false);
   const [roomId, setRoomId] = useState<string | null>(null);
   const [peers, setPeers] = useState<ConnectedPeerInfo[]>([]);
@@ -73,13 +75,15 @@ function EditorHostApp() {
     const targetProject = s.lastRunSnapshot ?? s.draftDocument;
     const targetRev = s.lastRunSnapshot ? s.runRevision : 0;
     const sent = hostRef.current.broadcastSnapshot(targetRev, targetProject, s.displayOptions);
-    setToast(sent ? `再送信完了 (v${targetRev})` : 'ペイロードサイズ超過 (256KB上限)');
+    setToast(
+      sent ? { key: 'toast.resendCompleted', params: { rev: targetRev } } : { key: 'toast.payloadSizeExceeded' },
+    );
   };
 
   const handleRegenerateRoom = () => {
     setPeers([]);
     setRoomId(generateRoomId(8));
-    setToast('新しいルームIDを発行しました');
+    setToast({ key: 'toast.roomRegenerated' });
   };
 
   return (
@@ -93,7 +97,7 @@ function EditorHostApp() {
 
       {toastMessage && (
         <div className="fixed bottom-4 left-1/2 z-50 -translate-x-1/2 rounded-md border border-slate-700 bg-slate-900 px-4 py-2 text-xs text-slate-100 shadow-lg">
-          {toastMessage}
+          {toastMessage.params ? t(toastMessage.key, toastMessage.params) : t(toastMessage.key)}
         </div>
       )}
 
@@ -106,7 +110,7 @@ function EditorHostApp() {
           onClose={() => setShareOpen(false)}
           onForceResend={handleForceResend}
           onRegenerateRoom={handleRegenerateRoom}
-          onCopySuccess={() => setToast('クライアントURLをコピーしました')}
+          onCopySuccess={() => setToast({ key: 'toast.clientUrlCopied' })}
         />
       )}
     </div>

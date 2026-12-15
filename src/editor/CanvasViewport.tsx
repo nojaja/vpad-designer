@@ -1,4 +1,5 @@
 import { type DragEvent, type PointerEvent, useEffect, useRef, useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import { saveProjectToFile } from '../io/fileAccess.ts';
 import { InputRouter } from '../runtime/InputRouter.ts';
 import { startRuntimeLoop } from '../runtime/runLoop.ts';
@@ -36,6 +37,7 @@ import {
   normalizeRect,
   resolveEditorControls,
 } from './editorVisibility.ts';
+import { PRESET_LABEL_KEYS } from './presetLabels.ts';
 import { type EditorSelection, type EditorStoreState, useEditorStore } from './store/editorStore.ts';
 
 /**
@@ -194,7 +196,11 @@ function handleModifierShortcut(e: KeyboardEvent, store: EditorStoreState): bool
   if (key === 's') {
     e.preventDefault();
     void saveProjectToFile(store.draftDocument, e.shiftKey).then((res) => {
-      store.setToast(res.ok ? `保存完了: ${res.fileName ?? 'project.vpad.json'}` : `保存中断: ${res.error ?? ''}`);
+      store.setToast(
+        res.ok
+          ? { key: 'toast.saved', params: { fileName: res.fileName ?? 'project.vpad.json' } }
+          : { key: 'toast.saveCancelled', params: { error: res.error ?? '' } },
+      );
     });
     return true;
   }
@@ -249,7 +255,7 @@ function handleEditorCopy(e: ClipboardEvent, store: EditorStoreState): void {
   e.clipboardData?.setData('text/plain', serialized);
   e.preventDefault();
   writeClipboardStorage(serialized);
-  store.setToast(`コピーしました (${payload.items.length}件)`);
+  store.setToast({ key: 'toast.copied', params: { count: payload.items.length } });
 }
 
 /**
@@ -364,6 +370,7 @@ function DeviceToolbar(props: DeviceToolbarProps) {
     onToggleLeftHanded,
     onChangeZoom,
   } = props;
+  const { t } = useTranslation();
   const matchedPreset =
     DEVICE_PRESETS.find((p) => {
       const resolved = resolveOrientedCanvasSize(p.width, p.height, p.orientation, allowOrientationSwitch, orientation);
@@ -372,7 +379,9 @@ function DeviceToolbar(props: DeviceToolbarProps) {
 
   return (
     <div className="flex w-full shrink-0 items-center justify-center gap-2 border-b border-slate-800 bg-slate-900 px-3 py-1.5 text-xs text-slate-200">
-      <span className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">Preview Device:</span>
+      <span className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">
+        {t('canvas.previewDevice')}
+      </span>
       <select
         disabled={isRunning}
         value={matchedPreset}
@@ -382,12 +391,15 @@ function DeviceToolbar(props: DeviceToolbarProps) {
         }}
         className="rounded border border-slate-700 bg-slate-800 px-2 py-0.5 text-xs text-slate-100 disabled:opacity-50"
       >
-        {matchedPreset === 'custom' && <option value="custom">Responsive (Custom)</option>}
-        {DEVICE_PRESETS.map((p) => (
-          <option key={p.id} value={p.id}>
-            {p.label}
-          </option>
-        ))}
+        {matchedPreset === 'custom' && <option value="custom">{t('canvas.customPreset')}</option>}
+        {DEVICE_PRESETS.map((p) => {
+          const key = PRESET_LABEL_KEYS[p.id];
+          return (
+            <option key={p.id} value={p.id}>
+              {key ? t(key) : p.label}
+            </option>
+          );
+        })}
       </select>
 
       <div className="flex items-center gap-1">
@@ -399,7 +411,7 @@ function DeviceToolbar(props: DeviceToolbarProps) {
           max={1920}
           onChange={(e) => onChangeSize(Math.max(240, Number(e.target.value) || width), height)}
           className="w-14 rounded border border-slate-700 bg-slate-800 px-1.5 py-0.5 text-center font-mono text-xs text-slate-100 disabled:opacity-50"
-          title="確認用 幅 (px)"
+          title={t('canvas.widthTitle')}
         />
         <span className="text-slate-500">×</span>
         <input
@@ -410,7 +422,7 @@ function DeviceToolbar(props: DeviceToolbarProps) {
           max={1920}
           onChange={(e) => onChangeSize(width, Math.max(240, Number(e.target.value) || height))}
           className="w-14 rounded border border-slate-700 bg-slate-800 px-1.5 py-0.5 text-center font-mono text-xs text-slate-100 disabled:opacity-50"
-          title="確認用 高さ (px)"
+          title={t('canvas.heightTitle')}
         />
       </div>
 
@@ -418,35 +430,35 @@ function DeviceToolbar(props: DeviceToolbarProps) {
         type="button"
         disabled={isRunning || !allowOrientationSwitch}
         onClick={onToggleOrientation}
-        className="rounded border border-slate-700 bg-slate-800 px-2 py-0.5 text-xs text-sky-300 hover:bg-slate-700 disabled:opacity-50"
-        title={allowOrientationSwitch ? '縦横切り替え (Rotate)' : '縦横切り替え禁止のため向き固定'}
+        className="whitespace-nowrap rounded border border-slate-700 bg-slate-800 px-2 py-0.5 text-xs text-sky-300 hover:bg-slate-700 disabled:opacity-50"
+        title={allowOrientationSwitch ? t('canvas.rotateTitle') : t('canvas.orientationFixedTitle')}
       >
         {allowOrientationSwitch
-          ? `↻ ${orientation === 'portrait' ? '縦' : '横'}`
+          ? `↻ ${orientation === 'portrait' ? t('canvas.portraitShort') : t('canvas.landscapeShort')}`
           : orientation === 'portrait'
-            ? '縦固定'
-            : '横固定'}
+            ? t('canvas.portraitFixed')
+            : t('canvas.landscapeFixed')}
       </button>
 
       <button
         type="button"
         disabled={isRunning}
         onClick={onToggleLeftHanded}
-        className={`rounded border px-2 py-0.5 text-xs transition-colors disabled:opacity-50 ${
+        className={`whitespace-nowrap rounded border px-2 py-0.5 text-xs transition-colors disabled:opacity-50 ${
           leftHanded
             ? 'border-amber-500/70 bg-amber-500/20 text-amber-200'
             : 'border-slate-700 bg-slate-800 text-slate-300 hover:bg-slate-700'
         }`}
-        title="左利き反転プレビュー切替 (initialState.leftHanded)"
+        title={t('canvas.leftHandedTitle')}
       >
-        ⇄ 左利き: {leftHanded ? 'ON' : 'OFF'}
+        ⇄ {t('canvas.leftHanded')}: {leftHanded ? t('common.on') : t('common.off')}
       </button>
 
       <select
         value={zoom}
         onChange={(e) => onChangeZoom(Number(e.target.value))}
         className="rounded border border-slate-700 bg-slate-800 px-1.5 py-0.5 text-xs text-slate-300"
-        title="表示倍率"
+        title={t('canvas.zoomTitle')}
       >
         <option value={0.75}>75%</option>
         <option value={1}>100%</option>
@@ -464,6 +476,7 @@ function DeviceToolbar(props: DeviceToolbarProps) {
  * @returns JSX要素
  */
 export function CanvasViewport() {
+  const { t } = useTranslation();
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const containerRef = useRef<HTMLDivElement | null>(null);
   const dragRef = useRef<EditDragSession | null>(null);
@@ -824,11 +837,11 @@ export function CanvasViewport() {
           <span>{draftDocument.meta.name}</span>
           <span>•</span>
           <span>
-            設計確認用フレーム: {draftDocument.canvas.width}×{draftDocument.canvas.height}
+            {t('canvas.designFrame', { width: draftDocument.canvas.width, height: draftDocument.canvas.height })}
           </span>
           {isRunning && (
             <span className="rounded bg-emerald-500/20 px-2 py-0.5 text-emerald-300">
-              WASD + Pointer Live: {lastLog}
+              {t('canvas.liveLog', { log: lastLog })}
             </span>
           )}
         </div>
