@@ -453,4 +453,61 @@ describe('InputRouter', () => {
     router.pointerUp(3, 720, 320, 75);
     expect(rt.player.weaponIdx).toBe(2);
   });
+  test('ui_shift_slider はタッチで onHold(A)、上スライドで onSlideHold(B) へ切替え、離上で停止する', () => {
+    const project = buildInputProject();
+    project.controls = [
+      {
+        id: 'shift_1',
+        type: 'ui_shift_slider',
+        name: 'BrakeReverse',
+        layer: 'right',
+        transform: { x: -100, y: -100, w: 96, h: 84 },
+        appearance: { shape: 'rect', label: 'ブレーキ', subLabel: '後進' },
+        behavior: { switchRatio: 0.5 },
+        actions: { onHold: { type: 'brake' }, onSlideHold: { type: 'reverse_button' } },
+      },
+    ];
+    const rt = new VPadRuntime(project);
+    const router = new InputRouter(rt);
+
+    // 中心 (660, 340)、h=84 → スライド量 travel = 42px、切替閾値 21px
+    router.pointerDown(1, 660, 360, 0);
+    expect(rt.brakeInput).toBe(true);
+    router.tick(16);
+    expect(rt.brakeInput).toBe(true);
+    expect(rt.throttleInput).toBe(0);
+    expect(router.getVisualState().shiftSliders.get('shift_1')).toEqual({ stage: 'A', progress: 0 });
+
+    // 閾値未満の上スライドでは A のまま
+    router.pointerMove(1, 660, 345, 32);
+    router.tick(32);
+    expect(rt.brakeInput).toBe(true);
+    expect(router.getVisualState().shiftSliders.get('shift_1')?.stage).toBe('A');
+
+    // 閾値以上の上スライドで B に切替
+    router.pointerMove(1, 660, 330, 48);
+    router.tick(48);
+    expect(rt.brakeInput).toBe(false);
+    expect(rt.throttleInput).toBeCloseTo(-0.6, 5);
+    const visB = router.getVisualState().shiftSliders.get('shift_1');
+    expect(visB?.stage).toBe('B');
+    expect(visB?.progress).toBeCloseTo(30 / 42, 5);
+
+    // 上端を超えてもスライド量は 1 にクランプ
+    router.pointerMove(1, 660, 200, 56);
+    expect(router.getVisualState().shiftSliders.get('shift_1')?.progress).toBe(1);
+
+    // 下へ戻すと A に復帰
+    router.pointerMove(1, 660, 358, 64);
+    router.tick(64);
+    expect(rt.brakeInput).toBe(true);
+    expect(router.getVisualState().shiftSliders.get('shift_1')?.stage).toBe('A');
+
+    // 離上で停止し、視覚状態からも除外
+    router.pointerUp(1, 660, 358, 80);
+    router.tick(96);
+    expect(rt.brakeInput).toBe(false);
+    expect(rt.throttleInput).toBe(0);
+    expect(router.getVisualState().shiftSliders.has('shift_1')).toBe(false);
+  });
 });

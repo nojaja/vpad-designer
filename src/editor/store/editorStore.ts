@@ -65,12 +65,15 @@ export interface EditorStoreState {
   selection: EditorSelection;
   activeLayerId: string;
   activePreviewStateId: string;
+  /** プロパティパネルで編集中の Overrides ステートID（空文字は基本設定） */
+  overrideEditStateId: string;
   past: VPadProject[];
   future: VPadProject[];
   toastMessage: string | null;
   loadProject: (project: VPadProject) => void;
   selectLayer: (layerId: string) => void;
   setPreviewStateId: (stateId: string) => void;
+  setOverrideEditStateId: (stateId: string) => void;
   updateStateMachine: (stateMachine: VPadStateMachine | undefined) => void;
   addStateMachineState: (name?: string) => void;
   removeStateMachineState: (stateId: string) => void;
@@ -82,10 +85,12 @@ export interface EditorStoreState {
   updateInitialState: (nextState: Record<string, boolean | number | string>) => void;
   addActor: (type: ActorType, x: number, y: number) => void;
   updateActor: (id: string, patch: Partial<ActorNode>, recordHistory?: boolean) => void;
+  updateActors: (updates: Array<{ id: string; patch: Partial<ActorNode> }>, recordHistory?: boolean) => void;
   deleteActors: (ids: string[]) => void;
   addControl: (type: ControlType, absX: number, absY: number, layer?: ControlLayer) => void;
   changeControlLayer: (id: string, newLayer: ControlLayer) => void;
   updateControl: (id: string, patch: Partial<ControlNode>, recordHistory?: boolean) => void;
+  updateControls: (updates: Array<{ id: string; patch: Partial<ControlNode> }>, recordHistory?: boolean) => void;
   commitHistorySnapshot: (beforeDoc: VPadProject) => void;
   deleteControls: (ids: string[]) => void;
   reorderControl: (id: string, direction: 'up' | 'down') => void;
@@ -99,6 +104,7 @@ export interface EditorStoreState {
   pasteClipboardPayload: (payload: VPadClipboardPayload) => void;
   selectCanvas: () => void;
   selectItem: (kind: 'actor' | 'control', id: string, additive?: boolean) => void;
+  selectItems: (kind: 'actor' | 'control', ids: string[], additive?: boolean) => void;
   undo: () => void;
   redo: () => void;
   toggleDisplayOption: (key: keyof EditorDisplayOptions) => void;
@@ -154,6 +160,26 @@ function commitDraft(state: EditorStoreState, nextDoc: VPadProject, recordHistor
   }
   const nextPast = [...state.past, cloneProject(state.draftDocument)].slice(-MAX_HISTORY);
   return { draftDocument: nextDoc, past: nextPast, future: [] };
+}
+
+/**
+ * 1. 処理名: 一括パッチ適用ヘルパー
+ * 2. 処理概要: ID と部分パッチの組の配列を要素配列へ浅くマージする
+ * 3. 実装理由: 複数コントロール／アクターの一括移動を1回の履歴で反映するため
+ *
+ * @param items 対象要素配列
+ * @param updates ID と部分パッチの組の配列
+ * @returns 更新後の要素配列
+ */
+function applyBatchPatches<T extends { id: string }>(
+  items: T[],
+  updates: Array<{ id: string; patch: Partial<T> }>,
+): T[] {
+  const patchMap = new Map(updates.map((u) => [u.id, u.patch]));
+  return items.map((item) => {
+    const patch = patchMap.get(item.id);
+    return patch ? { ...item, ...patch } : item;
+  });
 }
 
 /**
@@ -342,6 +368,7 @@ export const useEditorStore = create<EditorStoreState>((set, get) => ({
   selection: { kind: 'canvas' },
   activeLayerId: DEFAULT_LAYER_ID,
   activePreviewStateId: '',
+  overrideEditStateId: '',
   past: [],
   future: [],
   toastMessage: null,
@@ -354,6 +381,7 @@ export const useEditorStore = create<EditorStoreState>((set, get) => ({
       selection: { kind: 'canvas' },
       activeLayerId: normalized.layers?.[0]?.id ?? DEFAULT_LAYER_ID,
       activePreviewStateId: normalized.stateMachine?.initialStateId ?? '',
+      overrideEditStateId: '',
       past: [],
       future: [],
     });
@@ -362,6 +390,12 @@ export const useEditorStore = create<EditorStoreState>((set, get) => ({
   selectLayer: (layerId) => set({ activeLayerId: layerId }),
 
   setPreviewStateId: (stateId) => set({ activePreviewStateId: stateId }),
+
+  setOverrideEditStateId: (stateId) =>
+    set((state) => ({
+      overrideEditStateId: stateId,
+      activePreviewStateId: stateId || state.activePreviewStateId,
+    })),
 
   updateStateMachine: (stateMachine) =>
     set((state) => {
@@ -395,7 +429,7 @@ export const useEditorStore = create<EditorStoreState>((set, get) => ({
       const remaining = next.stateMachine.states.filter((s) => s.id !== stateId);
       if (remaining.length === 0) {
         next.stateMachine = undefined;
-        return { ...commitDraft(state, next, true), activePreviewStateId: '' };
+        return { ...commitDraft(state, next, true), activePreviewStateId: '', overrideEditStateId: '' };
       }
       const nextInitial =
         next.stateMachine.initialStateId === stateId ? remaining[0].id : next.stateMachine.initialStateId;
@@ -409,7 +443,11 @@ export const useEditorStore = create<EditorStoreState>((set, get) => ({
         visibleInStates: a.visibleInStates?.filter((id) => id !== stateId),
         controllableInStates: a.controllableInStates?.filter((id) => id !== stateId),
       }));
-      return { ...commitDraft(state, next, true), activePreviewStateId: nextInitial };
+      return {
+        ...commitDraft(state, next, true),
+        activePreviewStateId: nextInitial,
+        overrideEditStateId: state.overrideEditStateId === stateId ? '' : state.overrideEditStateId,
+      };
     }),
 
   addLayer: (name) =>
@@ -486,6 +524,14 @@ export const useEditorStore = create<EditorStoreState>((set, get) => ({
       return commitDraft(state, next, recordHistory);
     }),
 
+  updateActors: (updates, recordHistory = true) =>
+    set((state) => {
+      if (updates.length === 0) return {};
+      const next = cloneProject(state.draftDocument);
+      next.actors = applyBatchPatches(next.actors, updates);
+      return commitDraft(state, next, recordHistory);
+    }),
+
   deleteActors: (ids) =>
     set((state) => {
       const idSet = new Set(ids);
@@ -545,6 +591,14 @@ export const useEditorStore = create<EditorStoreState>((set, get) => ({
     set((state) => {
       const next = cloneProject(state.draftDocument);
       next.controls = next.controls.map((c) => (c.id === id ? { ...c, ...patch } : c));
+      return commitDraft(state, next, recordHistory);
+    }),
+
+  updateControls: (updates, recordHistory = true) =>
+    set((state) => {
+      if (updates.length === 0) return {};
+      const next = cloneProject(state.draftDocument);
+      next.controls = applyBatchPatches(next.controls, updates);
       return commitDraft(state, next, recordHistory);
     }),
 
@@ -671,6 +725,13 @@ export const useEditorStore = create<EditorStoreState>((set, get) => ({
       const exists = state.selection.ids.includes(id);
       const ids = exists ? state.selection.ids.filter((item) => item !== id) : [...state.selection.ids, id];
       return { selection: ids.length > 0 ? { kind, ids } : { kind: 'canvas' } };
+    }),
+
+  selectItems: (kind, ids, additive = false) =>
+    set((state) => {
+      const base = additive && state.selection.kind === kind ? state.selection.ids : [];
+      const merged = [...base, ...ids.filter((id) => !base.includes(id))];
+      return { selection: merged.length > 0 ? { kind, ids: merged } : { kind: 'canvas' } };
     }),
 
   undo: () =>

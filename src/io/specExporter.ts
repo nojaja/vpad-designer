@@ -892,7 +892,7 @@ interface RuntimeFeatureFlags {
   hasHoldButton: boolean;
 }
 
-const CONTINUOUS_TRIGGERS = ['onHold', 'onMove', 'onOuterHold', 'onValueChange'] as const;
+const CONTINUOUS_TRIGGERS = ['onHold', 'onSlideHold', 'onMove', 'onOuterHold', 'onValueChange'] as const;
 
 /**
  * 1. 処理名: 使用中継続発火トリガー収集ヘルパー
@@ -1179,6 +1179,7 @@ const ACTION_TRIGGER_TIMING_MAP: Record<string, string> = {
   onLongHoldRelease: '長押し離上時1回 (`onLongHoldRelease`)',
   onFlick: 'フリック時1回 (`onFlick`)',
   onValueChange: '操作中毎フレーム (`onValueChange`) + 離上時 `0.0` 復帰',
+  onSlideHold: '上スライド中毎フレーム (`onSlideHold`)',
   menuItem: '項目選択時1回',
 };
 

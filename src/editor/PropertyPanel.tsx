@@ -1,7 +1,7 @@
-import type { ReactNode } from 'react';
 import { computeInventoryBarWidth } from '../schema/layout.ts';
 import { createDefaultLayers, DEFAULT_LAYER_ID, DEVICE_PRESETS } from '../schema/presets.ts';
 import type {
+  ActionBinding,
   ActionTrigger,
   ActionType,
   ActorNode,
@@ -9,12 +9,25 @@ import type {
   ControlLayer,
   ControlNode,
   ControlType,
-  HudWidgetKind,
   InventorySlotLayoutMode,
-  MoveStickMode,
   UILayer,
 } from '../schema/types.ts';
+import {
+  BoundCheckbox,
+  BoundColorInput,
+  BoundNumberInput,
+  type BoundOption,
+  BoundSelect,
+  BoundTextInput,
+  createPropertyBinder,
+  Field,
+  INPUT_CLS,
+  type PropertyBinder,
+} from './BoundFields.tsx';
+import { CommitInput } from './CommitInput.tsx';
 import { computeSafeAreaFitTransform, resolveOrientedCanvasSize } from './canvasGeometry.ts';
+import { parseNumberCommit } from './commitValue.ts';
+import { getOverrideEditableStates, resolveOverrideTargetStateId } from './stateOverrideEditing.ts';
 import { useEditorStore } from './store/editorStore.ts';
 
 const ACTOR_TYPE_LABELS: Record<ActorType, string> = {
@@ -31,6 +44,7 @@ const CONTROL_TYPE_LABELS: Record<ControlType, string> = {
   ui_aim_stick: 'エイム／スキルスティック',
   ui_button: 'アクションボタン',
   ui_slider: 'アナログスライダー',
+  ui_shift_slider: '上スライド切替スライダー',
   ui_gesture_zone: '全面ジェスチャー領域',
   ui_cancel_zone: 'キャンセル領域',
   ui_menu_button: 'オプションメニューボタン',
@@ -91,35 +105,26 @@ const ACTION_TRIGGERS: Array<{ key: ActionTrigger; label: string }> = [
   { key: 'onTap', label: 'onTap (タップ)' },
 ];
 
-const INPUT_CLS =
-  'w-full rounded border border-slate-700 bg-slate-800 px-2 py-1 text-xs text-slate-100 focus:border-blue-500 focus:outline-none';
+const SHIFT_SLIDER_TRIGGERS: Array<{ key: ActionTrigger; label: string }> = [
+  { key: 'onHold', label: 'onHold (A: タッチ中継続)' },
+  { key: 'onSlideHold', label: 'onSlideHold (B: 上スライド中継続)' },
+  { key: 'onPress', label: 'onPress (押下)' },
+  { key: 'onRelease', label: 'onRelease (離上)' },
+];
 
 /**
- * 1. 処理名: Field プロパティ型
- * 2. 処理概要: フォームラベル文字列と子要素を定義する
- * 3. 実装理由: JSDocパラメータ検証を簡潔に保つため
- */
-interface FieldProps {
-  label: string;
-  children: ReactNode;
-}
-
-/**
- * 1. 処理名: ラベル付きフィールドラッパー
- * 2. 処理概要: ラベル文字列と入力コントロールを縦積みで配置する
- * 3. 実装理由: フォーム記述を簡潔にしつつ Biome a11y 警告を回避するため
+ * 1. 処理名: 部品種別別アクショントリガー一覧取得
+ * 2. 処理概要: 上スライド切替スライダーは A/B 2段の継続トリガーを、その他の部品は標準トリガーを返す
+ * 3. 実装理由: onSlideHold を持つ部品でのみ B 側アクションをプロパティパネルから結線できるようにするため
  *
- * @param props ラベル文字列と子要素
- * @returns JSX要素
+ * @param type コントロール種別
+ * @returns 表示するトリガー定義一覧
  */
-function Field(props: FieldProps) {
-  return (
-    <div className="block">
-      <div className="mb-1 block text-[11px] text-slate-400">{props.label}</div>
-      {props.children}
-    </div>
-  );
+function getActionTriggers(type: ControlType): Array<{ key: ActionTrigger; label: string }> {
+  return type === 'ui_shift_slider' ? SHIFT_SLIDER_TRIGGERS : ACTION_TRIGGERS;
 }
+
+const INHERIT_ACTION = '__inherit__';
 
 /**
  * 1. 処理名: キャンバス設定インスペクタ
@@ -253,19 +258,19 @@ function CanvasInspector() {
 
       <div className="grid grid-cols-2 gap-2">
         <Field label="Width (px)">
-          <input
+          <CommitInput
             type="number"
             className={INPUT_CLS}
             value={canvas.width}
-            onChange={(e) => applyCanvasDimensions(Math.max(200, Number(e.target.value) || 390), canvas.height)}
+            onCommit={(raw) => applyCanvasDimensions(Math.max(200, Number(raw) || 390), canvas.height)}
           />
         </Field>
         <Field label="Height (px)">
-          <input
+          <CommitInput
             type="number"
             className={INPUT_CLS}
             value={canvas.height}
-            onChange={(e) => applyCanvasDimensions(canvas.width, Math.max(200, Number(e.target.value) || 440))}
+            onCommit={(raw) => applyCanvasDimensions(canvas.width, Math.max(200, Number(raw) || 440))}
           />
         </Field>
       </div>
@@ -366,6 +371,10 @@ function ActorStateSettings(props: ActorInspectorProps) {
  * @returns JSX要素
  */
 function ActorInspector(props: ActorInspectorProps) {
+  const commitActorNumber = (raw: string, apply: (n: number) => void) => {
+    const result = parseNumberCommit(raw, { overrideMode: false });
+    if (result.kind === 'set') apply(result.value);
+  };
   const { actor } = props;
   const updateActor = useEditorStore((s) => s.updateActor);
 
@@ -376,45 +385,49 @@ function ActorInspector(props: ActorInspectorProps) {
       </div>
       <h3 className="text-xs font-semibold text-slate-200">Actor: {actor.name}</h3>
       <Field label="名前">
-        <input
+        <CommitInput
           className={INPUT_CLS}
           value={actor.name}
-          onChange={(e) => updateActor(actor.id, { name: e.target.value })}
+          onCommit={(raw) => updateActor(actor.id, { name: raw })}
         />
       </Field>
       <div className="grid grid-cols-2 gap-2">
         <Field label="X">
-          <input
+          <CommitInput
             type="number"
             className={INPUT_CLS}
             value={actor.x}
-            onChange={(e) => updateActor(actor.id, { x: Number(e.target.value) })}
+            onCommit={(raw) => commitActorNumber(raw, (n) => updateActor(actor.id, { x: n }))}
           />
         </Field>
         <Field label="Y">
-          <input
+          <CommitInput
             type="number"
             className={INPUT_CLS}
             value={actor.y}
-            onChange={(e) => updateActor(actor.id, { y: Number(e.target.value) })}
+            onCommit={(raw) => commitActorNumber(raw, (n) => updateActor(actor.id, { y: n }))}
           />
         </Field>
       </div>
       <div className="grid grid-cols-2 gap-2">
         <Field label="Speed">
-          <input
+          <CommitInput
             type="number"
             className={INPUT_CLS}
             value={actor.props.speed ?? 180}
-            onChange={(e) => updateActor(actor.id, { props: { ...actor.props, speed: Number(e.target.value) } })}
+            onCommit={(raw) =>
+              commitActorNumber(raw, (n) => updateActor(actor.id, { props: { ...actor.props, speed: n } }))
+            }
           />
         </Field>
         <Field label="Max HP">
-          <input
+          <CommitInput
             type="number"
             className={INPUT_CLS}
             value={actor.props.maxHp ?? 100}
-            onChange={(e) => updateActor(actor.id, { props: { ...actor.props, maxHp: Number(e.target.value) } })}
+            onCommit={(raw) =>
+              commitActorNumber(raw, (n) => updateActor(actor.id, { props: { ...actor.props, maxHp: n } }))
+            }
           />
         </Field>
       </div>
@@ -526,15 +539,15 @@ function InventoryBehaviorEditor(props: InventoryBehaviorEditorProps) {
     <div className="space-y-2">
       <div className="grid grid-cols-2 gap-2">
         <Field label="表示スロット数">
-          <input
+          <CommitInput
             type="number"
             min={1}
             max={12}
             className={INPUT_CLS}
             value={beh.visibleSlots ?? 4}
-            onChange={(e) => {
+            onCommit={(raw) => {
               const maxSlots = Math.max(1, Math.round(beh.maxSlots ?? 6));
-              const nextVisible = Math.max(1, Math.min(maxSlots, Math.round(Number(e.target.value) || 1)));
+              const nextVisible = Math.max(1, Math.min(maxSlots, Math.round(Number(raw) || 1)));
               const nextW = computeInventoryBarWidth(nextVisible, control.transform.h ?? 52);
               onUpdateControl(control.id, {
                 behavior: { ...beh, visibleSlots: nextVisible },
@@ -544,14 +557,14 @@ function InventoryBehaviorEditor(props: InventoryBehaviorEditorProps) {
           />
         </Field>
         <Field label="最大スロット数">
-          <input
+          <CommitInput
             type="number"
             min={1}
             max={12}
             className={INPUT_CLS}
             value={beh.maxSlots ?? 6}
-            onChange={(e) => {
-              const nextMax = Math.max(1, Math.min(12, Math.round(Number(e.target.value) || 1)));
+            onCommit={(raw) => {
+              const nextMax = Math.max(1, Math.min(12, Math.round(Number(raw) || 1)));
               const nextVisible = Math.max(1, Math.min(nextMax, Math.round(beh.visibleSlots ?? 4)));
               const nextW = computeInventoryBarWidth(nextVisible, control.transform.h ?? 52);
               onUpdateControl(control.id, {
@@ -565,14 +578,14 @@ function InventoryBehaviorEditor(props: InventoryBehaviorEditorProps) {
 
       <div className="grid grid-cols-2 gap-2">
         <Field label="全体幅 (W px)">
-          <input
+          <CommitInput
             type="number"
             min={32}
             max={760}
             className={INPUT_CLS}
             value={control.transform.w ?? computeInventoryBarWidth(beh.visibleSlots ?? 4, control.transform.h ?? 52)}
-            onChange={(e) => {
-              const nextW = Math.max(32, Math.round(Number(e.target.value) || 32));
+            onCommit={(raw) => {
+              const nextW = Math.max(32, Math.round(Number(raw) || 32));
               onUpdateControl(control.id, {
                 transform: { ...control.transform, w: nextW },
               });
@@ -580,14 +593,14 @@ function InventoryBehaviorEditor(props: InventoryBehaviorEditorProps) {
           />
         </Field>
         <Field label="全体高さ / スロット基準 (H px)">
-          <input
+          <CommitInput
             type="number"
             min={32}
             max={140}
             className={INPUT_CLS}
             value={control.transform.h ?? 52}
-            onChange={(e) => {
-              const nextH = Math.max(32, Math.min(140, Math.round(Number(e.target.value) || 52)));
+            onCommit={(raw) => {
+              const nextH = Math.max(32, Math.min(140, Math.round(Number(raw) || 52)));
               const nextW = computeInventoryBarWidth(beh.visibleSlots ?? 4, nextH);
               onUpdateControl(control.id, {
                 transform: { ...control.transform, h: nextH, w: nextW },
@@ -623,12 +636,12 @@ function InventoryBehaviorEditor(props: InventoryBehaviorEditorProps) {
 
       {slotLayout === 'diagonal' && (
         <Field label="斜め角度 (度)">
-          <input
+          <CommitInput
             type="number"
             step="5"
             className={INPUT_CLS}
             value={beh.slotAngle ?? -30}
-            onChange={(e) => onPatchBehavior({ slotAngle: Number(e.target.value) || 0 })}
+            onCommit={(raw) => onPatchBehavior({ slotAngle: Number(raw) || 0 })}
           />
         </Field>
       )}
@@ -636,31 +649,31 @@ function InventoryBehaviorEditor(props: InventoryBehaviorEditorProps) {
       {slotLayout === 'fan' && (
         <div className="grid grid-cols-3 gap-1.5">
           <Field label="半径 (px)">
-            <input
+            <CommitInput
               type="number"
               min={24}
               max={300}
               className={INPUT_CLS}
               value={beh.fanRadius ?? 92}
-              onChange={(e) => onPatchBehavior({ fanRadius: Math.max(24, Number(e.target.value) || 92) })}
+              onCommit={(raw) => onPatchBehavior({ fanRadius: Math.max(24, Number(raw) || 92) })}
             />
           </Field>
           <Field label="開始角 (度)">
-            <input
+            <CommitInput
               type="number"
               step="5"
               className={INPUT_CLS}
               value={beh.fanStartAngle ?? -150}
-              onChange={(e) => onPatchBehavior({ fanStartAngle: Number(e.target.value) || 0 })}
+              onCommit={(raw) => onPatchBehavior({ fanStartAngle: Number(raw) || 0 })}
             />
           </Field>
           <Field label="展開角 (度)">
-            <input
+            <CommitInput
               type="number"
               step="5"
               className={INPUT_CLS}
               value={beh.fanSweepAngle ?? 90}
-              onChange={(e) => onPatchBehavior({ fanSweepAngle: Number(e.target.value) || 0 })}
+              onCommit={(raw) => onPatchBehavior({ fanSweepAngle: Number(raw) || 0 })}
             />
           </Field>
         </div>
@@ -681,56 +694,70 @@ interface ControlInspectorProps {
 }
 
 /**
- * 1. 処理名: コントローラUI部品インスペクタ
- * 2. 処理概要: Transform / Appearance / Behavior / Actions / stateOverrides を直接編集する
- * 3. 実装理由: 全12種サンプルの改造や独自コントローラー設計をノーコードで行うため
- *
- * @param props 選択中コントロール・アクター一覧・レイヤー一覧を含むプロパティ
- * @returns JSX要素
- */
-/**
  * 1. 処理名: ControlActionFields プロパティ型
- * 2. 処理概要: アクション編集セクションに必要なコントロールと更新関数を定義する
+ * 2. 処理概要: アクション編集セクションに必要なコントロールとバインダーを定義する
  * 3. 実装理由: JSDocおよび複雑度要件を満たしつつアクションUIを分離するため
  */
 interface ControlActionFieldsProps {
   control: ControlNode;
-  updateControl: (id: string, patch: Partial<ControlNode>) => void;
+  binder: PropertyBinder;
+}
+
+/**
+ * 1. 処理名: アクショントリガー選択値解決
+ * 2. 処理概要: 上書き編集時は上書き値（未設定は継承、null は「なし」）、基本設定時は基本値から select の値を求める
+ * 3. 実装理由: ControlActionFields の認知的複雑度を抑えるため
+ *
+ * @param binder プロパティバインダー
+ * @param path アクションのドットパス
+ * @returns select の値
+ */
+function resolveActionSelectValue(binder: PropertyBinder, path: string): string {
+  const raw = binder.stateId ? binder.current(path) : binder.base(path);
+  if (binder.stateId && raw === undefined) return INHERIT_ACTION;
+  return (raw as ActionBinding | null | undefined)?.type ?? '';
 }
 
 /**
  * 1. 処理名: コントロールアクション設定セクション
- * 2. 処理概要: トリガーごとのアクション種別および transition_state の遷移先ステートを編集する
- * 3. 実装理由: ステートマシン遷移を含むアクション結線をプロパティパネルから設定可能にするため
+ * 2. 処理概要: トリガーごとのアクション種別および transition_state の遷移先ステートを編集する（Overrides 編集対応）
+ * 3. 実装理由: ステートマシン遷移を含むアクション結線をプロパティパネルからステート別にも設定可能にするため
  *
  * @param props ControlActionFieldsProps
  * @returns JSX要素
  */
 function ControlActionFields(props: ControlActionFieldsProps) {
-  const { control, updateControl } = props;
+  const { control, binder } = props;
   const stateMachine = useEditorStore((s) => s.draftDocument.stateMachine);
+  const overrideMode = Boolean(binder.stateId);
 
   return (
     <section className="space-y-2 border-b border-slate-800 pb-3">
       <div className="text-[10px] font-semibold uppercase text-slate-500">Actions</div>
-      {ACTION_TRIGGERS.map(({ key: trigger, label }) => {
-        const binding = control.actions[trigger];
-        const targetStateId = typeof binding?.params?.targetStateId === 'string' ? binding.params.targetStateId : '';
+      {getActionTriggers(control.type).map(({ key: trigger, label }) => {
+        const path = `actions.${trigger}`;
+        const baseBinding = binder.base(path) as ActionBinding | undefined;
+        const current = binder.current(path) as ActionBinding | null | undefined;
+        const effective = overrideMode && current !== undefined ? current : baseBinding;
+        const targetStateId =
+          typeof effective?.params?.targetStateId === 'string' ? effective.params.targetStateId : '';
         return (
           <Field key={trigger} label={label}>
             <select
               className={INPUT_CLS}
-              value={binding?.type ?? ''}
+              value={resolveActionSelectValue(binder, path)}
               onChange={(e) => {
-                const nextActions = { ...control.actions };
-                if (e.target.value) {
-                  nextActions[trigger] = { type: e.target.value as ActionType };
-                } else {
-                  delete nextActions[trigger];
-                }
-                updateControl(control.id, { actions: nextActions });
+                const next = e.target.value;
+                if (next === INHERIT_ACTION) binder.commitMany({ [path]: undefined });
+                else if (next) binder.commitMany({ [path]: { type: next as ActionType } });
+                else binder.commitMany({ [path]: overrideMode ? null : undefined });
               }}
             >
+              {overrideMode && (
+                <option value={INHERIT_ACTION}>
+                  基本設定を使用（{baseBinding ? ACTION_TYPE_LABELS[baseBinding.type] : 'なし'}）
+                </option>
+              )}
               <option value="">(なし)</option>
               {ACTION_TYPES.map((at) => (
                 <option key={at} value={at}>
@@ -738,17 +765,15 @@ function ControlActionFields(props: ControlActionFieldsProps) {
                 </option>
               ))}
             </select>
-            {binding?.type === 'transition_state' && stateMachine && stateMachine.states.length > 0 && (
+            {effective?.type === 'transition_state' && stateMachine && stateMachine.states.length > 0 && (
               <select
                 className={`${INPUT_CLS} mt-1`}
                 value={targetStateId}
-                onChange={(e) => {
-                  const nextActions = {
-                    ...control.actions,
-                    [trigger]: { type: 'transition_state' as ActionType, params: { targetStateId: e.target.value } },
-                  };
-                  updateControl(control.id, { actions: nextActions });
-                }}
+                onChange={(e) =>
+                  binder.commitMany({
+                    [path]: { type: 'transition_state' as ActionType, params: { targetStateId: e.target.value } },
+                  })
+                }
               >
                 <option value="">遷移先ステートを選択...</option>
                 {stateMachine.states.map((st) => (
@@ -767,187 +792,215 @@ function ControlActionFields(props: ControlActionFieldsProps) {
 
 /**
  * 1. 処理名: z-index・前後移動フィールドプロパティ型
- * 2. 処理概要: コントロールの zIndex 数値変更と最前面・最背面移動のコールバックを定義する
+ * 2. 処理概要: zIndex のバインダーと最前面・最背面移動のコールバックを定義する
  * 3. 実装理由: ControlInspector の認知的複雑度を低く保つため
  */
 interface ZIndexFieldProps {
-  zIndex: number;
-  onChangeZIndex: (next: number) => void;
+  binder: PropertyBinder;
   onBringToFront: () => void;
   onSendToBack: () => void;
 }
 
 /**
  * 1. 処理名: z-index・前後移動フィールドコンポーネント
- * 2. 処理概要: z-index の直接数値入力と「最前面へ」「最背面へ」ボタンを描画する
+ * 2. 処理概要: z-index の直接数値入力と（基本設定時のみ）「最前面へ」「最背面へ」ボタンを描画する
  * 3. 実装理由: すべての部品で重なり順を数値とワンクリック操作の両方から調整できるようにするため
  *
  * @param props ZIndexFieldProps
  * @returns JSX要素
  */
 function ZIndexField(props: ZIndexFieldProps) {
-  const { zIndex, onChangeZIndex, onBringToFront, onSendToBack } = props;
+  const { binder, onBringToFront, onSendToBack } = props;
   return (
     <Field label="z-index（重なり順）">
       <div className="flex items-center gap-1">
-        <input
-          type="number"
-          className={INPUT_CLS}
-          value={zIndex}
-          onChange={(e) => {
-            const parsed = Number(e.target.value);
-            onChangeZIndex(Number.isFinite(parsed) ? Math.round(parsed) : 0);
-          }}
-        />
-        <button
-          type="button"
-          onClick={onBringToFront}
-          className="shrink-0 rounded border border-slate-700 bg-slate-800 px-2 py-1 text-[10px] text-slate-200 hover:border-sky-500 hover:text-white"
-          title="他のすべての部品より手前へ移動"
-        >
-          最前面へ
-        </button>
-        <button
-          type="button"
-          onClick={onSendToBack}
-          className="shrink-0 rounded border border-slate-700 bg-slate-800 px-2 py-1 text-[10px] text-slate-200 hover:border-sky-500 hover:text-white"
-          title="他のすべての部品より奥へ移動"
-        >
-          最背面へ
-        </button>
+        <BoundNumberInput binder={binder} path="zIndex" fallback={0} normalize={Math.round} />
+        {!binder.stateId && (
+          <>
+            <button
+              type="button"
+              onClick={onBringToFront}
+              className="shrink-0 rounded border border-slate-700 bg-slate-800 px-2 py-1 text-[10px] text-slate-200 hover:border-sky-500 hover:text-white"
+              title="他のすべての部品より手前へ移動"
+            >
+              最前面へ
+            </button>
+            <button
+              type="button"
+              onClick={onSendToBack}
+              className="shrink-0 rounded border border-slate-700 bg-slate-800 px-2 py-1 text-[10px] text-slate-200 hover:border-sky-500 hover:text-white"
+              title="他のすべての部品より奥へ移動"
+            >
+              最背面へ
+            </button>
+          </>
+        )}
       </div>
     </Field>
   );
 }
 
 /**
- * 1. 処理名: コントロールインスペクタ
- * 2. 処理概要: 選択中の ControlNode の配置アンカー・所属レイヤー・座標・外観・挙動・アクション・オーバーライドを編集する
- * 3. 実装理由: 部品の全プロパティを右ペインから型安全に編集できるようにするため
+ * 1. 処理名: Overrides ステート選択プロパティ型
+ * 2. 処理概要: 上書き編集可能なステートID一覧・現在値・変更コールバックを受け取る
+ * 3. 実装理由: OverrideStatePicker の引数を型で明示するため
+ */
+interface OverrideStatePickerProps {
+  stateIds: string[];
+  value: string;
+  onChange: (stateId: string) => void;
+}
+
+/**
+ * 1. 処理名: Overrides ステート選択プルダウン
+ * 2. 処理概要: 「基本設定」または所属レイヤーの表示ステートから編集対象を選択する
+ * 3. 実装理由: 複数ステートで表示される部品のステート別上書きプロパティを編集できるようにするため
  *
- * @param props ControlInspectorProps
+ * @param props OverrideStatePickerProps
  * @returns JSX要素
  */
-function ControlInspector(props: ControlInspectorProps) {
-  const { control, actors, layers } = props;
+function OverrideStatePicker(props: OverrideStatePickerProps) {
+  const { stateIds, value, onChange } = props;
+  const states = useEditorStore((s) => s.draftDocument.stateMachine?.states ?? []);
+  const nameOf = (id: string) => states.find((st) => st.id === id)?.name ?? id;
+  return (
+    <Field label="Overrides">
+      <select
+        className={value ? `${INPUT_CLS} border-amber-500/80 text-amber-100` : INPUT_CLS}
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+      >
+        <option value="">基本設定</option>
+        {stateIds.map((id) => (
+          <option key={id} value={id}>
+            {nameOf(id)} ({id})
+          </option>
+        ))}
+      </select>
+      {value && (
+        <div className="mt-1 rounded border border-amber-500/40 bg-amber-500/10 px-2 py-1 text-[10px] text-amber-200">
+          ステート「{nameOf(value)}
+          」用の上書き値を編集中です。空欄（基本設定を使用）の項目は基本設定の値が適用されます。
+        </div>
+      )}
+    </Field>
+  );
+}
+
+/**
+ * 1. 処理名: 基本設定専用注記
+ * 2. 処理概要: Overrides 編集中に上書き対象外の項目であることを示す注記を表示する
+ * 3. 実装理由: ステート別に上書きできない項目をユーザーへ明示するため
+ *
+ * @returns JSX要素
+ */
+function BaseOnlyNote() {
+  return <div className="text-[10px] text-slate-500">この項目は「基本設定」でのみ編集できます。</div>;
+}
+
+/**
+ * 1. 処理名: Layer & Transform セクションプロパティ型
+ * 2. 処理概要: 対象コントロール・バインダー・レイヤー一覧・Overrides 対象ステートを受け取る
+ * 3. 実装理由: ControlInspector の認知的複雑度を抑えるため
+ */
+interface LayerTransformSectionProps {
+  control: ControlNode;
+  binder: PropertyBinder;
+  layers: UILayer[];
+  overrideStateIds: string[];
+}
+
+/**
+ * 1. 処理名: Layer & Transform セクション
+ * 2. 処理概要: 所属レイヤー・Overrides 選択・配置起点・z-index・座標・サイズ・左利き反転を編集する
+ * 3. 実装理由: 部品の配置関連プロパティを基本設定／ステート上書きの両方で編集するため
+ *
+ * @param props LayerTransformSectionProps
+ * @returns JSX要素
+ */
+function LayerTransformSection(props: LayerTransformSectionProps) {
+  const { control, binder, layers, overrideStateIds } = props;
   const updateControl = useEditorStore((s) => s.updateControl);
   const changeControlLayer = useEditorStore((s) => s.changeControlLayer);
   const changeControlLayerId = useEditorStore((s) => s.changeControlLayerId);
   const bringControlToFront = useEditorStore((s) => s.bringControlToFront);
   const sendControlToBack = useEditorStore((s) => s.sendControlToBack);
+  const setOverrideEditStateId = useEditorStore((s) => s.setOverrideEditStateId);
   const canvas = useEditorStore((s) => s.draftDocument.canvas);
-  const t = control.transform;
-  const app = control.appearance;
-  const beh = control.behavior ?? {};
+  const overrideMode = Boolean(binder.stateId);
   const currentLayerId = control.layerId ?? layers[0]?.id ?? DEFAULT_LAYER_ID;
-  const currentLayer = layers.find((l) => l.id === currentLayerId);
 
-  const patchTransform = (patch: Partial<ControlNode['transform']>) =>
-    updateControl(control.id, { transform: { ...t, ...patch } });
-  const patchAppearance = (patch: Partial<ControlNode['appearance']>) =>
-    updateControl(control.id, { appearance: { ...app, ...patch } });
-  const patchBehavior = (patch: NonNullable<ControlNode['behavior']>) =>
-    updateControl(control.id, { behavior: { ...beh, ...patch } });
+  const fitToScreen = () => {
+    const fit = computeSafeAreaFitTransform(canvas, control.layer);
+    const values: Record<string, unknown> = {};
+    for (const [key, value] of Object.entries(fit)) values[`transform.${key}`] = value;
+    binder.commitMany(values);
+    if (!overrideMode) sendControlToBack(control.id);
+  };
 
   return (
-    <div className="space-y-4">
-      <div className="rounded border border-slate-700 bg-slate-800/80 px-2 py-1 text-[11px] font-semibold text-sky-300">
-        種類: {CONTROL_TYPE_LABELS[control.type]} ({control.type})
-      </div>
-      <h3 className="text-xs font-semibold text-slate-200">Control: {control.name}</h3>
-
-      <section className="space-y-2 border-b border-slate-800 pb-3">
-        <div className="text-[10px] font-semibold uppercase text-slate-500">Layer &amp; Transform</div>
-        <Field label="所属レイヤー（表示条件グループ）">
-          <select
-            className={INPUT_CLS}
-            value={currentLayerId}
-            onChange={(e) => changeControlLayerId(control.id, e.target.value)}
-          >
-            {layers.map((l) => (
-              <option key={l.id} value={l.id}>
-                {l.name}
-                {l.visibleInStates?.length ? ` [${l.visibleInStates.join(', ')}]` : ''}
-              </option>
-            ))}
-          </select>
-        </Field>
-        <Field label="配置起点アンカー">
+    <section className="space-y-2 border-b border-slate-800 pb-3">
+      <div className="text-[10px] font-semibold uppercase text-slate-500">Layer &amp; Transform</div>
+      <Field label="所属レイヤー（表示条件グループ）">
+        <select
+          className={INPUT_CLS}
+          value={currentLayerId}
+          onChange={(e) => changeControlLayerId(control.id, e.target.value)}
+        >
+          {layers.map((l) => (
+            <option key={l.id} value={l.id}>
+              {l.name}
+              {l.visibleInStates?.length ? ` [${l.visibleInStates.join(', ')}]` : ''}
+            </option>
+          ))}
+        </select>
+      </Field>
+      {overrideStateIds.length > 0 && (
+        <OverrideStatePicker stateIds={overrideStateIds} value={binder.stateId} onChange={setOverrideEditStateId} />
+      )}
+      <Field label="配置起点アンカー">
+        {overrideMode ? (
+          <BaseOnlyNote />
+        ) : (
           <AnchorGridPicker
             value={control.layer ?? 'left'}
             onChange={(nextLayer) => changeControlLayer(control.id, nextLayer)}
           />
+        )}
+      </Field>
+      <ZIndexField
+        binder={binder}
+        onBringToFront={() => bringControlToFront(control.id)}
+        onSendToBack={() => sendControlToBack(control.id)}
+      />
+      <div className="grid grid-cols-2 gap-2">
+        <Field label="X (起点相対)">
+          <BoundNumberInput binder={binder} path="transform.x" fallback={0} />
         </Field>
-        <ZIndexField
-          zIndex={control.zIndex ?? 0}
-          onChangeZIndex={(nextZ) => updateControl(control.id, { zIndex: nextZ })}
-          onBringToFront={() => bringControlToFront(control.id)}
-          onSendToBack={() => sendControlToBack(control.id)}
-        />
-        <div className="grid grid-cols-2 gap-2">
-          <Field label="X (起点相対)">
-            <input
-              type="number"
-              className={INPUT_CLS}
-              value={t.x}
-              onChange={(e) => patchTransform({ x: Number(e.target.value) })}
-            />
-          </Field>
-          <Field label="Y (起点相対)">
-            <input
-              type="number"
-              className={INPUT_CLS}
-              value={t.y}
-              onChange={(e) => patchTransform({ y: Number(e.target.value) })}
-            />
-          </Field>
-          <Field label="R (半径)">
-            <input
-              type="number"
-              className={INPUT_CLS}
-              value={t.r ?? 34}
-              onChange={(e) => patchTransform({ r: Number(e.target.value) })}
-            />
-          </Field>
-          <Field label="W / H">
-            <div className="flex gap-1">
-              <input
-                type="number"
-                className={INPUT_CLS}
-                value={t.w ?? ''}
-                placeholder="W"
-                onChange={(e) => patchTransform({ w: Number(e.target.value) || undefined })}
-              />
-              <input
-                type="number"
-                className={INPUT_CLS}
-                value={t.h ?? ''}
-                placeholder="H"
-                onChange={(e) => patchTransform({ h: Number(e.target.value) || undefined })}
-              />
-            </div>
-            {control.type === 'ui_gesture_zone' && (
-              <button
-                type="button"
-                onClick={() => {
-                  patchTransform(computeSafeAreaFitTransform(canvas, control.layer));
-                  sendControlToBack(control.id);
-                }}
-                className="mt-1 w-full rounded border border-sky-700/60 bg-sky-900/30 px-2 py-1 text-[10px] text-sky-200 hover:border-sky-500 hover:bg-sky-800/40"
-              >
-                画面にフィット (SafeArea)
-              </button>
-            )}
-          </Field>
-        </div>
-        <label className="flex items-center gap-2 text-xs text-slate-300">
-          <input
-            type="checkbox"
-            checked={Boolean(t.mirrorOnLeftHanded)}
-            onChange={(e) => patchTransform({ mirrorOnLeftHanded: e.target.checked })}
-          />
-          Mirror on Left-Handed (左利き反転)
-        </label>
+        <Field label="Y (起点相対)">
+          <BoundNumberInput binder={binder} path="transform.y" fallback={0} />
+        </Field>
+        <Field label="R (半径)">
+          <BoundNumberInput binder={binder} path="transform.r" fallback={34} />
+        </Field>
+        <Field label="W / H">
+          <div className="flex gap-1">
+            <BoundNumberInput binder={binder} path="transform.w" allowEmpty placeholder="W" />
+            <BoundNumberInput binder={binder} path="transform.h" allowEmpty placeholder="H" />
+          </div>
+          {control.type === 'ui_gesture_zone' && (
+            <button
+              type="button"
+              onClick={fitToScreen}
+              className="mt-1 w-full rounded border border-sky-700/60 bg-sky-900/30 px-2 py-1 text-[10px] text-sky-200 hover:border-sky-500 hover:bg-sky-800/40"
+            >
+              画面にフィット (SafeArea)
+            </button>
+          )}
+        </Field>
+      </div>
+      <BoundCheckbox binder={binder} path="transform.mirrorOnLeftHanded" label="Mirror on Left-Handed (左利き反転)" />
+      {!overrideMode && (
         <label className="flex items-center gap-2 text-xs text-slate-300">
           <input
             type="checkbox"
@@ -956,138 +1009,170 @@ function ControlInspector(props: ControlInspectorProps) {
           />
           HUD非干渉チェックを除外 (ignoreHudClearance)
         </label>
-      </section>
+      )}
+    </section>
+  );
+}
 
-      <section className="space-y-2 border-b border-slate-800 pb-3">
-        <div className="text-[10px] font-semibold uppercase text-slate-500">Appearance</div>
-        <div className="grid grid-cols-2 gap-2">
-          <Field label="Shape">
-            <select
-              className={INPUT_CLS}
-              value={app.shape ?? 'circle'}
-              onChange={(e) => patchAppearance({ shape: e.target.value as ControlNode['appearance']['shape'] })}
-            >
-              <option value="circle">circle</option>
-              <option value="rect">rect</option>
-              <option value="pill">pill</option>
-            </select>
-          </Field>
-          <Field label="Color">
-            <input
-              type="color"
-              className="h-7 w-full rounded border border-slate-700 bg-slate-800"
-              value={app.color ?? '#2563eb'}
-              onChange={(e) => patchAppearance({ color: e.target.value })}
-            />
-          </Field>
-          <Field label="Label">
-            <input
-              className={INPUT_CLS}
-              value={app.label}
-              onChange={(e) => patchAppearance({ label: e.target.value })}
-            />
-          </Field>
-          <Field label="SubLabel">
-            <input
-              className={INPUT_CLS}
-              value={app.subLabel ?? ''}
-              onChange={(e) => patchAppearance({ subLabel: e.target.value })}
-            />
-          </Field>
-        </div>
-        <Field label="Annotation (設計注釈)">
-          <input
-            className={INPUT_CLS}
-            value={app.annotation ?? ''}
-            onChange={(e) => patchAppearance({ annotation: e.target.value })}
+const SHAPE_OPTIONS: BoundOption[] = [
+  { value: 'circle', label: 'circle' },
+  { value: 'rect', label: 'rect' },
+  { value: 'pill', label: 'pill' },
+];
+
+const MOVE_MODE_OPTIONS: BoundOption[] = [
+  { value: '', label: '自動 (標準)' },
+  { value: 'follow_direction', label: '方向追随 (移動＋向き追随)' },
+  { value: 'move_only', label: '移動のみ (向きはエイムスティック等)' },
+  { value: 'direction_only', label: '方向のみ (向きのみ・移動はスライダー等)' },
+];
+
+const HUD_KIND_OPTIONS: BoundOption[] = [
+  { value: 'status_bar', label: 'ステータスバー (HP / ULT)' },
+  { value: 'minimap', label: 'ミニマップ / レーダー' },
+  { value: 'ammo_counter', label: '武器・残弾表示' },
+  { value: 'timer', label: 'タイマー / スコア' },
+  { value: 'custom', label: 'カスタムHUD枠' },
+];
+
+/**
+ * 1. 処理名: Appearance セクションプロパティ型
+ * 2. 処理概要: 対象コントロールとバインダーを受け取る
+ * 3. 実装理由: ControlInspector の認知的複雑度を抑えるため
+ */
+interface ControlSectionProps {
+  control: ControlNode;
+  binder: PropertyBinder;
+}
+
+/**
+ * 1. 処理名: Appearance セクション
+ * 2. 処理概要: 形状・色・ラベル・サブラベル・設計注釈を編集する
+ * 3. 実装理由: 外観プロパティを基本設定／ステート上書きの両方で編集するため
+ *
+ * @param props ControlSectionProps
+ * @returns JSX要素
+ */
+function AppearanceSection(props: ControlSectionProps) {
+  const { control, binder } = props;
+  const isShift = control.type === 'ui_shift_slider';
+  return (
+    <section className="space-y-2 border-b border-slate-800 pb-3">
+      <div className="text-[10px] font-semibold uppercase text-slate-500">Appearance</div>
+      <div className="grid grid-cols-2 gap-2">
+        <Field label="Shape">
+          <BoundSelect binder={binder} path="appearance.shape" fallback="circle" options={SHAPE_OPTIONS} />
+        </Field>
+        <Field label="Color">
+          <BoundColorInput binder={binder} path="appearance.color" fallback="#2563eb" />
+        </Field>
+        <Field label={isShift ? 'Label (A: 下段・タッチ時)' : 'Label'}>
+          <BoundTextInput binder={binder} path="appearance.label" />
+        </Field>
+        <Field label={isShift ? 'SubLabel (B: 上段・上スライド時)' : 'SubLabel'}>
+          <BoundTextInput binder={binder} path="appearance.subLabel" />
+        </Field>
+      </div>
+      <Field label="Annotation (設計注釈)">
+        <BoundTextInput binder={binder} path="appearance.annotation" />
+      </Field>
+    </section>
+  );
+}
+
+/**
+ * 1. 処理名: Behavior & Binding セクション
+ * 2. 処理概要: 操作対象アクター・Floating/Holdable・部品種別ごとの挙動パラメータを編集する
+ * 3. 実装理由: 挙動プロパティを基本設定／ステート上書きの両方で編集するため
+ *
+ * @param props ControlSectionProps と アクター一覧
+ * @returns JSX要素
+ */
+function BehaviorSection(props: ControlSectionProps & { actors: ActorNode[] }) {
+  const { control, binder, actors } = props;
+  const updateControl = useEditorStore((s) => s.updateControl);
+  const patchBehavior = (patch: NonNullable<ControlNode['behavior']>) =>
+    updateControl(control.id, { behavior: { ...(control.behavior ?? {}), ...patch } });
+  const actorOptions: BoundOption[] = [
+    { value: '', label: '(未指定 / デフォルトPlayer)' },
+    ...actors.map((a) => ({ value: a.id, label: `${a.name} (${a.id})` })),
+  ];
+
+  return (
+    <section className="space-y-2 border-b border-slate-800 pb-3">
+      <div className="text-[10px] font-semibold uppercase text-slate-500">Behavior &amp; Binding</div>
+      <Field label="Target Actor">
+        <BoundSelect binder={binder} path="targetActorId" fallback="" options={actorOptions} emptyAsUndefined />
+      </Field>
+      <div className="grid grid-cols-2 gap-2">
+        <BoundCheckbox binder={binder} path="behavior.floating" label="Floating" />
+        <BoundCheckbox binder={binder} path="behavior.holdable" label="Holdable" />
+      </div>
+      {control.type === 'ui_move_stick' && (
+        <Field label="移動方式 (Move Mode)">
+          <BoundSelect
+            binder={binder}
+            path="behavior.moveMode"
+            fallback=""
+            options={MOVE_MODE_OPTIONS}
+            emptyAsUndefined
           />
         </Field>
-      </section>
-
-      <section className="space-y-2 border-b border-slate-800 pb-3">
-        <div className="text-[10px] font-semibold uppercase text-slate-500">Behavior &amp; Binding</div>
-        <Field label="Target Actor">
-          <select
-            className={INPUT_CLS}
-            value={control.targetActorId ?? ''}
-            onChange={(e) => updateControl(control.id, { targetActorId: e.target.value || undefined })}
-          >
-            <option value="">(未指定 / デフォルトPlayer)</option>
-            {actors.map((a) => (
-              <option key={a.id} value={a.id}>
-                {a.name} ({a.id})
-              </option>
-            ))}
-          </select>
+      )}
+      {control.type === 'ui_slider' && (
+        <Field label="Full Ratio (例: 0.75)">
+          <BoundNumberInput binder={binder} path="behavior.fullRatio" fallback={0.75} step="0.05" />
         </Field>
-        <div className="grid grid-cols-2 gap-2">
-          <label className="flex items-center gap-1.5 text-xs text-slate-300">
-            <input
-              type="checkbox"
-              checked={Boolean(beh.floating)}
-              onChange={(e) => patchBehavior({ floating: e.target.checked })}
-            />
-            Floating
-          </label>
-          <label className="flex items-center gap-1.5 text-xs text-slate-300">
-            <input
-              type="checkbox"
-              checked={Boolean(beh.holdable)}
-              onChange={(e) => patchBehavior({ holdable: e.target.checked })}
-            />
-            Holdable
-          </label>
-        </div>
-        {control.type === 'ui_move_stick' && (
-          <Field label="移動方式 (Move Mode)">
-            <select
-              className={INPUT_CLS}
-              value={beh.moveMode ?? ''}
-              onChange={(e) =>
-                patchBehavior({
-                  moveMode: (e.target.value || undefined) as MoveStickMode | undefined,
-                })
-              }
-            >
-              <option value="">自動 (標準)</option>
-              <option value="follow_direction">方向追随 (移動＋向き追随)</option>
-              <option value="move_only">移動のみ (向きはエイムスティック等)</option>
-              <option value="direction_only">方向のみ (向きのみ・移動はスライダー等)</option>
-            </select>
-          </Field>
-        )}
-        {control.type === 'ui_slider' && (
-          <Field label="Full Ratio (例: 0.75)">
-            <input
-              type="number"
-              step="0.05"
-              className={INPUT_CLS}
-              value={beh.fullRatio ?? 0.75}
-              onChange={(e) => patchBehavior({ fullRatio: Number(e.target.value) })}
-            />
-          </Field>
-        )}
-        {control.type === 'ui_inventory_slots' && (
+      )}
+      {control.type === 'ui_shift_slider' && (
+        <Field label="切替閾値 Switch Ratio (0〜1, 既定 0.5)">
+          <BoundNumberInput binder={binder} path="behavior.switchRatio" fallback={0.5} step="0.05" min={0.05} max={1} />
+        </Field>
+      )}
+      {control.type === 'ui_inventory_slots' &&
+        (binder.stateId ? (
+          <BaseOnlyNote />
+        ) : (
           <InventoryBehaviorEditor control={control} onPatchBehavior={patchBehavior} onUpdateControl={updateControl} />
-        )}
-        {control.type === 'ui_hud' && (
-          <Field label="HUD表示種別 (hudKind)">
-            <select
-              className={INPUT_CLS}
-              value={beh.hudKind ?? 'status_bar'}
-              onChange={(e) => patchBehavior({ hudKind: e.target.value as HudWidgetKind })}
-            >
-              <option value="status_bar">ステータスバー (HP / ULT)</option>
-              <option value="minimap">ミニマップ / レーダー</option>
-              <option value="ammo_counter">武器・残弾表示</option>
-              <option value="timer">タイマー / スコア</option>
-              <option value="custom">カスタムHUD枠</option>
-            </select>
-          </Field>
-        )}
-      </section>
+        ))}
+      {control.type === 'ui_hud' && (
+        <Field label="HUD表示種別 (hudKind)">
+          <BoundSelect binder={binder} path="behavior.hudKind" fallback="status_bar" options={HUD_KIND_OPTIONS} />
+        </Field>
+      )}
+    </section>
+  );
+}
 
-      <ControlActionFields control={control} updateControl={updateControl} />
+/**
+ * 1. 処理名: コントロールインスペクタ
+ * 2. 処理概要: 選択中の ControlNode の配置アンカー・所属レイヤー・座標・外観・挙動・アクション・オーバーライドを編集する
+ * 3. 実装理由: 部品の全プロパティを右ペインから型安全に編集し、複数ステート共有部品はステート別上書きも編集できるようにするため
+ *
+ * @param props ControlInspectorProps
+ * @returns JSX要素
+ */
+function ControlInspector(props: ControlInspectorProps) {
+  const { control, actors, layers } = props;
+  const updateControl = useEditorStore((s) => s.updateControl);
+  const overrideEditStateId = useEditorStore((s) => s.overrideEditStateId);
+  const currentLayerId = control.layerId ?? layers[0]?.id ?? DEFAULT_LAYER_ID;
+  const currentLayer = layers.find((l) => l.id === currentLayerId);
+  const overrideStateIds = getOverrideEditableStates(currentLayer);
+  const stateId = resolveOverrideTargetStateId(control, layers, overrideEditStateId);
+  const binder = createPropertyBinder(control, stateId, updateControl);
+
+  return (
+    <div className="space-y-4">
+      <div className="rounded border border-slate-700 bg-slate-800/80 px-2 py-1 text-[11px] font-semibold text-sky-300">
+        種類: {CONTROL_TYPE_LABELS[control.type]} ({control.type})
+      </div>
+      <h3 className="text-xs font-semibold text-slate-200">Control: {control.name}</h3>
+
+      <LayerTransformSection control={control} binder={binder} layers={layers} overrideStateIds={overrideStateIds} />
+      <AppearanceSection control={control} binder={binder} />
+      <BehaviorSection control={control} binder={binder} actors={actors} />
+      <ControlActionFields control={control} binder={binder} />
 
       <section className="space-y-2">
         <div className="text-[10px] font-semibold uppercase text-slate-500">Visibility &amp; Overrides</div>
@@ -1101,6 +1186,7 @@ function ControlInspector(props: ControlInspectorProps) {
         </div>
         <Field label="State Overrides (JSON)">
           <textarea
+            key={JSON.stringify(control.stateOverrides ?? [])}
             rows={4}
             className={`${INPUT_CLS} font-mono text-[11px]`}
             defaultValue={JSON.stringify(control.stateOverrides ?? [], null, 2)}

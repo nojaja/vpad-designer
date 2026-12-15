@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { computeInventorySlotPositions, computeNotchRect, computeThumbZoneSpecs } from '../schema/layout.ts';
-import type { ActiveGestureVisual, ActiveStickVisual, InputVisualState } from './InputRouter.ts';
+import type { ActiveGestureVisual, ActiveStickVisual, InputVisualState, ShiftSliderVisual } from './InputRouter.ts';
 import {
   addCircleFill,
   addCircleLine,
@@ -33,6 +33,8 @@ export interface EditOverlayData {
   boxes: Array<{ x: number; y: number; w: number; h: number; rotationDeg?: number }>;
   guideX: number | null;
   guideY: number | null;
+  /** 範囲選択中のドラッグ矩形（論理座標） */
+  marquee?: { x: number; y: number; w: number; h: number } | null;
 }
 
 /**
@@ -1500,6 +1502,87 @@ function buildSliderControl(
 }
 
 /**
+ * 1. 処理名: 上スライド切替スライダー部品構築
+ * 2. 処理概要: 角丸枠・上段 B / 下段 A のラベル・スライドバーを構築し、操作中は段階 A を緑、段階 B を琥珀色で強調する
+ * 3. 実装理由: タッチで A（例: ブレーキ）、上スライドで B（例: 後進）へ切り替わる2段操作の状態を視覚化するため
+ *
+ * @param scene 追加先シーン
+ * @param ctrl 解決済みコントロール
+ * @param active 操作中の段階・上スライド量（未操作時は undefined）
+ * @param cache テキストキャッシュ
+ * @returns なし
+ */
+function buildShiftSliderControl(
+  scene: THREE.Scene,
+  ctrl: ResolvedControl,
+  active: ShiftSliderVisual | undefined,
+  cache: TextTextureCache,
+): void {
+  const { x, y, w = 96, h = 84 } = ctrl.transform;
+  const left = x - w / 2;
+  const top = y - h / 2;
+  const travel = h / 2;
+  const rowA = y + h / 4;
+  const rowB = y - h / 4;
+  const stage = active?.stage ?? 'A';
+  const accent = stage === 'B' ? COLORS.context : COLORS.success;
+  const barW = w * 0.84;
+  const barH = Math.min(h * 0.38, 30);
+  const barY = rowA - (active?.progress ?? 0) * travel;
+
+  addRoundRectFill(scene, left, top, w, h, 10, 8, '#ffffff', 0.9, { kind: 'control' });
+  if (active?.stage === 'B') {
+    addRoundRectFill(scene, left, top, w, h, 10, 8.05, COLORS.context, 0.16, { kind: 'shift_slider_tint' });
+  }
+  if (active) {
+    addRoundRectFill(scene, x - barW / 2, barY - barH / 2, barW, barH, barH / 2, 8.2, accent, 0.22, {
+      kind: 'shift_slider_bar_fill',
+      stage,
+    });
+  }
+  addThickRoundRectLine(
+    scene,
+    x - barW / 2,
+    barY - barH / 2,
+    barW,
+    barH,
+    barH / 2,
+    8.3,
+    active ? accent : COLORS.inkSub,
+    1.6,
+    {
+      kind: 'shift_slider_bar',
+      stage,
+      centerY: barY,
+    },
+  );
+  addThickRoundRectLine(scene, left, top, w, h, 10, 8.4, active ? accent : COLORS.inkSub, active ? 2.2 : 1.6, {
+    kind: 'shift_slider_outline',
+  });
+  const labelA = ctrl.appearance.label?.trim() || 'A';
+  const labelB = ctrl.appearance.subLabel?.trim() || 'B';
+  const rows: Array<[string, number, 'A' | 'B']> = [
+    [labelB, rowB, 'B'],
+    [labelA, rowA, 'A'],
+  ];
+  for (const [text, rowY, rowStage] of rows) {
+    addTextMesh(
+      scene,
+      text,
+      x,
+      rowY,
+      8.6,
+      {
+        font: FONT_SANS_11,
+        color: active && stage === rowStage ? COLORS.ink : COLORS.inkSub,
+        userData: { kind: 'shift_slider_label', stage: rowStage },
+      },
+      cache,
+    );
+  }
+}
+
+/**
  * 1. 処理名: 全面ジェスチャー領域構築
  * 2. 処理概要: 破線矩形枠と操作ヒントテキスト、およびドラッグ/チャージ中ガイドを構築する
  * 3. 実装理由: パターン#02のスティックレス全面ジェスチャーUIを可視化するため
@@ -1619,6 +1702,25 @@ function buildOptionsMenuOverlay(
  * @returns なし
  */
 function buildEditOverlay(scene: THREE.Scene, overlay: EditOverlayData, w: number, h: number): void {
+  if (overlay.marquee) {
+    const m = overlay.marquee;
+    addRectFill(scene, m.x, m.y, m.w, m.h, 47.5, COLORS.primary, 0.08, { kind: 'marquee' });
+    addPolyline(
+      scene,
+      [
+        [m.x, m.y],
+        [m.x + m.w, m.y],
+        [m.x + m.w, m.y + m.h],
+        [m.x, m.y + m.h],
+      ],
+      48.6,
+      COLORS.primary,
+      0.9,
+      true,
+      true,
+      { kind: 'marquee' },
+    );
+  }
   for (const box of overlay.boxes) {
     if (box.rotationDeg) {
       const group = new THREE.Group();
@@ -1862,6 +1964,10 @@ export class WireframeRenderer {
       const val = visual.sliderValues.get(ctrl.id) ?? 0;
       const rawRatio = visual.sliderRawRatios.get(ctrl.id) ?? val * (ctrl.behavior?.fullRatio ?? 0.75);
       buildSliderControl(scene, ctrl, val, rawRatio, visual.activeSliders.has(ctrl.id), this.textCache);
+      return;
+    }
+    if (ctrl.type === 'ui_shift_slider') {
+      buildShiftSliderControl(scene, ctrl, visual.shiftSliders.get(ctrl.id), this.textCache);
       return;
     }
     if (ctrl.type === 'ui_inventory_slots') {

@@ -218,6 +218,31 @@ function renderSliderSvg(ctrl: ControlNode): string {
 }
 
 /**
+ * 1. 処理名: 上スライド切替スライダーSVG描画ヘルパー
+ * 2. 処理概要: 角丸枠・上段 B（subLabel）/ 下段 A（label）ラベル・下段位置の切替バーをSVG化する
+ * 3. 実装理由: タッチで A、上スライドで B へ切り替わる2段構造を設計書上で視覚化するため
+ *
+ * @param ctrl 解決済みコントロール
+ * @returns SVG要素文字列
+ */
+function renderShiftSliderSvg(ctrl: ControlNode): string {
+  const { x, y, w = 96, h = 84 } = ctrl.transform;
+  const color = ctrl.appearance.color ?? DEFAULT_INK;
+  const barW = w * 0.84;
+  const barH = Math.min(h * 0.38, 30);
+  const rowA = y + h / 4;
+  const rowB = y - h / 4;
+  const label = (text: string, rowY: number) =>
+    `<text x="${x}" y="${rowY + 4}" text-anchor="middle" font-family="sans-serif" font-size="11" font-weight="700" fill="${DEFAULT_SUB}">${escapeXml(text)}</text>`;
+  return [
+    `<rect x="${x - w / 2}" y="${y - h / 2}" width="${w}" height="${h}" rx="10" fill="#ffffff" fill-opacity="0.85" stroke="${escapeXml(color)}" stroke-width="1.8"/>`,
+    `<rect x="${(x - barW / 2).toFixed(1)}" y="${(rowA - barH / 2).toFixed(1)}" width="${barW.toFixed(1)}" height="${barH.toFixed(1)}" rx="${(barH / 2).toFixed(1)}" fill="none" stroke="${escapeXml(color)}" stroke-width="1.6"/>`,
+    label(ctrl.appearance.subLabel?.trim() || 'B', rowB),
+    label(ctrl.appearance.label?.trim() || 'A', rowA),
+  ].join('');
+}
+
+/**
  * 1. 処理名: ジェスチャー領域SVG描画ヘルパー
  * 2. 処理概要: 全面ジェスチャー領域の破線矩形とラベルをSVG化する
  * 3. 実装理由: ジェスチャー操作範囲を設計書の図で明確に示すため
@@ -296,6 +321,7 @@ function renderInventorySvg(ctrl: ControlNode, idPrefix: string): string {
 function renderControlSvg(ctrl: ControlNode, idPrefix: string): string {
   if (ctrl.type === 'ui_move_stick' || ctrl.type === 'ui_aim_stick') return renderStickSvg(ctrl);
   if (ctrl.type === 'ui_slider') return renderSliderSvg(ctrl);
+  if (ctrl.type === 'ui_shift_slider') return renderShiftSliderSvg(ctrl);
   if (ctrl.type === 'ui_gesture_zone') return renderGestureZoneSvg(ctrl);
   if (ctrl.type === 'ui_inventory_slots') return renderInventorySvg(ctrl, idPrefix);
   return renderButtonSvg(ctrl);

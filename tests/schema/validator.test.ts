@@ -170,4 +170,28 @@ describe('validateProject', () => {
     const result = validateProject(candidate);
     expect(result.ok).toBe(true);
   });
+  test('ui_shift_slider を受理し、behavior.switchRatio の値域外（0以下・1超）を拒否する', () => {
+    const shift = (switchRatio: unknown) => ({
+      ...validBaseProject,
+      controls: [
+        {
+          id: 'shift_1',
+          type: 'ui_shift_slider',
+          name: 'Brake/Reverse',
+          transform: { x: 660, y: 340, w: 96, h: 84 },
+          appearance: { shape: 'rect', label: 'ブレーキ', subLabel: '後進' },
+          behavior: { switchRatio },
+          actions: { onHold: { type: 'brake' }, onSlideHold: { type: 'reverse_button' } },
+        },
+      ],
+    });
+    expect(validateProject(shift(0.5)).ok).toBe(true);
+    for (const bad of [0, 1.2, 'half']) {
+      const result = validateProject(shift(bad));
+      expect(result.ok).toBe(false);
+      if (!result.ok) {
+        expect(result.errors.some((e) => e.includes('behavior.switchRatio'))).toBe(true);
+      }
+    }
+  });
 });

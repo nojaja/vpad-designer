@@ -367,4 +367,57 @@ describe('WireframeRenderer (Three.js)', () => {
     expect(rotatedGroup?.rotation.z).toBeCloseTo((-30 * Math.PI) / 180, 4);
     renderer.dispose();
   });
+  test('上スライド切替スライダーが未操作・タッチ時(A)・上スライド時(B)でバー位置と強調色を切り替える', () => {
+    const project = createEmptyProject();
+    project.controls.push(createDefaultControl('ui_shift_slider', 0, -100, 'shift1', 'center'));
+    const runtime = new VPadRuntime(project);
+    const router = new InputRouter(runtime);
+    const renderer = new WireframeRenderer();
+    const opts = { showGrid: false, showThumbZone: false, showAnnotations: false, showHud: false };
+    const findBar = (scene: THREE.Scene) => scene.children.find((c) => c.userData.kind === 'shift_slider_bar');
+
+    const idle = renderer.buildScene(runtime, router.getVisualState(), opts).scene;
+    expect(idle.children.filter((c) => c.userData.kind === 'shift_slider_label')).toHaveLength(2);
+    expect(idle.children.some((c) => c.userData.kind === 'shift_slider_outline')).toBe(true);
+    expect(findBar(idle)?.userData.stage).toBe('A');
+    expect(idle.children.some((c) => c.userData.kind === 'shift_slider_bar_fill')).toBe(false);
+    const idleBarY = findBar(idle)?.userData.centerY as number;
+
+    // 中心 (380, 340)：既定の攻撃ボタン（右下）と重ならない位置
+    router.pointerDown(1, 380, 360, 0);
+    const touched = renderer.buildScene(runtime, router.getVisualState(), opts).scene;
+    const fillA = touched.children.find((c) => c.userData.kind === 'shift_slider_bar_fill') as THREE.Mesh;
+    expect(fillA.userData.stage).toBe('A');
+    expect((fillA.material as THREE.MeshBasicMaterial).color.getHexString()).toBe('16a34a');
+
+    router.pointerMove(1, 380, 300, 40);
+    const slid = renderer.buildScene(runtime, router.getVisualState(), opts).scene;
+    const fillB = slid.children.find((c) => c.userData.kind === 'shift_slider_bar_fill') as THREE.Mesh;
+    expect(fillB.userData.stage).toBe('B');
+    expect((fillB.material as THREE.MeshBasicMaterial).color.getHexString()).toBe('d97706');
+    expect(findBar(slid)?.userData.centerY as number).toBeLessThan(idleBarY);
+    renderer.dispose();
+  });
+});
+
+describe('WireframeRenderer 編集オーバーレイ', () => {
+  test('範囲選択矩形（marquee）指定時に選択範囲の枠と塗りがシーンへ追加される', () => {
+    const runtime = new VPadRuntime(createEmptyProject(), { editMode: true });
+    const renderer = new WireframeRenderer();
+    const visual = new InputRouter(runtime).getVisualState();
+    const baseOptions = { showGrid: false, showThumbZone: false, showAnnotations: false, showHud: false };
+
+    const without = renderer.buildScene(runtime, visual, {
+      ...baseOptions,
+      editOverlay: { boxes: [], guideX: null, guideY: null },
+    });
+    expect(without.scene.children.some((c) => c.userData.kind === 'marquee')).toBe(false);
+
+    const withMarquee = renderer.buildScene(runtime, visual, {
+      ...baseOptions,
+      editOverlay: { boxes: [], guideX: null, guideY: null, marquee: { x: 10, y: 20, w: 100, h: 60 } },
+    });
+    expect(withMarquee.scene.children.filter((c) => c.userData.kind === 'marquee').length).toBe(2);
+    renderer.dispose();
+  });
 });

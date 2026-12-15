@@ -53,6 +53,7 @@ const CONTROL_PALETTE: Array<{ type: ControlType; label: string }> = [
   { type: 'ui_aim_stick', label: 'エイムスティック' },
   { type: 'ui_button', label: 'アクションボタン' },
   { type: 'ui_slider', label: 'アナログスライダー' },
+  { type: 'ui_shift_slider', label: '上スライド切替スライダー' },
   { type: 'ui_gesture_zone', label: '全面ジェスチャー' },
   { type: 'ui_cancel_zone', label: 'キャンセル領域' },
   { type: 'ui_menu_button', label: 'オプションメニュー' },

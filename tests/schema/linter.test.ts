@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { lintProject } from '../../src/schema/linter.ts';
+import { createDefaultControl } from '../../src/schema/presets.ts';
 import type { ControlNode, VPadProject } from '../../src/schema/types.ts';
 
 const RULE_CONTROL_OVERLAP = 'control-overlap';
@@ -518,5 +519,12 @@ describe('lintProject', () => {
     expect(orphanIssues.every((i) => i.severity === 'warning')).toBe(true);
     expect(orphanIssues.some((i) => i.message.includes('floatingStick'))).toBe(true);
     expect(orphanIssues.some((i) => i.message.includes('layoutVariant'))).toBe(true);
+  });
+  it('ui_shift_slider は holdable 未指定でも onHold を持つことが前提のため holdable-action-mismatch の対象外とする', () => {
+    const project = createBaseProject();
+    project.controls.push(createDefaultControl('ui_shift_slider', 0, -100, 'shift_1', 'center', 'layer_default'));
+
+    const report = lintProject(project);
+    expect(report.issues.some((i) => i.ruleId === 'holdable-action-mismatch' && i.controlId === 'shift_1')).toBe(false);
   });
 });

@@ -35,6 +35,16 @@ export interface ActiveGestureVisual {
 }
 
 /**
+ * 1. 処理名: 上スライド切替スライダー描画状態型
+ * 2. 処理概要: 操作中の上スライド切替スライダーの実行段階（A/B）と上スライド量（0..1）を保持する
+ * 3. 実装理由: WireframeRenderer がバー位置と段階別の強調色を描画するため
+ */
+export interface ShiftSliderVisual {
+  stage: 'A' | 'B';
+  progress: number;
+}
+
+/**
  * 1. 処理名: 入力視覚状態スナップショット型
  * 2. 処理概要: 現在の全アクティブポインターの視覚フィードバック情報をまとめる
  * 3. 実装理由: InputRouter の内部ポインター管理を隠蔽しつつ描画層へ必要情報のみ公開するため
@@ -47,6 +57,7 @@ export interface InputVisualState {
   sliderValues: Map<string, number>;
   sliderRawRatios: Map<string, number>;
   activeSliders: Set<string>;
+  shiftSliders: Map<string, ShiftSliderVisual>;
   inventoryScrollX: Map<string, number>;
   cancelHovered: boolean;
   anyAimDragging: boolean;
@@ -194,6 +205,23 @@ function computeSliderMetrics(ctrl: ResolvedControl, x: number): { value: number
   const fullRatio = ctrl.behavior?.fullRatio ?? 1.0;
   const value = rawRatio >= fullRatio ? 1.0 : Math.max(0, Math.min(1, rawRatio / fullRatio));
   return { value, rawRatio };
+}
+
+/**
+ * 1. 処理名: 上スライド切替スライダー状態計算ヘルパー
+ * 2. 処理概要: タッチ開始点からの上方向移動量を部品高さの1/2で正規化し、switchRatio 以上なら段階 B とする
+ * 3. 実装理由: タッチで A（例: ブレーキ）、そのまま上スライドで B（例: 後進）へ切り替える2段操作を実現するため
+ *
+ * @param ctrl 上スライド切替スライダーコントロール
+ * @param startY タッチ開始Y座標
+ * @param currentY 現在Y座標
+ * @returns 実行段階と上スライド量
+ */
+export function computeShiftSliderState(ctrl: ResolvedControl, startY: number, currentY: number): ShiftSliderVisual {
+  const travel = (ctrl.transform.h ?? 84) / 2;
+  const progress = travel > 0 ? Math.max(0, Math.min(1, (startY - currentY) / travel)) : 0;
+  const switchRatio = ctrl.behavior?.switchRatio ?? 0.5;
+  return { stage: progress >= switchRatio ? 'B' : 'A', progress };
 }
 
 /**
@@ -359,19 +387,35 @@ export class InputRouter {
     } else if (ctrl.type === 'ui_aim_stick') {
       this.handleAimStickRelease(session, nowMs);
     } else if (ctrl.type === 'ui_button') {
-      this.dispatchIfBound(ctrl.actions.onRelease);
-      if (!session.isDragging && nowMs - session.startTime <= (ctrl.behavior?.tapMaxMs ?? 260)) {
-        this.dispatchIfBound(ctrl.actions.onTap);
-      }
+      this.handleButtonRelease(session, nowMs);
     } else if (ctrl.type === 'ui_slider') {
       this.sliderValues.set(ctrl.id, 0);
       this.sliderRawRatios.set(ctrl.id, 0);
+    } else if (ctrl.type === 'ui_shift_slider') {
+      this.dispatchIfBound(ctrl.actions.onRelease);
     } else if (ctrl.type === 'ui_inventory_slots') {
       this.handleInventoryTap(session, x, y);
     } else if (ctrl.type === 'ui_gesture_zone') {
       this.handleGestureRelease(session, nowMs);
     }
     this.sessions.delete(pointerId);
+  }
+
+  /**
+   * 1. 処理名: ボタン離上処理
+   * 2. 処理概要: onRelease を発火し、非ドラッグかつ tapMaxMs 以内の離上であれば onTap も発火する
+   * 3. 実装理由: pointerUp の認知的複雑度を10以下に抑えるため
+   *
+   * @param session ポインターセッション
+   * @param nowMs 現在時刻（ms）
+   * @returns なし
+   */
+  private handleButtonRelease(session: PointerSession, nowMs: number): void {
+    const ctrl = session.control;
+    this.dispatchIfBound(ctrl.actions.onRelease);
+    if (!session.isDragging && nowMs - session.startTime <= (ctrl.behavior?.tapMaxMs ?? 260)) {
+      this.dispatchIfBound(ctrl.actions.onTap);
+    }
   }
 
   /**
@@ -413,6 +457,10 @@ export class InputRouter {
     }
     if (ctrl.type === 'ui_button' && ctrl.actions.onHold) {
       this.runtime.dispatchAction(ctrl.actions.onHold);
+      return;
+    }
+    if (ctrl.type === 'ui_shift_slider') {
+      this.dispatchShiftSliderHold(session);
       return;
     }
     if (ctrl.type === 'ui_slider' && ctrl.actions.onValueChange) {
@@ -508,6 +556,7 @@ export class InputRouter {
       sliderValues: this.sliderValues,
       sliderRawRatios: this.sliderRawRatios,
       activeSliders: new Set<string>(),
+      shiftSliders: new Map<string, ShiftSliderVisual>(),
       inventoryScrollX: this.inventoryScrollX,
       cancelHovered: false,
       anyAimDragging: false,
@@ -533,6 +582,8 @@ export class InputRouter {
       state.pressedButtons.add(ctrl.id);
     } else if (ctrl.type === 'ui_slider') {
       state.activeSliders.add(ctrl.id);
+    } else if (ctrl.type === 'ui_shift_slider') {
+      state.shiftSliders.set(ctrl.id, computeShiftSliderState(ctrl, session.startY, session.currentY));
     } else if (ctrl.type === 'ui_gesture_zone') {
       state.activeGesture = {
         controlId: ctrl.id,
@@ -673,7 +724,24 @@ export class InputRouter {
       }
     } else if (ctrl.type === 'ui_slider') {
       this.applySliderMove(session);
+    } else if (ctrl.type === 'ui_shift_slider') {
+      this.dispatchIfBound(ctrl.actions.onPress);
+      this.dispatchShiftSliderHold(session);
     }
+  }
+
+  /**
+   * 1. 処理名: 上スライド切替スライダー継続アクション発火
+   * 2. 処理概要: 現在の上スライド量から段階を判定し、A なら onHold、B なら onSlideHold を発火する
+   * 3. 実装理由: 押下直後と毎フレームの継続発火で同じ段階判定を共有するため
+   *
+   * @param session ポインターセッション
+   * @returns なし
+   */
+  private dispatchShiftSliderHold(session: PointerSession): void {
+    const ctrl = session.control;
+    const { stage, progress } = computeShiftSliderState(ctrl, session.startY, session.currentY);
+    this.dispatchIfBound(stage === 'B' ? ctrl.actions.onSlideHold : ctrl.actions.onHold, { value: progress });
   }
 
   /**

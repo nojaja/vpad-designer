@@ -181,6 +181,14 @@ export function createDefaultControl(
       behavior: { axis: 'x', fullRatio: 0.75, showPedalGlyph: true },
       actions: { onValueChange: { type: 'analog_throttle' } },
     },
+    ui_shift_slider: {
+      type: 'ui_shift_slider',
+      name: '上スライド切替スライダー',
+      transform: { x, y, w: 96, h: 84, mirrorOnLeftHanded: true },
+      appearance: { shape: 'rect', label: 'ブレーキ', subLabel: '後進' },
+      behavior: { switchRatio: 0.5 },
+      actions: { onHold: { type: 'brake' }, onSlideHold: { type: 'reverse_button' } },
+    },
     ui_gesture_zone: {
       type: 'ui_gesture_zone',
       name: '全面ジェスチャー',

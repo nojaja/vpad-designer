@@ -41,7 +41,7 @@ PCのエディタモード（Host）とスマートフォンの実機検証モ�
 
 * **App ID:** `vpad-designer-v1`
 * **Room ID:** 暗号論的乱数による推測困難な8〜12文字（例：`a7k9m2p4`）。ホストセッションごとに生成し、共有モーダルで再生成（切断＆新ルーム開設）も可能。
-* **ストラテジー・リレー設定:** `trystero`（`@trystero-p2p/nostr`）を採用。デフォルトリレー群には閉鎖済みまたは互換性の低いリレーが含まれるため、Host・Client 双方で疎通確認済みの安定 Nostr リレー群（`VPAD_NOSTR_RELAY_URLS`: `wss://relay.snort.social`, `wss://relay.damus.io`, `wss://nos.lol`, `wss://relay.primal.net`, `wss://yabu.me`）を `relayConfig.urls` へ明示指定し、`warnOnRelayFailure: false` を設定する。
+* **ストラテジー・リレー設定:** `trystero`（`@trystero-p2p/nostr`）を採用。デフォルトリレー群には閉鎖済みまたは互換性の低いリレーが含まれるため、Host・Client 双方で疎通確認済みの安定 Nostr リレー群（`VPAD_NOSTR_RELAY_URLS`: `wss://relay.snort.social`, `wss://relay.ditto.pub`, `wss://nos.lol`, `wss://relay.primal.net`, `wss://yabu.me`）を `relayConfig.urls` へ明示指定し、`warnOnRelayFailure: false` を設定する。なお `wss://relay.damus.io` は Cloudflare 側の接続制限により WebSocket 接続失敗が断続的に発生するため除外している。
   * **時刻同期の注意:** Nostr の ephemeral event（kind 20000番台）は送信元端末の `Date.now()` を `created_at` として署名されるため、PC またはスマホのシステム時計が現在時刻から大きくズレているとリレーから `invalid: ephemeral event expired` として拒否される場合がある。接続が不安定な場合は端末の自動時刻設定を確認する。
 * **複数クライアント対応:** 1つのPCホストに対し、複数のスマホ・タブレット（例：異なるOSのスマートフォン同士やタブレットとスマホ）を同時接続でき、PCで「実行」を押すと接続中の全クライアントへブロードキャスト更新される。
 

@@ -83,6 +83,12 @@ vpad-designer/
     ├── editor/
     │   ├── store/editorStore.ts     # draftDocument / lastRunSnapshot / mode / selection
     │   ├── canvasGeometry.ts        # 選択枠・ヒット判定・スナップ・スマートガイド計算
+    │   ├── canvasDrag.ts            # 一括移動・リサイズ・矢印キー移動の更新パッチ計算（Overrides 連動）
+    │   ├── editorVisibility.ts      # プレビューステートで表示中の部品/アクター抽出・範囲選択判定
+    │   ├── stateOverrideEditing.ts  # ステート別 Overrides（stateOverrides.patch）の読み書き
+    │   ├── commitValue.ts           # プロパティ入力確定時の値解釈（空欄=上書き解除 等）
+    │   ├── CommitInput.tsx          # フォーカスアウト／Enter で確定する入力欄
+    │   ├── BoundFields.tsx          # 基本設定／Overrides 両対応のプロパティ入力部品群
     │   ├── samplesCatalog.ts        # 図鑑互換12種サンプルカタログ
     │   ├── Toolbar.tsx              # ツールバー9項目
     │   ├── LayerPanel.tsx           # ダミーアクター／コントローラUI 部品箱＆階層ツリー

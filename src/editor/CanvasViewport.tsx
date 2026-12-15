@@ -4,9 +4,17 @@ import { InputRouter } from '../runtime/InputRouter.ts';
 import { startRuntimeLoop } from '../runtime/runLoop.ts';
 import { VPadRuntime } from '../runtime/VPadRuntime.ts';
 import { type EditOverlayData, WireframeRenderer } from '../runtime/WireframeRenderer.ts';
-import { getUsableBounds, toAbsolutePosition, toLayerRelativePosition } from '../schema/layout.ts';
+import { getUsableBounds } from '../schema/layout.ts';
 import { DEVICE_PRESETS } from '../schema/presets.ts';
-import type { ActorType, ControlNode, ControlType, RectBounds, UILayer, VPadProject } from '../schema/types.ts';
+import type { ActorType, ControlNode, ControlType, RectBounds, VPadProject } from '../schema/types.ts';
+import {
+  computeActorMoveUpdates,
+  computeControlMoveUpdates,
+  computeControlResizeUpdate,
+  computeNudgeUpdates,
+  createDragSession,
+  type EditDragSession,
+} from './canvasDrag.ts';
 import {
   computeFittedCanvasSize,
   computeSmartSnap,
@@ -22,7 +30,13 @@ import {
   serializeClipboardPayload,
   writeClipboardStorage,
 } from './clipboard.ts';
-import { cloneProject, type EditorSelection, type EditorStoreState, useEditorStore } from './store/editorStore.ts';
+import {
+  collectItemsInRect,
+  getEditorSelectableActors,
+  normalizeRect,
+  resolveEditorControls,
+} from './editorVisibility.ts';
+import { type EditorSelection, type EditorStoreState, useEditorStore } from './store/editorStore.ts';
 
 /**
  * 1. 処理名: 論理座標型
@@ -42,26 +56,6 @@ interface LogicalPoint {
 interface GuideCoords {
   x: number | null;
   y: number | null;
-}
-
-/**
- * 1. 処理名: 編集ドラッグセッション型
- * 2. 処理概要: キャンバス上での部品移動またはリサイズ開始時の初期座標とサイズを保持する
- * 3. 実装理由: ドラッグ中の相対移動量計算と Undo 履歴境界を明確にするため
- */
-interface EditDragSession {
-  mode: 'move' | 'resize';
-  kind: 'control' | 'actor';
-  id: string;
-  startClientX: number;
-  startClientY: number;
-  origX: number;
-  origY: number;
-  origR: number;
-  origW: number;
-  origH: number;
-  origDoc: VPadProject;
-  dirty: boolean;
 }
 
 /**
@@ -90,113 +84,74 @@ function toLogicalCoords(
 }
 
 /**
- * 1. 処理名: ドラッグセッション生成ヘルパー
- * 2. 処理概要: 対象要素（Control または Actor）の初期状態から EditDragSession を構築する
- * 3. 実装理由: 移動・リサイズ・アクター移動間の重複生成コードを排除するため
+ * 1. 処理名: プレビューステート解決ヘルパー
+ * 2. 処理概要: 選択中のプレビューステート（未設定時はステートマシン初期ステート）を返す
+ * 3. 実装理由: 描画・ヒット判定・範囲選択で同一のステートを使い、表示中の部品のみを選択対象とするため
  *
- * @param mode ドラッグ種別
- * @param kind 要素種別
- * @param id 要素ID
- * @param pt 開始論理座標
- * @param doc 現在のプロジェクト
- * @returns 構築された EditDragSession（見つからない場合は null）
+ * @param doc プロジェクト定義
+ * @param activePreviewStateId ストアのプレビューステートID
+ * @returns 解決済みステートID（ステートマシン未定義なら空文字）
  */
-function createDragSession(
-  mode: 'move' | 'resize',
-  kind: 'control' | 'actor',
-  id: string,
-  pt: LogicalPoint,
-  doc: VPadProject,
-): EditDragSession | null {
-  if (kind === 'actor') {
-    const actor = doc.actors.find((a) => a.id === id);
-    if (!actor) return null;
-    return {
-      mode,
-      kind,
-      id,
-      startClientX: pt.x,
-      startClientY: pt.y,
-      origX: actor.x,
-      origY: actor.y,
-      origR: 20,
-      origW: 20,
-      origH: 20,
-      origDoc: cloneProject(doc),
-      dirty: false,
-    };
-  }
-  const ctrl = doc.controls.find((c) => c.id === id);
-  if (!ctrl) return null;
-  const usable = getUsableBounds(doc.canvas.width, doc.canvas.height, doc.canvas.orientation, doc.canvas.notchPolicy);
-  const abs = toAbsolutePosition(
-    ctrl.transform.x,
-    ctrl.transform.y,
-    ctrl.layer,
-    doc.canvas.width,
-    doc.canvas.height,
-    usable,
-  );
-  return {
-    mode,
-    kind,
-    id,
-    startClientX: pt.x,
-    startClientY: pt.y,
-    origX: abs.x,
-    origY: abs.y,
-    origR: ctrl.transform.r ?? 34,
-    origW: ctrl.transform.w ?? 120,
-    origH: ctrl.transform.h ?? 34,
-    origDoc: cloneProject(doc),
-    dirty: false,
-  };
-}
-
-/**
- * 1. 処理名: 編集モード表示コントロール抽出ヘルパー
- * 2. 処理概要: 部品自身の visible と所属レイヤーの editorVisible が有効なコントロールのみを抽出する
- * 3. 実装理由: エディタ上で非表示にしたレイヤーの部品がヒットテストやスナップに干渉しないようにするため
- *
- * @param controls コントロール配列
- * @param layers レイヤー配列
- * @returns エディタ上で表示中のコントロール配列
- */
-function getEditorVisibleControls(controls: ControlNode[], layers: UILayer[] | undefined): ControlNode[] {
-  const hiddenLayerIds = new Set((layers ?? []).filter((l) => l.editorVisible === false).map((l) => l.id));
-  return controls.filter((c) => c.visible !== false && !(c.layerId && hiddenLayerIds.has(c.layerId)));
+function resolvePreviewStateId(doc: VPadProject, activePreviewStateId: string): string {
+  return activePreviewStateId || doc.stateMachine?.initialStateId || '';
 }
 
 /**
  * 1. 処理名: 編集オーバーレイデータ生成
- * 2. 処理概要: 選択中コントロールのバウンディングボックスとスマートガイド座標をまとめる
+ * 2. 処理概要: 選択中コントロール・アクターのバウンディングボックス、スマートガイド、範囲選択矩形をまとめる
  * 3. 実装理由: Three.js の WireframeRenderer へ渡す編集ガイドを構築するため
  *
  * @param doc プロジェクト定義
  * @param selection 選択状態
  * @param guides スマートガイド座標
+ * @param previewStateId プレビュー中ステートID
+ * @param marquee 範囲選択矩形（なければ null）
  * @returns EditOverlayData
  */
-function buildEditOverlayData(doc: VPadProject, selection: EditorSelection, guides: GuideCoords): EditOverlayData {
-  const boxes: EditOverlayData['boxes'] = [];
-  if (selection.kind === 'control') {
-    const usable = getUsableBounds(doc.canvas.width, doc.canvas.height, doc.canvas.orientation, doc.canvas.notchPolicy);
-    const visibleIds = new Set(getEditorVisibleControls(doc.controls, doc.layers).map((c) => c.id));
-    for (const id of selection.ids) {
-      if (!visibleIds.has(id)) continue;
-      const ctrl = doc.controls.find((c) => c.id === id);
-      if (!ctrl) continue;
-      const box = getControlBox(ctrl, doc.canvas.width, doc.canvas.height, usable);
-      boxes.push({ x: box.x, y: box.y, w: box.w, h: box.h, rotationDeg: box.rotationDeg });
-    }
+function buildEditOverlayData(
+  doc: VPadProject,
+  selection: EditorSelection,
+  guides: GuideCoords,
+  previewStateId: string,
+  marquee: RectBounds | null,
+): EditOverlayData {
+  return { boxes: buildSelectionBoxes(doc, selection, previewStateId), guideX: guides.x, guideY: guides.y, marquee };
+}
+
+/**
+ * 1. 処理名: 選択枠一覧生成ヘルパー
+ * 2. 処理概要: 表示中かつ選択中のコントロールまたはアクターの選択枠を算出する
+ * 3. 実装理由: buildEditOverlayData の認知的複雑度を10以下に抑えるため
+ *
+ * @param doc プロジェクト定義
+ * @param selection 選択状態
+ * @param previewStateId プレビュー中ステートID
+ * @returns 選択枠配列
+ */
+function buildSelectionBoxes(
+  doc: VPadProject,
+  selection: EditorSelection,
+  previewStateId: string,
+): EditOverlayData['boxes'] {
+  if (selection.kind === 'actor') {
+    return getEditorSelectableActors(doc, previewStateId)
+      .filter((actor) => selection.ids.includes(actor.id))
+      .map((actor) => ({ x: actor.x - 20, y: actor.y - 20, w: 40, h: 40 }));
   }
-  return { boxes, guideX: guides.x, guideY: guides.y };
+  if (selection.kind !== 'control') return [];
+  const usable = getUsableBounds(doc.canvas.width, doc.canvas.height, doc.canvas.orientation, doc.canvas.notchPolicy);
+  return resolveEditorControls(doc, previewStateId)
+    .filter((ctrl) => selection.ids.includes(ctrl.id))
+    .map((ctrl) => {
+      const box = getControlBox(ctrl, doc.canvas.width, doc.canvas.height, usable);
+      return { x: box.x, y: box.y, w: box.w, h: box.h, rotationDeg: box.rotationDeg };
+    });
 }
 
 /**
  * 1. 処理名: 編集モード矢印キー移動処理
- * 2. 処理概要: 矢印キーによる選択コントロールの 1px / 8px 微調整移動を実行する
- * 3. 実装理由: キーボードショートカットハンドラの複雑度を10以下に抑えるため
+ * 2. 処理概要: 矢印キーによる選択中コントロール・アクター全件の 1px / 8px 微調整移動を実行する
+ * 3. 実装理由: 複数選択の一括移動と Overrides 編集中の上書き保存をキーボードからも行うため
  *
  * @param e KeyboardEvent
  * @param store ストア状態
@@ -211,15 +166,17 @@ function handleArrowNudge(e: KeyboardEvent, store: EditorStoreState): void {
     ArrowDown: [0, step],
   };
   const delta = deltas[e.key];
-  const sel = store.selection;
-  if (!delta || sel.kind !== 'control' || !sel.ids[0]) return;
+  if (!delta || store.selection.kind === 'canvas') return;
   e.preventDefault();
-  const ctrl = store.draftDocument.controls.find((c) => c.id === sel.ids[0]);
-  if (ctrl) {
-    store.updateControl(ctrl.id, {
-      transform: { ...ctrl.transform, x: ctrl.transform.x + delta[0], y: ctrl.transform.y + delta[1] },
-    });
-  }
+  const updates = computeNudgeUpdates(
+    store.draftDocument,
+    store.selection,
+    store.overrideEditStateId,
+    delta[0],
+    delta[1],
+  );
+  if (updates.controls.length > 0) store.updateControls(updates.controls);
+  if (updates.actors.length > 0) store.updateActors(updates.actors);
 }
 
 /**
@@ -362,53 +319,6 @@ function hitTestResizeHandle(
   if (!ctrl) return null;
   const box = getControlBox(ctrl, canvasW, canvasH, usableArea);
   return Math.hypot(pt.x - (box.x + box.w), pt.y - (box.y + box.h)) <= 10 ? ctrl.id : null;
-}
-
-/**
- * 1. 処理名: コントロールリサイズ適用
- * 2. 処理概要: ドラッグ差分を円形半径 r または矩形幅高 w/h に変換してストアへ反映する
- * 3. 実装理由: pointerMove ハンドラの分岐を減らし可読性を高めるため
- *
- * @param ctrl 対象コントロール
- * @param drag ドラッグセッション
- * @param dx X移動量
- * @param dy Y移動量
- * @param updateControl 更新コールバック
- * @returns なし
- */
-function applyControlResize(
-  ctrl: ControlNode,
-  drag: EditDragSession,
-  dx: number,
-  dy: number,
-  updateControl: EditorStoreState['updateControl'],
-): void {
-  const isBox = Boolean(
-    ctrl.transform.w ||
-      ctrl.transform.h ||
-      ctrl.type === 'ui_slider' ||
-      ctrl.type === 'ui_gesture_zone' ||
-      ctrl.type === 'ui_inventory_slots',
-  );
-  if (isBox) {
-    updateControl(
-      ctrl.id,
-      {
-        transform: {
-          ...ctrl.transform,
-          w: Math.max(24, Math.round(drag.origW + dx * 2)),
-          h: Math.max(24, Math.round(drag.origH + dy * 2)),
-        },
-      },
-      false,
-    );
-    return;
-  }
-  updateControl(
-    ctrl.id,
-    { transform: { ...ctrl.transform, r: Math.max(16, Math.round(drag.origR + Math.max(dx, dy))) } },
-    false,
-  );
 }
 
 /**
@@ -557,6 +467,8 @@ export function CanvasViewport() {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const containerRef = useRef<HTMLDivElement | null>(null);
   const dragRef = useRef<EditDragSession | null>(null);
+  const marqueeStartRef = useRef<{ x: number; y: number; additive: boolean } | null>(null);
+  const [marquee, setMarquee] = useState<RectBounds | null>(null);
   const routerRef = useRef<InputRouter | null>(null);
   const rendererRef = useRef(new WireframeRenderer());
   const [guides, setGuides] = useState<{ x: number | null; y: number | null }>({ x: null, y: null });
@@ -570,6 +482,7 @@ export function CanvasViewport() {
   const store = useEditorStore();
   const { draftDocument, lastRunSnapshot, isRunning, displayOptions, selection, snapToGrid, activePreviewStateId } =
     store;
+  const previewStateId = resolvePreviewStateId(draftDocument, activePreviewStateId);
 
   useEffect(() => {
     const el = containerRef.current;
@@ -620,16 +533,13 @@ export function CanvasViewport() {
     const canvas = canvasRef.current;
     if (!canvas) return;
 
-    const previewRuntime = new VPadRuntime(draftDocument, {
-      editMode: true,
-      previewStateId: activePreviewStateId || draftDocument.stateMachine?.initialStateId,
-    });
-    const editOverlay = buildEditOverlayData(draftDocument, selection, guides);
+    const previewRuntime = new VPadRuntime(draftDocument, { editMode: true, previewStateId });
+    const editOverlay = buildEditOverlayData(draftDocument, selection, guides, previewStateId, marquee);
     rendererRef.current.renderToCanvas(canvas, previewRuntime, new InputRouter(previewRuntime).getVisualState(), {
       ...displayOptions,
       editOverlay,
     });
-  }, [isRunning, draftDocument, displayOptions, selection, guides, activePreviewStateId]);
+  }, [isRunning, draftDocument, displayOptions, selection, guides, previewStateId, marquee]);
 
   useEffect(() => {
     if (isRunning) return;
@@ -684,22 +594,136 @@ export function CanvasViewport() {
 
     const { width: cw, height: ch } = draftDocument.canvas;
     const usable = getUsableBounds(cw, ch, draftDocument.canvas.orientation, draftDocument.canvas.notchPolicy);
-    const visibleControls = getEditorVisibleControls(draftDocument.controls, draftDocument.layers);
+    const visibleControls = resolveEditorControls(draftDocument, previewStateId);
+    const visibleActors = getEditorSelectableActors(draftDocument, previewStateId);
     const resizeId = hitTestResizeHandle(ctxPt.pt, selection, visibleControls, cw, ch, usable);
     if (resizeId) {
       ctxPt.canvas.setPointerCapture(e.pointerId);
-      dragRef.current = createDragSession('resize', 'control', resizeId, ctxPt.pt, draftDocument);
+      dragRef.current = createDragSession('resize', 'control', resizeId, ctxPt.pt, buildDragContext([resizeId]));
       return;
     }
 
-    const hit = hitTestEditorElements(ctxPt.pt.x, ctxPt.pt.y, visibleControls, draftDocument.actors, cw, ch, usable);
+    const hit = hitTestEditorElements(ctxPt.pt.x, ctxPt.pt.y, visibleControls, visibleActors, cw, ch, usable);
+    ctxPt.canvas.setPointerCapture(e.pointerId);
     if (!hit) {
-      store.selectCanvas();
+      if (!e.shiftKey) store.selectCanvas();
+      marqueeStartRef.current = { x: ctxPt.pt.x, y: ctxPt.pt.y, additive: e.shiftKey };
       return;
     }
-    store.selectItem(hit.kind, hit.id, e.shiftKey);
-    ctxPt.canvas.setPointerCapture(e.pointerId);
-    dragRef.current = createDragSession('move', hit.kind, hit.id, ctxPt.pt, draftDocument);
+    const ids = applyHitSelection(hit, e.shiftKey);
+    if (ids) dragRef.current = createDragSession('move', hit.kind, hit.id, ctxPt.pt, buildDragContext(ids));
+  };
+
+  /**
+   * 1. 処理名: クリック選択適用
+   * 2. 処理概要: Shift なしは未選択要素のみ単独選択し（選択済みなら複数選択を維持）、Shift ありは選択をトグルする
+   * 3. 実装理由: 複数選択中の要素をドラッグしたとき選択を崩さず一括移動するため
+   *
+   * @param hit ヒットした要素
+   * @param hit.kind 要素種別
+   * @param hit.id 要素ID
+   * @param additive Shift 押下中か
+   * @returns ドラッグ対象ID一覧（選択解除した場合は null）
+   */
+  const applyHitSelection = (hit: { kind: 'control' | 'actor'; id: string }, additive: boolean): string[] | null => {
+    const alreadySelected = selection.kind === hit.kind && selection.ids.includes(hit.id);
+    if (additive) {
+      store.selectItem(hit.kind, hit.id, true);
+      if (alreadySelected) return null;
+    } else if (!alreadySelected) {
+      store.selectItem(hit.kind, hit.id, false);
+    }
+    const nextSelection = useEditorStore.getState().selection;
+    return nextSelection.kind === hit.kind ? nextSelection.ids : [hit.id];
+  };
+
+  /**
+   * 1. 処理名: ドラッグ開始コンテキスト生成
+   * 2. 処理概要: 現在のプロジェクト・対象ID群・Overrides 編集ステートをまとめる
+   * 3. 実装理由: ドラッグ移動/リサイズの書き込み先を Overrides 編集状態と一致させるため
+   *
+   * @param ids 対象ID一覧
+   * @returns ドラッグ開始コンテキスト
+   */
+  const buildDragContext = (ids: string[]) => ({
+    doc: draftDocument,
+    ids,
+    overrideStateId: useEditorStore.getState().overrideEditStateId,
+  });
+
+  /**
+   * 1. 処理名: コントロールドラッグ移動適用
+   * 2. 処理概要: 主対象をグリッド・スマートガイドへ吸着させ、同じ移動量を選択中の全コントロールへ適用する
+   * 3. 実装理由: 範囲選択・複数選択した部品をまとめて移動するため
+   *
+   * @param drag ドラッグセッション
+   * @param dx X移動量
+   * @param dy Y移動量
+   * @returns なし
+   */
+  const applyControlMove = (drag: EditDragSession, dx: number, dy: number) => {
+    const { width: cw, height: ch, orientation, notchPolicy } = draftDocument.canvas;
+    const usable = getUsableBounds(cw, ch, orientation, notchPolicy);
+    const movingIds = new Set(drag.items.map((i) => i.id));
+    const snapTargets = resolveEditorControls(draftDocument, previewStateId).filter(
+      (c) => c.id === drag.id || !movingIds.has(c.id),
+    );
+    const smart = computeSmartSnap(
+      drag.id,
+      snapValue(drag.origX + dx, snapToGrid),
+      snapValue(drag.origY + dy, snapToGrid),
+      snapTargets,
+      cw,
+      ch,
+      usable,
+    );
+    setGuides({ x: smart.guideX, y: smart.guideY });
+    store.updateControls(
+      computeControlMoveUpdates(drag, draftDocument, smart.x - drag.origX, smart.y - drag.origY),
+      false,
+    );
+  };
+
+  /**
+   * 1. 処理名: 範囲選択矩形更新
+   * 2. 処理概要: 範囲選択ドラッグ中であれば現在位置までの矩形を更新する
+   * 3. 実装理由: pointerMove ハンドラの認知的複雑度を抑えるため
+   *
+   * @param pt 現在の論理座標
+   * @returns 範囲選択中であれば true
+   */
+  const updateMarquee = (pt: LogicalPoint): boolean => {
+    const start = marqueeStartRef.current;
+    if (!start) return false;
+    setMarquee(normalizeRect(start, pt));
+    return true;
+  };
+
+  /**
+   * 1. 処理名: 範囲選択確定
+   * 2. 処理概要: 範囲選択矩形と交差する表示中の部品（なければアクター）を選択状態にする
+   * 3. 実装理由: 表示中の要素のみを対象にした矩形選択を実現するため
+   *
+   * @param pt 終了時の論理座標
+   * @returns なし
+   */
+  const finishMarquee = (pt: LogicalPoint) => {
+    const start = marqueeStartRef.current;
+    marqueeStartRef.current = null;
+    setMarquee(null);
+    if (!start) return;
+    const rect = normalizeRect(start, pt);
+    if (rect.w < 3 && rect.h < 3) return;
+    const { width: cw, height: ch, orientation, notchPolicy } = draftDocument.canvas;
+    const result = collectItemsInRect(
+      rect,
+      resolveEditorControls(draftDocument, previewStateId),
+      getEditorSelectableActors(draftDocument, previewStateId),
+      cw,
+      ch,
+      getUsableBounds(cw, ch, orientation, notchPolicy),
+    );
+    if (result) store.selectItems(result.kind, result.ids, start.additive);
   };
 
   const handlePointerMove = (e: PointerEvent<HTMLCanvasElement>) => {
@@ -709,6 +733,7 @@ export function CanvasViewport() {
       routerRef.current.pointerMove(e.pointerId, ctxPt.pt.x, ctxPt.pt.y, performance.now());
       return;
     }
+    if (updateMarquee(ctxPt.pt)) return;
     const drag = dragRef.current;
     if (!drag) return;
     const dx = ctxPt.pt.x - drag.startClientX;
@@ -718,34 +743,17 @@ export function CanvasViewport() {
     }
 
     if (drag.kind === 'actor') {
-      store.updateActor(
-        drag.id,
-        { x: snapValue(drag.origX + dx, snapToGrid), y: snapValue(drag.origY + dy, snapToGrid) },
-        false,
-      );
+      const snappedDx = snapValue(drag.origX + dx, snapToGrid) - drag.origX;
+      const snappedDy = snapValue(drag.origY + dy, snapToGrid) - drag.origY;
+      store.updateActors(computeActorMoveUpdates(drag, snappedDx, snappedDy), false);
       return;
     }
-    const ctrl = draftDocument.controls.find((c) => c.id === drag.id);
-    if (!ctrl) return;
     if (drag.mode === 'move') {
-      const { width: cw, height: ch, orientation, notchPolicy } = draftDocument.canvas;
-      const usable = getUsableBounds(cw, ch, orientation, notchPolicy);
-      const visibleControls = getEditorVisibleControls(draftDocument.controls, draftDocument.layers);
-      const smart = computeSmartSnap(
-        drag.id,
-        snapValue(drag.origX + dx, snapToGrid),
-        snapValue(drag.origY + dy, snapToGrid),
-        visibleControls,
-        cw,
-        ch,
-        usable,
-      );
-      setGuides({ x: smart.guideX, y: smart.guideY });
-      const rel = toLayerRelativePosition(smart.x, smart.y, ctrl.layer, cw, ch, usable);
-      store.updateControl(drag.id, { transform: { ...ctrl.transform, x: rel.x, y: rel.y } }, false);
-    } else {
-      applyControlResize(ctrl, drag, dx, dy, store.updateControl);
+      applyControlMove(drag, dx, dy);
+      return;
     }
+    const update = computeControlResizeUpdate(drag, draftDocument, dx, dy);
+    if (update) store.updateControl(update.id, update.patch, false);
   };
 
   const handlePointerUp = (e: PointerEvent<HTMLCanvasElement>) => {
@@ -755,6 +763,7 @@ export function CanvasViewport() {
       routerRef.current.pointerUp(e.pointerId, ctxPt.pt.x, ctxPt.pt.y, performance.now());
       return;
     }
+    finishMarquee(ctxPt.pt);
     if (dragRef.current?.dirty) {
       store.commitHistorySnapshot(dragRef.current.origDoc);
     }

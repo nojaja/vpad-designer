@@ -185,6 +185,8 @@ describe('sync protocol & TrysteroHost/Client', () => {
 
     expect(VPAD_NOSTR_RELAY_URLS).not.toContain('wss://nostr.azzamo.net');
     expect(VPAD_NOSTR_RELAY_URLS).not.toContain('wss://relay.angor.io');
+    // Cloudflare 側の接続制限により共有開始時に WebSocket 接続失敗が断続的に発生するため除外する
+    expect(VPAD_NOSTR_RELAY_URLS).not.toContain('wss://relay.damus.io');
     expect(VPAD_NOSTR_RELAY_URLS.length).toBeGreaterThanOrEqual(3);
 
     const expectedCfg = {

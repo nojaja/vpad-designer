@@ -239,4 +239,54 @@ describe('editorStore', () => {
     store.toggleAllActorsVisible();
     expect(useEditorStore.getState().draftDocument.actors.every((a) => a.visible === true)).toBe(true);
   });
+
+  test('範囲選択の一括選択と追加選択が動作する', () => {
+    const store = useEditorStore.getState();
+    const [c0, c1] = store.draftDocument.controls.map((c) => c.id);
+    store.selectItems('control', [c0]);
+    expect(useEditorStore.getState().selection).toEqual({ kind: 'control', ids: [c0] });
+    store.selectItems('control', [c0, c1], true);
+    expect(useEditorStore.getState().selection).toEqual({ kind: 'control', ids: [c0, c1] });
+    store.selectItems('control', []);
+    expect(useEditorStore.getState().selection).toEqual({ kind: 'canvas' });
+  });
+
+  test('複数コントロール・アクターの一括更新が1回の履歴として記録される', () => {
+    const store = useEditorStore.getState();
+    const controls = store.draftDocument.controls;
+    const pastLen = store.past.length;
+    store.updateControls(
+      controls.map((c) => ({ id: c.id, patch: { transform: { ...c.transform, x: c.transform.x + 5 } } })),
+    );
+    let state = useEditorStore.getState();
+    expect(state.past.length).toBe(pastLen + 1);
+    expect(state.draftDocument.controls.map((c) => c.transform.x)).toEqual(controls.map((c) => c.transform.x + 5));
+
+    const actors = state.draftDocument.actors;
+    store.updateActors(actors.map((a) => ({ id: a.id, patch: { x: a.x + 3 } })));
+    state = useEditorStore.getState();
+    expect(state.past.length).toBe(pastLen + 2);
+    expect(state.draftDocument.actors.map((a) => a.x)).toEqual(actors.map((a) => a.x + 3));
+  });
+
+  test('Overrides 編集ステートの選択でプレビューステートも連動し、読込・ステート削除でリセットされる', () => {
+    const store = useEditorStore.getState();
+    store.setOverrideEditStateId('in_vehicle');
+    let state = useEditorStore.getState();
+    expect(state.overrideEditStateId).toBe('in_vehicle');
+    expect(state.activePreviewStateId).toBe('in_vehicle');
+
+    store.setOverrideEditStateId('');
+    state = useEditorStore.getState();
+    expect(state.overrideEditStateId).toBe('');
+    expect(state.activePreviewStateId).toBe('in_vehicle');
+
+    store.setOverrideEditStateId('in_vehicle');
+    store.removeStateMachineState('in_vehicle');
+    expect(useEditorStore.getState().overrideEditStateId).toBe('');
+
+    store.setOverrideEditStateId('on_foot');
+    store.loadProject(createEmptyProject());
+    expect(useEditorStore.getState().overrideEditStateId).toBe('');
+  });
 });
