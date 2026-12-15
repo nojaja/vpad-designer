@@ -9,6 +9,7 @@ import type { SyncDisplayOptions } from '../sync/protocol.ts';
 import { type ClientConnectionStatus, TrysteroClientSession } from '../sync/trysteroClient.ts';
 import { resolveInitialActiveRoomId, resolveInitialReconnectRoomId, saveLastRoomId } from './clientConnection.ts';
 import { QrScannerPanel } from './QrScannerPanel.tsx';
+import { resolveWaitingStatus, type WaitingStatusInfo } from './waitingStatus.ts';
 
 /**
  * 1. 処理名: MobilePreviewPage プロパティ型
@@ -180,36 +181,141 @@ function ConnectionSelectCard(props: ConnectionSelectCardProps) {
 
 /**
  * 1. 処理名: WaitingSnapshotCard プロパティ型
- * 2. 処理概要: 待機カードに必要な接続中ルームIDと戻るコールバックを定義する
- * 3. 実装理由: JSDoc 規約と型安全性を満たすため
+ * 2. 処理概要: 待機カードに必要な接続中ルームID、P2P接続状態、再試行・戻るコールバックを定義する
+ * 3. 実装理由: 通信フェーズや経過時間に応じた状況表示と再接続操作を提供するため
  */
 interface WaitingSnapshotCardProps {
   roomId: string;
+  status: ClientConnectionStatus;
+  onRetry: () => void;
   onBack: () => void;
 }
 
 /**
+ * 1. 処理名: 待機ステップ行プロパティ型
+ * 2. 処理概要: 接続進捗ステップのラベルと状態（完了・進行中・待機）を定義する
+ * 3. 実装理由: ステップ行のマークアップ重複を避け認知的複雑度を抑えるため
+ */
+interface WaitingStepRowProps {
+  label: string;
+  state: 'done' | 'active' | 'pending';
+}
+
+const STEP_STYLES: Record<'done' | 'active' | 'pending', { dot: string; text: string; icon: string }> = {
+  done: { dot: 'bg-emerald-400 text-slate-950', text: 'text-emerald-300', icon: '✓' },
+  active: { dot: 'animate-pulse bg-amber-400 text-slate-950', text: 'text-slate-100', icon: '•' },
+  pending: { dot: 'bg-slate-700 text-slate-400', text: 'text-slate-400/70', icon: '•' },
+};
+
+/**
+ * 1. 処理名: 待機進捗ステップ行コンポーネント
+ * 2. 処理概要: 1つの接続ステップのアイコンとラベルを表示する
+ * 3. 実装理由: ユーザーが現在どの通信段階で待機しているか直感的に把握できるようにするため
+ *
+ * @param props WaitingStepRowProps
+ * @returns JSX要素
+ */
+function WaitingStepRow(props: WaitingStepRowProps) {
+  const { label, state } = props;
+  const style = STEP_STYLES[state];
+  return (
+    <li className="flex items-center gap-2">
+      <span
+        className={`flex h-4 w-4 shrink-0 items-center justify-center rounded-full text-[10px] font-bold ${style.dot}`}
+      >
+        {style.icon}
+      </span>
+      <span className={style.text}>{label}</span>
+    </li>
+  );
+}
+
+/**
+ * 1. 処理名: 待機ステータスバナー色クラス取得ヘルパー
+ * 2. 処理概要: WaitingStatusInfo の状態に応じたバナー配色クラスを返す
+ * 3. 実装理由: WaitingSnapshotCard の分岐を減らし視認性を統一するため
+ *
+ * @param info 待機ステータス情報
+ * @returns Tailwind クラス文字列
+ */
+function getWaitingBannerClass(info: WaitingStatusInfo): string {
+  if (info.isStalled) return 'border-amber-700/60 bg-amber-950/50 text-amber-200';
+  if (info.hasHostPeer) return 'border-emerald-700/60 bg-emerald-950/40 text-emerald-200';
+  return 'border-slate-700/80 bg-slate-800/70 text-slate-300';
+}
+
+/**
  * 1. 処理名: スナップショット待機カードコンポーネント
- * 2. 処理概要: ルーム参加後にPCホストからの初回スナップショット受信を待機する表示を出す
- * 3. 実装理由: MobilePreviewPage 本体の認知的複雑度を下げ待機表示と接続変更導線を分離するため
+ * 2. 処理概要: ルーム参加後の通信フェーズ、経過時間、進捗ステップ、応答遅延時の対処ヒントを表示する
+ * 3. 実装理由: 長時間応答がない場合に原因の切り分けと再試行を容易にするため
  *
  * @param props WaitingSnapshotCardProps
  * @returns JSX要素
  */
 function WaitingSnapshotCard(props: WaitingSnapshotCardProps) {
-  const { roomId, onBack } = props;
+  const { roomId, status, onRetry, onBack } = props;
   const { t } = useTranslation();
+  const [elapsedSec, setElapsedSec] = useState(0);
+
+  useEffect(() => {
+    const timer = window.setInterval(() => {
+      setElapsedSec((prev) => prev + 1);
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, []);
+
+  const info = resolveWaitingStatus(status, elapsedSec);
+  const step1State = info.hasHostPeer ? 'done' : status === 'connecting' ? 'active' : 'pending';
+  const step2State = info.hasHostPeer ? 'done' : 'pending';
+  const step3State = info.hasHostPeer ? 'active' : 'pending';
+
   return (
-    <div className="mx-4 w-full max-w-xs rounded-xl border border-slate-800 bg-slate-900 px-5 py-4 text-center text-xs text-slate-300 shadow-xl">
-      <div className="font-mono text-slate-200">{t('client.roomLabel', { roomId })}</div>
-      <div className="mt-1.5 text-slate-400">{t('client.waitingSnapshot')}</div>
-      <button
-        type="button"
-        onClick={onBack}
-        className="mt-4 w-full rounded-lg border border-slate-700 bg-slate-800 py-2 text-slate-200 hover:bg-slate-700"
-      >
-        {t('client.changeTarget')}
-      </button>
+    <div className="mx-4 w-full max-w-xs rounded-xl border border-slate-800 bg-slate-900 px-5 py-4 text-left text-xs text-slate-300 shadow-xl">
+      <div className="flex items-center justify-between gap-2">
+        <span className="font-mono font-semibold text-slate-200">{t('client.roomLabel', { roomId })}</span>
+        <span className="rounded-full bg-slate-800 px-2 py-0.5 font-mono text-[11px] text-slate-400">
+          {t('client.elapsedSeconds', { seconds: elapsedSec })}
+        </span>
+      </div>
+
+      <div className={`mt-2.5 flex items-center gap-2 rounded-lg border px-3 py-2 ${getWaitingBannerClass(info)}`}>
+        <span className={`h-2 w-2 shrink-0 rounded-full ${getStatusDotClass(status)}`} />
+        <span className="leading-snug">{t(info.statusMessageKey)}</span>
+      </div>
+
+      <ul className="mt-3 space-y-1.5 text-[11px]">
+        <WaitingStepRow label={t('client.stepJoinRelay')} state={step1State} />
+        <WaitingStepRow label={t('client.stepPeerConnected')} state={step2State} />
+        <WaitingStepRow label={t('client.stepReceiveSnapshot')} state={step3State} />
+      </ul>
+
+      {info.hintKeys.length > 0 && (
+        <div className="mt-3 rounded-lg border border-amber-800/50 bg-amber-950/30 p-2.5 text-[11px] text-amber-200/90">
+          <div className="font-semibold text-amber-300">{t('client.troubleshootingTitle')}</div>
+          <ul className="mt-1 list-disc space-y-1 pl-4">
+            {info.hintKeys.map((hintKey) => (
+              <li key={hintKey}>{t(hintKey)}</li>
+            ))}
+          </ul>
+        </div>
+      )}
+
+      <div className="mt-4 flex gap-2">
+        <button
+          type="button"
+          onClick={onRetry}
+          className="flex-1 rounded-lg bg-sky-600 py-2 font-semibold text-white hover:bg-sky-500"
+        >
+          {t('client.retryConnection')}
+        </button>
+        <button
+          type="button"
+          onClick={onBack}
+          className="flex-1 rounded-lg border border-slate-700 bg-slate-800 py-2 text-slate-200 hover:bg-slate-700"
+        >
+          {t('client.changeTarget')}
+        </button>
+      </div>
     </div>
   );
 }
@@ -221,9 +327,12 @@ function WaitingSnapshotCard(props: WaitingSnapshotCardProps) {
  */
 interface ClientPreSnapshotViewProps {
   activeRoomId: string | null;
+  sessionKey: number;
+  status: ClientConnectionStatus;
   isScanning: boolean;
   reconnectRoomId: string | null;
   onConnect: (roomId: string) => void;
+  onRetry: () => void;
   onStartScan: () => void;
   onCancelScan: () => void;
   onBackToSelect: () => void;
@@ -238,9 +347,28 @@ interface ClientPreSnapshotViewProps {
  * @returns JSX要素
  */
 function ClientPreSnapshotView(props: ClientPreSnapshotViewProps) {
-  const { activeRoomId, isScanning, reconnectRoomId, onConnect, onStartScan, onCancelScan, onBackToSelect } = props;
+  const {
+    activeRoomId,
+    sessionKey,
+    status,
+    isScanning,
+    reconnectRoomId,
+    onConnect,
+    onRetry,
+    onStartScan,
+    onCancelScan,
+    onBackToSelect,
+  } = props;
   if (activeRoomId) {
-    return <WaitingSnapshotCard roomId={activeRoomId} onBack={onBackToSelect} />;
+    return (
+      <WaitingSnapshotCard
+        key={`${activeRoomId}-${sessionKey}`}
+        roomId={activeRoomId}
+        status={status}
+        onRetry={onRetry}
+        onBack={onBackToSelect}
+      />
+    );
   }
   if (isScanning) {
     return <QrScannerPanel onDetected={onConnect} onCancel={onCancelScan} />;
@@ -274,6 +402,7 @@ export function MobilePreviewPage(props: MobilePreviewPageProps) {
     resolveInitialReconnectRoomId(initialRoomId),
   );
   const [activeRoomId, setActiveRoomId] = useState<string | null>(() => resolveInitialActiveRoomId(initialRoomId));
+  const [sessionKey, setSessionKey] = useState(0);
   const [isScanning, setIsScanning] = useState(false);
   const [status, setStatus] = useState<ClientConnectionStatus>('disconnected');
   const [rev, setRev] = useState<number | null>(null);
@@ -301,7 +430,7 @@ export function MobilePreviewPage(props: MobilePreviewPageProps) {
   }, [displayOpts]);
 
   useEffect(() => {
-    if (!activeRoomId) {
+    if (!activeRoomId || sessionKey < 0) {
       setStatus('disconnected');
       return;
     }
@@ -316,7 +445,7 @@ export function MobilePreviewPage(props: MobilePreviewPageProps) {
       onStatusChange: (nextStatus) => setStatus(nextStatus),
     });
     return () => session.destroy();
-  }, [activeRoomId]);
+  }, [activeRoomId, sessionKey]);
 
   useEffect(() => {
     if (!toast) return;
@@ -375,6 +504,12 @@ export function MobilePreviewPage(props: MobilePreviewPageProps) {
     setRev(null);
     setIsScanning(false);
     setActiveRoomId(targetRoomId);
+  };
+
+  const handleRetryConnection = () => {
+    setProject(null);
+    setRev(null);
+    setSessionKey((prev) => prev + 1);
   };
 
   const handleBackToSelect = () => {
@@ -467,9 +602,12 @@ export function MobilePreviewPage(props: MobilePreviewPageProps) {
       ) : (
         <ClientPreSnapshotView
           activeRoomId={activeRoomId}
+          sessionKey={sessionKey}
+          status={status}
           isScanning={isScanning}
           reconnectRoomId={reconnectRoomId}
           onConnect={connectToRoom}
+          onRetry={handleRetryConnection}
           onStartScan={() => setIsScanning(true)}
           onCancelScan={() => setIsScanning(false)}
           onBackToSelect={handleBackToSelect}
