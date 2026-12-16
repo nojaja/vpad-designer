@@ -5,6 +5,7 @@ import {
   createSyncActions,
   createTrysteroJoinConfig,
   type SyncDisplayOptions,
+  type SyncSessionError,
   type SyncSnapshotPayload,
   validateSnapshotPayload,
 } from './protocol.ts';
@@ -26,6 +27,7 @@ export interface ClientSessionCallbacks {
   onSnapshot: (payload: SyncSnapshotPayload) => void;
   onDisplayOptions: (options: SyncDisplayOptions) => void;
   onStatusChange: (status: ClientConnectionStatus) => void;
+  onError?: (error: SyncSessionError) => void;
 }
 
 /**
@@ -36,6 +38,7 @@ export interface ClientSessionCallbacks {
 export class TrysteroClientSession {
   private readonly room: Room;
   private readonly clientId: string;
+  private readonly connectedPeers = new Set<string>();
   private readonly sendHelloAction: (data: DataPayload, peerId: string) => Promise<void>;
   private readonly sendAckAction: (data: DataPayload, peerId: string) => Promise<void>;
 
@@ -63,11 +66,22 @@ export class TrysteroClientSession {
     this.sendAckAction = (data, peerId) => ackAction.send(data, { target: peerId });
 
     this.room.onPeerJoin((ctx) => {
+      this.connectedPeers.add(ctx.peerId);
       this.callbacks.onStatusChange('connected');
       this.sendClientHello(ctx.peerId);
     });
-    this.room.onPeerLeave(() => {
-      this.callbacks.onStatusChange('disconnected');
+    this.room.onPeerLeave((ctx) => {
+      this.connectedPeers.delete(ctx.peerId);
+      if (this.connectedPeers.size === 0) {
+        this.callbacks.onStatusChange('disconnected');
+      }
+    });
+    this.room.onError?.((err) => {
+      this.callbacks.onError?.({
+        code: err.code,
+        message: err.message,
+        occurredAt: Date.now(),
+      });
     });
 
     snapAction.onMessage((data, ctx) => {

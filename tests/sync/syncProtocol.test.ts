@@ -3,6 +3,7 @@ import { createEmptyProject } from '../../src/schema/presets.ts';
 import {
   buildClientShareUrl,
   generateRoomId,
+  summarizeRelaySockets,
   VPAD_NOSTR_RELAY_URLS,
   VPAD_SYNC_APP_ID,
   validateSnapshotPayload,
@@ -198,5 +199,74 @@ describe('sync protocol & TrysteroHost/Client', () => {
     };
     expect(pair.hostJoin).toHaveBeenCalledWith(expectedCfg, 'room5678');
     expect(pair.clientJoin).toHaveBeenCalledWith(expectedCfg, 'room5678');
+  });
+
+  test('summarizeRelaySockets は各リレー WebSocket の readyState を集計する', () => {
+    const summary = summarizeRelaySockets({
+      'wss://relay.a': { readyState: 1 },
+      'wss://relay.b': { readyState: 0 },
+      'wss://relay.c': { readyState: 3 },
+      'wss://relay.d': { readyState: 1 },
+      'wss://relay.e': { readyState: 2 },
+    });
+    expect(summary).toEqual({
+      totalRelays: 5,
+      openRelays: 2,
+      connectingRelays: 1,
+      closedRelays: 2,
+    });
+  });
+
+  test('room.onError 発火時に Host と Client の onError コールバックへ通知される', () => {
+    const hostErrListeners: Array<(err: { code: string; message: string }) => void> = [];
+    const clientErrListeners: Array<(err: { code: string; message: string }) => void> = [];
+    const makeMockRoom = (listeners: Array<(err: { code: string; message: string }) => void>) => ({
+      leave: vi.fn().mockResolvedValue(undefined),
+      onPeerJoin: vi.fn(),
+      onPeerLeave: vi.fn(),
+      onError: (cb: (err: { code: string; message: string }) => void) => {
+        listeners.push(cb);
+        return () => {};
+      },
+      makeAction: () => ({
+        send: vi.fn().mockResolvedValue(undefined),
+        onMessage: vi.fn(),
+      }),
+    });
+
+    const project = createEmptyProject();
+    const onHostError = vi.fn();
+    const onClientError = vi.fn();
+
+    const host = new TrysteroHostSession(
+      'room9999',
+      () => ({
+        rev: 0,
+        project,
+        displayOptions: { showGrid: true, showThumbZone: true, showAnnotations: true, showHud: true },
+      }),
+      vi.fn(),
+      () => makeMockRoom(hostErrListeners) as never,
+      onHostError,
+    );
+
+    const client = new TrysteroClientSession(
+      'room9999',
+      { onSnapshot: vi.fn(), onDisplayOptions: vi.fn(), onStatusChange: vi.fn(), onError: onClientError },
+      () => makeMockRoom(clientErrListeners) as never,
+    );
+
+    for (const cb of hostErrListeners) cb({ code: 'relay-failed', message: 'all relays failed' });
+    for (const cb of clientErrListeners) cb({ code: 'peer-connect-failed', message: 'ice failed' });
+
+    expect(onHostError).toHaveBeenCalledWith(
+      expect.objectContaining({ code: 'relay-failed', message: 'all relays failed' }),
+    );
+    expect(onClientError).toHaveBeenCalledWith(
+      expect.objectContaining({ code: 'peer-connect-failed', message: 'ice failed' }),
+    );
+
+    host.destroy();
+    client.destroy();
   });
 });

@@ -8,6 +8,7 @@ import {
   createTrysteroJoinConfig,
   MAX_SNAPSHOT_BYTES,
   type SyncDisplayOptions,
+  type SyncSessionError,
   type SyncSnapshotPayload,
   type TrysteroJoinConfig,
 } from './protocol.ts';
@@ -50,12 +51,14 @@ export class TrysteroHostSession {
    * @param snapshotProvider 現在スナップショット取得関数
    * @param onPeersChange 接続クライアント一覧変更通知コールバック
    * @param joinFn ルーム参加関数（テストDI用）
+   * @param onError ルームエラー通知コールバック（省略可）
    */
   constructor(
     public readonly roomId: string,
     private readonly snapshotProvider: SnapshotProvider,
     private readonly onPeersChange: (peers: ConnectedPeerInfo[]) => void,
     joinFn: JoinRoomFn = (cfg, id) => joinRoom(cfg, id),
+    private readonly onError?: (error: SyncSessionError) => void,
   ) {
     this.room = joinFn(createTrysteroJoinConfig(), roomId);
 
@@ -70,6 +73,13 @@ export class TrysteroHostSession {
     this.room.onPeerLeave((ctx) => {
       this.peers.delete(ctx.peerId);
       this.emitPeers();
+    });
+    this.room.onError?.((err) => {
+      this.onError?.({
+        code: err.code,
+        message: err.message,
+        occurredAt: Date.now(),
+      });
     });
 
     helloAction.onMessage((data, ctx) => {

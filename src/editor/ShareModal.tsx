@@ -1,8 +1,13 @@
 import QRCode from 'qrcode';
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import type { ConnectedPeerInfo } from '../sync/protocol.ts';
-import { buildClientShareUrl } from '../sync/protocol.ts';
+import {
+  buildClientShareUrl,
+  type ConnectedPeerInfo,
+  getRelaySocketSummary,
+  type RelaySocketSummary,
+  type SyncSessionError,
+} from '../sync/protocol.ts';
 
 /**
  * 1. 処理名: ShareModal プロパティ型
@@ -14,6 +19,7 @@ export interface ShareModalProps {
   roomId: string;
   runRevision: number;
   peers: ConnectedPeerInfo[];
+  lastError: SyncSessionError | null;
   onClose: () => void;
   onForceResend: () => void;
   onRegenerateRoom: () => void;
@@ -35,6 +41,56 @@ function formatSyncTime(timestampMs: number | null, locale: string): string {
 }
 
 /**
+ * 1. 処理名: ホスト接続診断バナープロパティ型
+ * 2. 処理概要: リレー接続サマリーとエラー情報を定義する
+ * 3. 実装理由: ShareModal 本体の認知的複雑度を抑え診断表示を分離するため
+ */
+interface HostDiagnosticsBannerProps {
+  relaySummary: RelaySocketSummary;
+  lastError: SyncSessionError | null;
+}
+
+/**
+ * 1. 処理名: ホスト接続診断バナーコンポーネント
+ * 2. 処理概要: ホスト側の Nostr リレー接続状況および検知した通信エラーを表示する
+ * 3. 実装理由: ホストが待機可能状態にあるか・どこで詰まっているか即座に判別できるようにするため
+ *
+ * @param props HostDiagnosticsBannerProps
+ * @returns JSX要素
+ */
+function HostDiagnosticsBanner(props: HostDiagnosticsBannerProps) {
+  const { relaySummary, lastError } = props;
+  const { t } = useTranslation();
+  const isRelayReady = relaySummary.openRelays > 0;
+  const isRelayConnecting = !isRelayReady && relaySummary.connectingRelays > 0;
+  const dotClass = isRelayReady ? 'bg-emerald-400' : isRelayConnecting ? 'bg-amber-400 animate-pulse' : 'bg-red-400';
+  const relayLabelKey = isRelayReady
+    ? 'shareModal.relayConnected'
+    : isRelayConnecting
+      ? 'shareModal.relayConnecting'
+      : 'shareModal.relayDisconnected';
+
+  return (
+    <div className="mt-3 rounded-lg border border-slate-800 bg-slate-950/80 px-3 py-2 text-[11px]">
+      <div className="flex items-center justify-between gap-2">
+        <div className="flex items-center gap-2 text-slate-300">
+          <span className={`h-2 w-2 shrink-0 rounded-full ${dotClass}`} />
+          <span>{t(relayLabelKey)}</span>
+        </div>
+        <span className="font-mono text-slate-400">
+          {t('shareModal.relayCount', { open: relaySummary.openRelays, total: relaySummary.totalRelays })}
+        </span>
+      </div>
+      {lastError && (
+        <div className="mt-1.5 rounded border border-red-800/60 bg-red-950/40 px-2 py-1 font-mono text-[10px] text-red-200">
+          [{lastError.code}] {lastError.message}
+        </div>
+      )}
+    </div>
+  );
+}
+
+/**
  * 1. 処理名: WebRTC + QR 共有モーダルコンポーネント
  * 2. 処理概要: スマホ実機接続用 QR コード・URL コピー・別タブプレビュー・接続クライアント一覧を表示する
  * 3. 実装理由: docs/specs/live-mobile-sync.md の共有モーダル仕様を実装するため
@@ -43,10 +99,21 @@ function formatSyncTime(timestampMs: number | null, locale: string): string {
  * @returns JSX要素（閉じている場合は null）
  */
 export function ShareModal(props: ShareModalProps) {
-  const { open, roomId, runRevision, peers, onClose, onForceResend, onRegenerateRoom, onCopySuccess } = props;
+  const { open, roomId, runRevision, peers, lastError, onClose, onForceResend, onRegenerateRoom, onCopySuccess } =
+    props;
   const { t, i18n } = useTranslation();
   const [qrDataUrl, setQrDataUrl] = useState<string>('');
+  const [relaySummary, setRelaySummary] = useState<RelaySocketSummary>(() => getRelaySocketSummary());
   const shareUrl = typeof window !== 'undefined' ? buildClientShareUrl(window.location.href, roomId) : '';
+
+  useEffect(() => {
+    if (!open) return;
+    setRelaySummary(getRelaySocketSummary());
+    const timer = window.setInterval(() => {
+      setRelaySummary(getRelaySocketSummary());
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, [open]);
 
   useEffect(() => {
     if (!open || !shareUrl) return;
@@ -147,7 +214,8 @@ export function ShareModal(props: ShareModalProps) {
         </div>
 
         <div className="mt-4 border-t border-slate-800 pt-3">
-          <div className="mb-2 text-xs font-semibold text-slate-300">
+          <HostDiagnosticsBanner relaySummary={relaySummary} lastError={lastError} />
+          <div className="mt-3 mb-2 text-xs font-semibold text-slate-300">
             {t('shareModal.connectedClients', { count: peers.length })}
           </div>
           {peers.length === 0 ? (
