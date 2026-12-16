@@ -287,6 +287,22 @@ describe('WireframeRenderer (Three.js)', () => {
     renderer.dispose();
   });
 
+  test('実機セーフエリア設定時は仮想ノッチを描画しない', () => {
+    const runtime = new VPadRuntime(createEmptyProject());
+    runtime.setDeviceSafeArea({ top: 0, right: 34, bottom: 0, left: 47 });
+    const router = new InputRouter(runtime);
+    const renderer = new WireframeRenderer();
+    const { scene } = renderer.buildScene(runtime, router.getVisualState(), {
+      showGrid: false,
+      showThumbZone: false,
+      showAnnotations: false,
+      showHud: false,
+      showSafeArea: true,
+    });
+    expect(scene.children.some((c) => c.userData.kind === 'notch_overlay')).toBe(false);
+    renderer.dispose();
+  });
+
   test('ui_hud 部品が描画され、showHud=false のときは非表示になる', () => {
     const project = createEmptyProject();
     const hud = createDefaultControl('ui_hud', 100, 30, 'hud_status', 'top-left');

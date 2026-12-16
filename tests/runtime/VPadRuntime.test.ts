@@ -148,6 +148,30 @@ describe('VPadRuntime', () => {
     expect(menu?.transform.x).toBe(726);
   });
 
+  test('実機セーフエリア設定時、notchPolicy: exclude の部品は実機セーフエリア内を起点に配置される', () => {
+    const project = buildTestProject();
+    project.canvas.notchPolicy = 'exclude';
+    const runtime = new VPadRuntime(project);
+    runtime.setViewportSize(844, 390);
+    expect(runtime.deviceSafeArea).toBeNull();
+
+    runtime.setDeviceSafeArea({ top: 0, right: 34, bottom: 0, left: 47 });
+    expect(runtime.deviceSafeArea).toEqual({ top: 0, right: 34, bottom: 0, left: 47 });
+    const resolved = runtime.resolveControls();
+    const move = resolved.find((c) => c.id === 'ctrl_move');
+    const menu = resolved.find((c) => c.id === 'ctrl_menu');
+    expect(move?.transform.x).toBe(47 + 110);
+    expect(move?.behavior?.touchArea?.x).toBe(47);
+    expect(menu?.transform.x).toBe(844 - 34 - 34);
+
+    runtime.dispatchAction({ type: 'toggle_state', params: { key: 'leftHanded' } });
+    const mirrored = runtime.resolveControls().find((c) => c.id === 'ctrl_move');
+    expect(mirrored?.transform.x).toBe(844 - 34 - 110);
+
+    runtime.setDeviceSafeArea(null);
+    expect(runtime.deviceSafeArea).toBeNull();
+  });
+
   test('移動アクションでプレイヤー座標が変化し、停止時オート射撃で弾が発射される', () => {
     const runtime = new VPadRuntime(buildTestProject());
     const startX = runtime.player.x;

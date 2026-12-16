@@ -1,14 +1,22 @@
-import { type PointerEvent, useEffect, useRef, useState } from 'react';
+import { type PointerEvent, type RefObject, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { LanguageSwitcher } from '../components/LanguageSwitcher.tsx';
 import { InputRouter } from '../runtime/InputRouter.ts';
 import { startRuntimeLoop } from '../runtime/runLoop.ts';
 import { VPadRuntime } from '../runtime/VPadRuntime.ts';
-import type { VPadProject } from '../schema/types.ts';
+import type { SafeAreaInsets, VPadProject } from '../schema/types.ts';
 import type { SyncDisplayOptions } from '../sync/protocol.ts';
 import { type ClientConnectionStatus, TrysteroClientSession } from '../sync/trysteroClient.ts';
 import { resolveInitialActiveRoomId, resolveInitialReconnectRoomId, saveLastRoomId } from './clientConnection.ts';
+import {
+  computeClientViewport,
+  mapDeviceInsetsToLogical,
+  parseInsetPx,
+  shouldSuggestHomeScreenInstall,
+  toClientLogicalCoords,
+} from './clientViewport.ts';
 import { QrScannerPanel } from './QrScannerPanel.tsx';
+import { resolveWaitingStatus, type WaitingStatusInfo } from './waitingStatus.ts';
 
 /**
  * 1. 処理名: MobilePreviewPage プロパティ型
@@ -61,69 +69,111 @@ function tryEnterFullscreen(): void {
   void document.documentElement.requestFullscreen?.().catch(() => {});
 }
 
+const ZERO_INSETS: SafeAreaInsets = { top: 0, right: 0, bottom: 0, left: 0 };
+
 /**
- * 1. 処理名: 実機回転・論理解像度算出ヘルパー
- * 2. 処理概要: プロジェクト設定の向き固定と実機ビューポートから論理サイズと90度回転要否を計算する
- * 3. 実装理由: 縦横切り替え禁止時に縦持ち端末でも横表示画面を維持するため
- *
- * @param project 受信済み VPadProject（未受信時は null）
- * @param vw 実機ビューポート幅
- * @param vh 実機ビューポート高さ
- * @returns logicalW, logicalH, rotated
+ * 1. 処理名: 画面計測結果型
+ * 2. 処理概要: ルートコンテナの実測サイズと物理画面基準の実機セーフエリアを保持する
+ * 3. 実装理由: キャンバスサイズとセーフエリアを同一タイミングで更新し不整合を防ぐため
  */
-function computeClientViewport(
-  project: VPadProject | null,
-  vw: number,
-  vh: number,
-): { logicalW: number; logicalH: number; rotated: boolean } {
-  const safeW = Math.max(240, vw);
-  const safeH = Math.max(240, vh);
-  if (project?.canvas.allowOrientationSwitch !== false) {
-    return { logicalW: safeW, logicalH: safeH, rotated: false };
-  }
-  const isDevicePortrait = safeH > safeW;
-  const needRotate =
-    (project.canvas.orientation === 'landscape' && isDevicePortrait) ||
-    (project.canvas.orientation === 'portrait' && !isDevicePortrait);
+interface ClientScreenMetrics {
+  size: { w: number; h: number };
+  insets: SafeAreaInsets;
+}
+
+/**
+ * 1. 処理名: 実機セーフエリア読み取り
+ * 2. 処理概要: env(safe-area-inset-*) をパディングに持つプローブ要素の計算済みスタイルから物理インセットを取得する
+ * 3. 実装理由: 実機のノッチ／ホームインジケータ領域を JavaScript から参照するため
+ *
+ * @param probe プローブ要素（未マウント時は null）
+ * @returns 物理画面基準のインセット
+ */
+function readPhysicalSafeArea(probe: HTMLElement | null): SafeAreaInsets {
+  if (!probe) return ZERO_INSETS;
+  const cs = window.getComputedStyle(probe);
   return {
-    logicalW: needRotate ? safeH : safeW,
-    logicalH: needRotate ? safeW : safeH,
-    rotated: needRotate,
+    top: parseInsetPx(cs.paddingTop),
+    right: parseInsetPx(cs.paddingRight),
+    bottom: parseInsetPx(cs.paddingBottom),
+    left: parseInsetPx(cs.paddingLeft),
   };
 }
 
 /**
- * 1. 処理名: クライアントポインター座標変換ヘルパー
- * 2. 処理概要: CSS 90度回転の有無を考慮してクライアント座標を論理キャンバス座標へ変換する
- * 3. 実装理由: 縦画面での横表示強制時にもタッチ位置とUIヒット判定を完全一致させるため
+ * 1. 処理名: 画面計測結果の同値判定
+ * 2. 処理概要: サイズとインセットの全項目が一致するかを判定する
+ * 3. 実装理由: 変化がない場合の不要な再レンダリング・ランタイム再生成を防ぐため
  *
- * @param canvas HTMLCanvasElement
- * @param clientX ポインターX
- * @param clientY ポインターY
- * @param logicalW 論理幅
- * @param logicalH 論理高さ
- * @param rotated 90度回転中かどうか
- * @returns 論理座標 (x, y)
+ * @param a 比較元
+ * @param b 比較先
+ * @returns 一致すれば true
  */
-function toClientLogicalCoords(
-  canvas: HTMLCanvasElement,
-  clientX: number,
-  clientY: number,
-  logicalW: number,
-  logicalH: number,
-  rotated: boolean,
-): { x: number; y: number } {
-  const rect = canvas.getBoundingClientRect();
-  if (rotated) {
-    return {
-      x: ((clientY - rect.top) * logicalW) / Math.max(1, rect.height),
-      y: ((rect.right - clientX) * logicalH) / Math.max(1, rect.width),
+function isSameMetrics(a: ClientScreenMetrics, b: ClientScreenMetrics): boolean {
+  return (
+    a.size.w === b.size.w &&
+    a.size.h === b.size.h &&
+    a.insets.top === b.insets.top &&
+    a.insets.right === b.insets.right &&
+    a.insets.bottom === b.insets.bottom &&
+    a.insets.left === b.insets.left
+  );
+}
+
+/**
+ * 1. 処理名: クライアント画面計測フック
+ * 2. 処理概要: ResizeObserver でルートコンテナの実測サイズと実機セーフエリアを計測し、変化時のみ状態更新する
+ * 3. 実装理由: innerWidth/innerHeight と 100dvh の不一致による黒帯を防ぎ、キャンバスをコンテナと同寸にするため
+ *
+ * @param containerRef 計測対象のルートコンテナ参照
+ * @param probeRef セーフエリアプローブ要素参照
+ * @returns 画面計測結果
+ */
+function useClientScreenMetrics(
+  containerRef: RefObject<HTMLElement | null>,
+  probeRef: RefObject<HTMLElement | null>,
+): ClientScreenMetrics {
+  const [metrics, setMetrics] = useState<ClientScreenMetrics>(() => ({
+    size: {
+      w: typeof window !== 'undefined' ? window.innerWidth : 760,
+      h: typeof window !== 'undefined' ? window.innerHeight : 440,
+    },
+    insets: ZERO_INSETS,
+  }));
+  useEffect(() => {
+    const el = containerRef.current;
+    if (!el) return;
+    const measure = () => {
+      const rect = el.getBoundingClientRect();
+      const next = {
+        size: { w: Math.round(rect.width), h: Math.round(rect.height) },
+        insets: readPhysicalSafeArea(probeRef.current),
+      };
+      setMetrics((prev) => (isSameMetrics(prev, next) ? prev : next));
     };
-  }
-  return {
-    x: ((clientX - rect.left) * logicalW) / Math.max(1, rect.width),
-    y: ((clientY - rect.top) * logicalH) / Math.max(1, rect.height),
-  };
+    measure();
+    const observer = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(measure) : null;
+    observer?.observe(el);
+    window.addEventListener('orientationchange', measure);
+    return () => {
+      observer?.disconnect();
+      window.removeEventListener('orientationchange', measure);
+    };
+  }, [containerRef, probeRef]);
+  return metrics;
+}
+
+/**
+ * 1. 処理名: スタンドアロン起動判定
+ * 2. 処理概要: ホーム画面Webアプリ（display-mode: standalone / navigator.standalone）として起動中かを判定する
+ * 3. 実装理由: Safari タブ内で開いている場合のみホーム画面追加を案内するため
+ *
+ * @returns スタンドアロン起動中なら true
+ */
+function isStandaloneLaunch(): boolean {
+  if (typeof window === 'undefined') return false;
+  const nav = window.navigator as Navigator & { standalone?: boolean };
+  return nav.standalone === true || window.matchMedia?.('(display-mode: standalone)').matches === true;
 }
 
 /**
@@ -180,36 +230,141 @@ function ConnectionSelectCard(props: ConnectionSelectCardProps) {
 
 /**
  * 1. 処理名: WaitingSnapshotCard プロパティ型
- * 2. 処理概要: 待機カードに必要な接続中ルームIDと戻るコールバックを定義する
- * 3. 実装理由: JSDoc 規約と型安全性を満たすため
+ * 2. 処理概要: 待機カードに必要な接続中ルームID、P2P接続状態、再試行・戻るコールバックを定義する
+ * 3. 実装理由: 通信フェーズや経過時間に応じた状況表示と再接続操作を提供するため
  */
 interface WaitingSnapshotCardProps {
   roomId: string;
+  status: ClientConnectionStatus;
+  onRetry: () => void;
   onBack: () => void;
 }
 
 /**
+ * 1. 処理名: 待機ステップ行プロパティ型
+ * 2. 処理概要: 接続進捗ステップのラベルと状態（完了・進行中・待機）を定義する
+ * 3. 実装理由: ステップ行のマークアップ重複を避け認知的複雑度を抑えるため
+ */
+interface WaitingStepRowProps {
+  label: string;
+  state: 'done' | 'active' | 'pending';
+}
+
+const STEP_STYLES: Record<'done' | 'active' | 'pending', { dot: string; text: string; icon: string }> = {
+  done: { dot: 'bg-emerald-400 text-slate-950', text: 'text-emerald-300', icon: '✓' },
+  active: { dot: 'animate-pulse bg-amber-400 text-slate-950', text: 'text-slate-100', icon: '•' },
+  pending: { dot: 'bg-slate-700 text-slate-400', text: 'text-slate-400/70', icon: '•' },
+};
+
+/**
+ * 1. 処理名: 待機進捗ステップ行コンポーネント
+ * 2. 処理概要: 1つの接続ステップのアイコンとラベルを表示する
+ * 3. 実装理由: ユーザーが現在どの通信段階で待機しているか直感的に把握できるようにするため
+ *
+ * @param props WaitingStepRowProps
+ * @returns JSX要素
+ */
+function WaitingStepRow(props: WaitingStepRowProps) {
+  const { label, state } = props;
+  const style = STEP_STYLES[state];
+  return (
+    <li className="flex items-center gap-2">
+      <span
+        className={`flex h-4 w-4 shrink-0 items-center justify-center rounded-full text-[10px] font-bold ${style.dot}`}
+      >
+        {style.icon}
+      </span>
+      <span className={style.text}>{label}</span>
+    </li>
+  );
+}
+
+/**
+ * 1. 処理名: 待機ステータスバナー色クラス取得ヘルパー
+ * 2. 処理概要: WaitingStatusInfo の状態に応じたバナー配色クラスを返す
+ * 3. 実装理由: WaitingSnapshotCard の分岐を減らし視認性を統一するため
+ *
+ * @param info 待機ステータス情報
+ * @returns Tailwind クラス文字列
+ */
+function getWaitingBannerClass(info: WaitingStatusInfo): string {
+  if (info.isStalled) return 'border-amber-700/60 bg-amber-950/50 text-amber-200';
+  if (info.hasHostPeer) return 'border-emerald-700/60 bg-emerald-950/40 text-emerald-200';
+  return 'border-slate-700/80 bg-slate-800/70 text-slate-300';
+}
+
+/**
  * 1. 処理名: スナップショット待機カードコンポーネント
- * 2. 処理概要: ルーム参加後にPCホストからの初回スナップショット受信を待機する表示を出す
- * 3. 実装理由: MobilePreviewPage 本体の認知的複雑度を下げ待機表示と接続変更導線を分離するため
+ * 2. 処理概要: ルーム参加後の通信フェーズ、経過時間、進捗ステップ、応答遅延時の対処ヒントを表示する
+ * 3. 実装理由: 長時間応答がない場合に原因の切り分けと再試行を容易にするため
  *
  * @param props WaitingSnapshotCardProps
  * @returns JSX要素
  */
 function WaitingSnapshotCard(props: WaitingSnapshotCardProps) {
-  const { roomId, onBack } = props;
+  const { roomId, status, onRetry, onBack } = props;
   const { t } = useTranslation();
+  const [elapsedSec, setElapsedSec] = useState(0);
+
+  useEffect(() => {
+    const timer = window.setInterval(() => {
+      setElapsedSec((prev) => prev + 1);
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, []);
+
+  const info = resolveWaitingStatus(status, elapsedSec);
+  const step1State = info.hasHostPeer ? 'done' : status === 'connecting' ? 'active' : 'pending';
+  const step2State = info.hasHostPeer ? 'done' : 'pending';
+  const step3State = info.hasHostPeer ? 'active' : 'pending';
+
   return (
-    <div className="mx-4 w-full max-w-xs rounded-xl border border-slate-800 bg-slate-900 px-5 py-4 text-center text-xs text-slate-300 shadow-xl">
-      <div className="font-mono text-slate-200">{t('client.roomLabel', { roomId })}</div>
-      <div className="mt-1.5 text-slate-400">{t('client.waitingSnapshot')}</div>
-      <button
-        type="button"
-        onClick={onBack}
-        className="mt-4 w-full rounded-lg border border-slate-700 bg-slate-800 py-2 text-slate-200 hover:bg-slate-700"
-      >
-        {t('client.changeTarget')}
-      </button>
+    <div className="mx-4 w-full max-w-xs rounded-xl border border-slate-800 bg-slate-900 px-5 py-4 text-left text-xs text-slate-300 shadow-xl">
+      <div className="flex items-center justify-between gap-2">
+        <span className="font-mono font-semibold text-slate-200">{t('client.roomLabel', { roomId })}</span>
+        <span className="rounded-full bg-slate-800 px-2 py-0.5 font-mono text-[11px] text-slate-400">
+          {t('client.elapsedSeconds', { seconds: elapsedSec })}
+        </span>
+      </div>
+
+      <div className={`mt-2.5 flex items-center gap-2 rounded-lg border px-3 py-2 ${getWaitingBannerClass(info)}`}>
+        <span className={`h-2 w-2 shrink-0 rounded-full ${getStatusDotClass(status)}`} />
+        <span className="leading-snug">{t(info.statusMessageKey)}</span>
+      </div>
+
+      <ul className="mt-3 space-y-1.5 text-[11px]">
+        <WaitingStepRow label={t('client.stepJoinRelay')} state={step1State} />
+        <WaitingStepRow label={t('client.stepPeerConnected')} state={step2State} />
+        <WaitingStepRow label={t('client.stepReceiveSnapshot')} state={step3State} />
+      </ul>
+
+      {info.hintKeys.length > 0 && (
+        <div className="mt-3 rounded-lg border border-amber-800/50 bg-amber-950/30 p-2.5 text-[11px] text-amber-200/90">
+          <div className="font-semibold text-amber-300">{t('client.troubleshootingTitle')}</div>
+          <ul className="mt-1 list-disc space-y-1 pl-4">
+            {info.hintKeys.map((hintKey) => (
+              <li key={hintKey}>{t(hintKey)}</li>
+            ))}
+          </ul>
+        </div>
+      )}
+
+      <div className="mt-4 flex gap-2">
+        <button
+          type="button"
+          onClick={onRetry}
+          className="flex-1 rounded-lg bg-sky-600 py-2 font-semibold text-white hover:bg-sky-500"
+        >
+          {t('client.retryConnection')}
+        </button>
+        <button
+          type="button"
+          onClick={onBack}
+          className="flex-1 rounded-lg border border-slate-700 bg-slate-800 py-2 text-slate-200 hover:bg-slate-700"
+        >
+          {t('client.changeTarget')}
+        </button>
+      </div>
     </div>
   );
 }
@@ -221,9 +376,12 @@ function WaitingSnapshotCard(props: WaitingSnapshotCardProps) {
  */
 interface ClientPreSnapshotViewProps {
   activeRoomId: string | null;
+  sessionKey: number;
+  status: ClientConnectionStatus;
   isScanning: boolean;
   reconnectRoomId: string | null;
   onConnect: (roomId: string) => void;
+  onRetry: () => void;
   onStartScan: () => void;
   onCancelScan: () => void;
   onBackToSelect: () => void;
@@ -238,9 +396,28 @@ interface ClientPreSnapshotViewProps {
  * @returns JSX要素
  */
 function ClientPreSnapshotView(props: ClientPreSnapshotViewProps) {
-  const { activeRoomId, isScanning, reconnectRoomId, onConnect, onStartScan, onCancelScan, onBackToSelect } = props;
+  const {
+    activeRoomId,
+    sessionKey,
+    status,
+    isScanning,
+    reconnectRoomId,
+    onConnect,
+    onRetry,
+    onStartScan,
+    onCancelScan,
+    onBackToSelect,
+  } = props;
   if (activeRoomId) {
-    return <WaitingSnapshotCard roomId={activeRoomId} onBack={onBackToSelect} />;
+    return (
+      <WaitingSnapshotCard
+        key={`${activeRoomId}-${sessionKey}`}
+        roomId={activeRoomId}
+        status={status}
+        onRetry={onRetry}
+        onBack={onBackToSelect}
+      />
+    );
   }
   if (isScanning) {
     return <QrScannerPanel onDetected={onConnect} onCancel={onCancelScan} />;
@@ -274,26 +451,24 @@ export function MobilePreviewPage(props: MobilePreviewPageProps) {
     resolveInitialReconnectRoomId(initialRoomId),
   );
   const [activeRoomId, setActiveRoomId] = useState<string | null>(() => resolveInitialActiveRoomId(initialRoomId));
+  const [sessionKey, setSessionKey] = useState(0);
   const [isScanning, setIsScanning] = useState(false);
   const [status, setStatus] = useState<ClientConnectionStatus>('disconnected');
   const [rev, setRev] = useState<number | null>(null);
   const [project, setProject] = useState<VPadProject | null>(null);
   const [displayOpts, setDisplayOpts] = useState<SyncDisplayOptions>(displayOptsRef.current);
   const [toast, setToast] = useState<{ key: 'client.updatedToRev' | 'client.runtimeReset'; rev?: number } | null>(null);
-  const [viewport, setViewport] = useState<{ w: number; h: number }>(() => ({
-    w: typeof window !== 'undefined' ? window.innerWidth : 760,
-    h: typeof window !== 'undefined' ? window.innerHeight : 440,
-  }));
+  const containerRef = useRef<HTMLDivElement | null>(null);
+  const safeAreaProbeRef = useRef<HTMLDivElement | null>(null);
+  const { size: viewport, insets: physicalInsets } = useClientScreenMetrics(containerRef, safeAreaProbeRef);
+  const [suggestHomeScreen] = useState(() =>
+    typeof navigator !== 'undefined'
+      ? shouldSuggestHomeScreenInstall(navigator.userAgent, isStandaloneLaunch(), navigator.maxTouchPoints ?? 0)
+      : false,
+  );
 
   useEffect(() => {
     tryEnterFullscreen();
-    const onResize = () => setViewport({ w: window.innerWidth, h: window.innerHeight });
-    window.addEventListener('resize', onResize);
-    window.addEventListener('orientationchange', onResize);
-    return () => {
-      window.removeEventListener('resize', onResize);
-      window.removeEventListener('orientationchange', onResize);
-    };
   }, []);
 
   useEffect(() => {
@@ -301,7 +476,7 @@ export function MobilePreviewPage(props: MobilePreviewPageProps) {
   }, [displayOpts]);
 
   useEffect(() => {
-    if (!activeRoomId) {
+    if (!activeRoomId || sessionKey < 0) {
       setStatus('disconnected');
       return;
     }
@@ -316,7 +491,7 @@ export function MobilePreviewPage(props: MobilePreviewPageProps) {
       onStatusChange: (nextStatus) => setStatus(nextStatus),
     });
     return () => session.destroy();
-  }, [activeRoomId]);
+  }, [activeRoomId, sessionKey]);
 
   useEffect(() => {
     if (!toast) return;
@@ -325,11 +500,14 @@ export function MobilePreviewPage(props: MobilePreviewPageProps) {
   }, [toast]);
 
   const { logicalW, logicalH, rotated } = computeClientViewport(project, viewport.w, viewport.h);
+  const logicalInsets = mapDeviceInsetsToLogical(physicalInsets, rotated);
+  const { top: insetT, right: insetR, bottom: insetB, left: insetL } = logicalInsets;
 
   useEffect(() => {
     if (!project) return;
     const rt = new VPadRuntime(project);
     rt.setViewportSize(logicalW, logicalH);
+    rt.setDeviceSafeArea({ top: insetT, right: insetR, bottom: insetB, left: insetL });
     const loop = startRuntimeLoop(
       rt,
       () => canvasRef.current,
@@ -338,7 +516,7 @@ export function MobilePreviewPage(props: MobilePreviewPageProps) {
     runtimeRef.current = loop.runtime;
     routerRef.current = loop.router;
     return () => loop.stop();
-  }, [project, logicalW, logicalH]);
+  }, [project, logicalW, logicalH, insetT, insetR, insetB, insetL]);
 
   const handlePointer = (type: 'down' | 'move' | 'up', e: PointerEvent<HTMLCanvasElement>) => {
     const canvas = canvasRef.current;
@@ -348,7 +526,14 @@ export function MobilePreviewPage(props: MobilePreviewPageProps) {
       tryEnterFullscreen();
       canvas.setPointerCapture(e.pointerId);
     }
-    const { x, y } = toClientLogicalCoords(canvas, e.clientX, e.clientY, logicalW, logicalH, rotated);
+    const { x, y } = toClientLogicalCoords(
+      canvas.getBoundingClientRect(),
+      e.clientX,
+      e.clientY,
+      logicalW,
+      logicalH,
+      rotated,
+    );
     if (type === 'down') {
       router.pointerDown(e.pointerId, x, y, performance.now());
     } else if (type === 'move') {
@@ -362,6 +547,7 @@ export function MobilePreviewPage(props: MobilePreviewPageProps) {
     if (!project) return;
     const rt = new VPadRuntime(project);
     rt.setViewportSize(logicalW, logicalH);
+    rt.setDeviceSafeArea(logicalInsets);
     runtimeRef.current = rt;
     routerRef.current = new InputRouter(rt);
     setToast({ key: 'client.runtimeReset' });
@@ -375,6 +561,12 @@ export function MobilePreviewPage(props: MobilePreviewPageProps) {
     setRev(null);
     setIsScanning(false);
     setActiveRoomId(targetRoomId);
+  };
+
+  const handleRetryConnection = () => {
+    setProject(null);
+    setRev(null);
+    setSessionKey((prev) => prev + 1);
   };
 
   const handleBackToSelect = () => {
@@ -394,16 +586,25 @@ export function MobilePreviewPage(props: MobilePreviewPageProps) {
 
   return (
     <div
+      ref={containerRef}
       className="relative flex h-[100dvh] w-screen select-none items-center justify-center overflow-hidden bg-slate-950"
-      style={{
-        touchAction: 'none',
-        paddingTop: 'env(safe-area-inset-top)',
-        paddingRight: 'env(safe-area-inset-right)',
-        paddingBottom: 'env(safe-area-inset-bottom)',
-        paddingLeft: 'env(safe-area-inset-left)',
-      }}
+      style={{ touchAction: 'none' }}
     >
-      <div className="fixed left-1/2 top-2 z-40 flex -translate-x-1/2 items-center gap-2 rounded-full border border-slate-700/70 bg-slate-900/75 px-3 py-1 text-[11px] text-slate-200 backdrop-blur">
+      <div
+        ref={safeAreaProbeRef}
+        aria-hidden="true"
+        className="pointer-events-none invisible fixed left-0 top-0"
+        style={{
+          paddingTop: 'env(safe-area-inset-top)',
+          paddingRight: 'env(safe-area-inset-right)',
+          paddingBottom: 'env(safe-area-inset-bottom)',
+          paddingLeft: 'env(safe-area-inset-left)',
+        }}
+      />
+      <div
+        style={{ top: 'calc(env(safe-area-inset-top) + 8px)' }}
+        className="fixed left-1/2 z-40 flex -translate-x-1/2 items-center gap-2 rounded-full border border-slate-700/70 bg-slate-900/75 px-3 py-1 text-[11px] text-slate-200 backdrop-blur"
+      >
         <span className={`h-2 w-2 rounded-full ${getStatusDotClass(status)}`} />
         <span className="font-mono font-semibold">LIVE {rev !== null ? `v${rev}` : '...'}</span>
         <button
@@ -441,7 +642,10 @@ export function MobilePreviewPage(props: MobilePreviewPageProps) {
       </div>
 
       {toast && (
-        <div className="fixed top-11 left-1/2 z-50 -translate-x-1/2 rounded-full bg-emerald-600/90 px-3 py-1 text-xs font-medium text-white shadow">
+        <div
+          style={{ top: 'calc(env(safe-area-inset-top) + 44px)' }}
+          className="fixed left-1/2 z-50 -translate-x-1/2 rounded-full bg-emerald-600/90 px-3 py-1 text-xs font-medium text-white shadow"
+        >
           {toast.rev !== undefined ? t(toast.key, { rev: toast.rev }) : t(toast.key)}
         </div>
       )}
@@ -467,13 +671,25 @@ export function MobilePreviewPage(props: MobilePreviewPageProps) {
       ) : (
         <ClientPreSnapshotView
           activeRoomId={activeRoomId}
+          sessionKey={sessionKey}
+          status={status}
           isScanning={isScanning}
           reconnectRoomId={reconnectRoomId}
           onConnect={connectToRoom}
+          onRetry={handleRetryConnection}
           onStartScan={() => setIsScanning(true)}
           onCancelScan={() => setIsScanning(false)}
           onBackToSelect={handleBackToSelect}
         />
+      )}
+
+      {!project && suggestHomeScreen && (
+        <div
+          style={{ bottom: 'calc(env(safe-area-inset-bottom) + 12px)' }}
+          className="fixed left-1/2 z-30 w-[min(90vw,22rem)] -translate-x-1/2 rounded-lg border border-sky-700/60 bg-sky-950/80 px-3 py-2 text-center text-[11px] text-sky-100"
+        >
+          {t('client.homeScreenHint')}
+        </div>
       )}
     </div>
   );
