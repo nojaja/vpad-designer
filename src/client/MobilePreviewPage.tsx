@@ -1,13 +1,20 @@
-import { type PointerEvent, useEffect, useRef, useState } from 'react';
+import { type PointerEvent, type RefObject, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { LanguageSwitcher } from '../components/LanguageSwitcher.tsx';
 import { InputRouter } from '../runtime/InputRouter.ts';
 import { startRuntimeLoop } from '../runtime/runLoop.ts';
 import { VPadRuntime } from '../runtime/VPadRuntime.ts';
-import type { VPadProject } from '../schema/types.ts';
+import type { SafeAreaInsets, VPadProject } from '../schema/types.ts';
 import type { SyncDisplayOptions } from '../sync/protocol.ts';
 import { type ClientConnectionStatus, TrysteroClientSession } from '../sync/trysteroClient.ts';
 import { resolveInitialActiveRoomId, resolveInitialReconnectRoomId, saveLastRoomId } from './clientConnection.ts';
+import {
+  computeClientViewport,
+  mapDeviceInsetsToLogical,
+  parseInsetPx,
+  shouldSuggestHomeScreenInstall,
+  toClientLogicalCoords,
+} from './clientViewport.ts';
 import { QrScannerPanel } from './QrScannerPanel.tsx';
 import { resolveWaitingStatus, type WaitingStatusInfo } from './waitingStatus.ts';
 
@@ -62,69 +69,111 @@ function tryEnterFullscreen(): void {
   void document.documentElement.requestFullscreen?.().catch(() => {});
 }
 
+const ZERO_INSETS: SafeAreaInsets = { top: 0, right: 0, bottom: 0, left: 0 };
+
 /**
- * 1. 処理名: 実機回転・論理解像度算出ヘルパー
- * 2. 処理概要: プロジェクト設定の向き固定と実機ビューポートから論理サイズと90度回転要否を計算する
- * 3. 実装理由: 縦横切り替え禁止時に縦持ち端末でも横表示画面を維持するため
- *
- * @param project 受信済み VPadProject（未受信時は null）
- * @param vw 実機ビューポート幅
- * @param vh 実機ビューポート高さ
- * @returns logicalW, logicalH, rotated
+ * 1. 処理名: 画面計測結果型
+ * 2. 処理概要: ルートコンテナの実測サイズと物理画面基準の実機セーフエリアを保持する
+ * 3. 実装理由: キャンバスサイズとセーフエリアを同一タイミングで更新し不整合を防ぐため
  */
-function computeClientViewport(
-  project: VPadProject | null,
-  vw: number,
-  vh: number,
-): { logicalW: number; logicalH: number; rotated: boolean } {
-  const safeW = Math.max(240, vw);
-  const safeH = Math.max(240, vh);
-  if (project?.canvas.allowOrientationSwitch !== false) {
-    return { logicalW: safeW, logicalH: safeH, rotated: false };
-  }
-  const isDevicePortrait = safeH > safeW;
-  const needRotate =
-    (project.canvas.orientation === 'landscape' && isDevicePortrait) ||
-    (project.canvas.orientation === 'portrait' && !isDevicePortrait);
+interface ClientScreenMetrics {
+  size: { w: number; h: number };
+  insets: SafeAreaInsets;
+}
+
+/**
+ * 1. 処理名: 実機セーフエリア読み取り
+ * 2. 処理概要: env(safe-area-inset-*) をパディングに持つプローブ要素の計算済みスタイルから物理インセットを取得する
+ * 3. 実装理由: 実機のノッチ／ホームインジケータ領域を JavaScript から参照するため
+ *
+ * @param probe プローブ要素（未マウント時は null）
+ * @returns 物理画面基準のインセット
+ */
+function readPhysicalSafeArea(probe: HTMLElement | null): SafeAreaInsets {
+  if (!probe) return ZERO_INSETS;
+  const cs = window.getComputedStyle(probe);
   return {
-    logicalW: needRotate ? safeH : safeW,
-    logicalH: needRotate ? safeW : safeH,
-    rotated: needRotate,
+    top: parseInsetPx(cs.paddingTop),
+    right: parseInsetPx(cs.paddingRight),
+    bottom: parseInsetPx(cs.paddingBottom),
+    left: parseInsetPx(cs.paddingLeft),
   };
 }
 
 /**
- * 1. 処理名: クライアントポインター座標変換ヘルパー
- * 2. 処理概要: CSS 90度回転の有無を考慮してクライアント座標を論理キャンバス座標へ変換する
- * 3. 実装理由: 縦画面での横表示強制時にもタッチ位置とUIヒット判定を完全一致させるため
+ * 1. 処理名: 画面計測結果の同値判定
+ * 2. 処理概要: サイズとインセットの全項目が一致するかを判定する
+ * 3. 実装理由: 変化がない場合の不要な再レンダリング・ランタイム再生成を防ぐため
  *
- * @param canvas HTMLCanvasElement
- * @param clientX ポインターX
- * @param clientY ポインターY
- * @param logicalW 論理幅
- * @param logicalH 論理高さ
- * @param rotated 90度回転中かどうか
- * @returns 論理座標 (x, y)
+ * @param a 比較元
+ * @param b 比較先
+ * @returns 一致すれば true
  */
-function toClientLogicalCoords(
-  canvas: HTMLCanvasElement,
-  clientX: number,
-  clientY: number,
-  logicalW: number,
-  logicalH: number,
-  rotated: boolean,
-): { x: number; y: number } {
-  const rect = canvas.getBoundingClientRect();
-  if (rotated) {
-    return {
-      x: ((clientY - rect.top) * logicalW) / Math.max(1, rect.height),
-      y: ((rect.right - clientX) * logicalH) / Math.max(1, rect.width),
+function isSameMetrics(a: ClientScreenMetrics, b: ClientScreenMetrics): boolean {
+  return (
+    a.size.w === b.size.w &&
+    a.size.h === b.size.h &&
+    a.insets.top === b.insets.top &&
+    a.insets.right === b.insets.right &&
+    a.insets.bottom === b.insets.bottom &&
+    a.insets.left === b.insets.left
+  );
+}
+
+/**
+ * 1. 処理名: クライアント画面計測フック
+ * 2. 処理概要: ResizeObserver でルートコンテナの実測サイズと実機セーフエリアを計測し、変化時のみ状態更新する
+ * 3. 実装理由: innerWidth/innerHeight と 100dvh の不一致による黒帯を防ぎ、キャンバスをコンテナと同寸にするため
+ *
+ * @param containerRef 計測対象のルートコンテナ参照
+ * @param probeRef セーフエリアプローブ要素参照
+ * @returns 画面計測結果
+ */
+function useClientScreenMetrics(
+  containerRef: RefObject<HTMLElement | null>,
+  probeRef: RefObject<HTMLElement | null>,
+): ClientScreenMetrics {
+  const [metrics, setMetrics] = useState<ClientScreenMetrics>(() => ({
+    size: {
+      w: typeof window !== 'undefined' ? window.innerWidth : 760,
+      h: typeof window !== 'undefined' ? window.innerHeight : 440,
+    },
+    insets: ZERO_INSETS,
+  }));
+  useEffect(() => {
+    const el = containerRef.current;
+    if (!el) return;
+    const measure = () => {
+      const rect = el.getBoundingClientRect();
+      const next = {
+        size: { w: Math.round(rect.width), h: Math.round(rect.height) },
+        insets: readPhysicalSafeArea(probeRef.current),
+      };
+      setMetrics((prev) => (isSameMetrics(prev, next) ? prev : next));
     };
-  }
-  return {
-    x: ((clientX - rect.left) * logicalW) / Math.max(1, rect.width),
-    y: ((clientY - rect.top) * logicalH) / Math.max(1, rect.height),
-  };
+    measure();
+    const observer = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(measure) : null;
+    observer?.observe(el);
+    window.addEventListener('orientationchange', measure);
+    return () => {
+      observer?.disconnect();
+      window.removeEventListener('orientationchange', measure);
+    };
+  }, [containerRef, probeRef]);
+  return metrics;
+}
+
+/**
+ * 1. 処理名: スタンドアロン起動判定
+ * 2. 処理概要: ホーム画面Webアプリ（display-mode: standalone / navigator.standalone）として起動中かを判定する
+ * 3. 実装理由: Safari タブ内で開いている場合のみホーム画面追加を案内するため
+ *
+ * @returns スタンドアロン起動中なら true
+ */
+function isStandaloneLaunch(): boolean {
+  if (typeof window === 'undefined') return false;
+  const nav = window.navigator as Navigator & { standalone?: boolean };
+  return nav.standalone === true || window.matchMedia?.('(display-mode: standalone)').matches === true;
 }
 
 /**
@@ -409,20 +458,17 @@ export function MobilePreviewPage(props: MobilePreviewPageProps) {
   const [project, setProject] = useState<VPadProject | null>(null);
   const [displayOpts, setDisplayOpts] = useState<SyncDisplayOptions>(displayOptsRef.current);
   const [toast, setToast] = useState<{ key: 'client.updatedToRev' | 'client.runtimeReset'; rev?: number } | null>(null);
-  const [viewport, setViewport] = useState<{ w: number; h: number }>(() => ({
-    w: typeof window !== 'undefined' ? window.innerWidth : 760,
-    h: typeof window !== 'undefined' ? window.innerHeight : 440,
-  }));
+  const containerRef = useRef<HTMLDivElement | null>(null);
+  const safeAreaProbeRef = useRef<HTMLDivElement | null>(null);
+  const { size: viewport, insets: physicalInsets } = useClientScreenMetrics(containerRef, safeAreaProbeRef);
+  const [suggestHomeScreen] = useState(() =>
+    typeof navigator !== 'undefined'
+      ? shouldSuggestHomeScreenInstall(navigator.userAgent, isStandaloneLaunch(), navigator.maxTouchPoints ?? 0)
+      : false,
+  );
 
   useEffect(() => {
     tryEnterFullscreen();
-    const onResize = () => setViewport({ w: window.innerWidth, h: window.innerHeight });
-    window.addEventListener('resize', onResize);
-    window.addEventListener('orientationchange', onResize);
-    return () => {
-      window.removeEventListener('resize', onResize);
-      window.removeEventListener('orientationchange', onResize);
-    };
   }, []);
 
   useEffect(() => {
@@ -454,11 +500,14 @@ export function MobilePreviewPage(props: MobilePreviewPageProps) {
   }, [toast]);
 
   const { logicalW, logicalH, rotated } = computeClientViewport(project, viewport.w, viewport.h);
+  const logicalInsets = mapDeviceInsetsToLogical(physicalInsets, rotated);
+  const { top: insetT, right: insetR, bottom: insetB, left: insetL } = logicalInsets;
 
   useEffect(() => {
     if (!project) return;
     const rt = new VPadRuntime(project);
     rt.setViewportSize(logicalW, logicalH);
+    rt.setDeviceSafeArea({ top: insetT, right: insetR, bottom: insetB, left: insetL });
     const loop = startRuntimeLoop(
       rt,
       () => canvasRef.current,
@@ -467,7 +516,7 @@ export function MobilePreviewPage(props: MobilePreviewPageProps) {
     runtimeRef.current = loop.runtime;
     routerRef.current = loop.router;
     return () => loop.stop();
-  }, [project, logicalW, logicalH]);
+  }, [project, logicalW, logicalH, insetT, insetR, insetB, insetL]);
 
   const handlePointer = (type: 'down' | 'move' | 'up', e: PointerEvent<HTMLCanvasElement>) => {
     const canvas = canvasRef.current;
@@ -477,7 +526,14 @@ export function MobilePreviewPage(props: MobilePreviewPageProps) {
       tryEnterFullscreen();
       canvas.setPointerCapture(e.pointerId);
     }
-    const { x, y } = toClientLogicalCoords(canvas, e.clientX, e.clientY, logicalW, logicalH, rotated);
+    const { x, y } = toClientLogicalCoords(
+      canvas.getBoundingClientRect(),
+      e.clientX,
+      e.clientY,
+      logicalW,
+      logicalH,
+      rotated,
+    );
     if (type === 'down') {
       router.pointerDown(e.pointerId, x, y, performance.now());
     } else if (type === 'move') {
@@ -491,6 +547,7 @@ export function MobilePreviewPage(props: MobilePreviewPageProps) {
     if (!project) return;
     const rt = new VPadRuntime(project);
     rt.setViewportSize(logicalW, logicalH);
+    rt.setDeviceSafeArea(logicalInsets);
     runtimeRef.current = rt;
     routerRef.current = new InputRouter(rt);
     setToast({ key: 'client.runtimeReset' });
@@ -529,16 +586,25 @@ export function MobilePreviewPage(props: MobilePreviewPageProps) {
 
   return (
     <div
+      ref={containerRef}
       className="relative flex h-[100dvh] w-screen select-none items-center justify-center overflow-hidden bg-slate-950"
-      style={{
-        touchAction: 'none',
-        paddingTop: 'env(safe-area-inset-top)',
-        paddingRight: 'env(safe-area-inset-right)',
-        paddingBottom: 'env(safe-area-inset-bottom)',
-        paddingLeft: 'env(safe-area-inset-left)',
-      }}
+      style={{ touchAction: 'none' }}
     >
-      <div className="fixed left-1/2 top-2 z-40 flex -translate-x-1/2 items-center gap-2 rounded-full border border-slate-700/70 bg-slate-900/75 px-3 py-1 text-[11px] text-slate-200 backdrop-blur">
+      <div
+        ref={safeAreaProbeRef}
+        aria-hidden="true"
+        className="pointer-events-none invisible fixed left-0 top-0"
+        style={{
+          paddingTop: 'env(safe-area-inset-top)',
+          paddingRight: 'env(safe-area-inset-right)',
+          paddingBottom: 'env(safe-area-inset-bottom)',
+          paddingLeft: 'env(safe-area-inset-left)',
+        }}
+      />
+      <div
+        style={{ top: 'calc(env(safe-area-inset-top) + 8px)' }}
+        className="fixed left-1/2 z-40 flex -translate-x-1/2 items-center gap-2 rounded-full border border-slate-700/70 bg-slate-900/75 px-3 py-1 text-[11px] text-slate-200 backdrop-blur"
+      >
         <span className={`h-2 w-2 rounded-full ${getStatusDotClass(status)}`} />
         <span className="font-mono font-semibold">LIVE {rev !== null ? `v${rev}` : '...'}</span>
         <button
@@ -576,7 +642,10 @@ export function MobilePreviewPage(props: MobilePreviewPageProps) {
       </div>
 
       {toast && (
-        <div className="fixed top-11 left-1/2 z-50 -translate-x-1/2 rounded-full bg-emerald-600/90 px-3 py-1 text-xs font-medium text-white shadow">
+        <div
+          style={{ top: 'calc(env(safe-area-inset-top) + 44px)' }}
+          className="fixed left-1/2 z-50 -translate-x-1/2 rounded-full bg-emerald-600/90 px-3 py-1 text-xs font-medium text-white shadow"
+        >
           {toast.rev !== undefined ? t(toast.key, { rev: toast.rev }) : t(toast.key)}
         </div>
       )}
@@ -612,6 +681,15 @@ export function MobilePreviewPage(props: MobilePreviewPageProps) {
           onCancelScan={() => setIsScanning(false)}
           onBackToSelect={handleBackToSelect}
         />
+      )}
+
+      {!project && suggestHomeScreen && (
+        <div
+          style={{ bottom: 'calc(env(safe-area-inset-bottom) + 12px)' }}
+          className="fixed left-1/2 z-30 w-[min(90vw,22rem)] -translate-x-1/2 rounded-lg border border-sky-700/60 bg-sky-950/80 px-3 py-2 text-center text-[11px] text-sky-100"
+        >
+          {t('client.homeScreenHint')}
+        </div>
       )}
     </div>
   );

@@ -249,6 +249,9 @@ function buildSafeAreaOverlay(scene: THREE.Scene, runtime: VPadRuntime, cache: T
     );
   }
 
+  // 実機セーフエリア適用中（スマホ実機クライアント）は本物のノッチがあるため仮想ノッチを描画しない
+  if (runtime.deviceSafeArea) return;
+
   const isPortrait = orientation === 'portrait';
   const { x: left, y: top, w: notchW, h: notchH, radius } = computeNotchRect(w, h, orientation);
   const centerX = left + notchW / 2;

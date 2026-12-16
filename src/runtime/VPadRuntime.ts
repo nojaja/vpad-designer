@@ -13,6 +13,7 @@ import type {
   MenuButtonItem,
   MoveStickMode,
   RectBounds,
+  SafeAreaInsets,
   StatePrimitive,
   UILayer,
   VPadProject,
@@ -419,6 +420,8 @@ export class VPadRuntime {
   public handbrakeInput = false;
   public viewportWidth: number;
   public viewportHeight: number;
+  /** 実機セーフエリア（論理キャンバス基準）。null の場合は仮想ノッチ基準で配置する */
+  public deviceSafeArea: SafeAreaInsets | null = null;
   public readonly editMode: boolean;
   public currentStateId: string;
 
@@ -519,6 +522,18 @@ export class VPadRuntime {
     this.viewportHeight = Math.max(200, Math.round(height));
     this.player.x = this.clampX(this.player.x);
     this.player.y = this.clampY(this.player.y);
+  }
+
+  /**
+   * 1. 処理名: 実機セーフエリア設定
+   * 2. 処理概要: 論理キャンバス基準の実機セーフエリア（ノッチ・ホームインジケータ等）を設定または解除する
+   * 3. 実装理由: スマホ実機クライアントで仮想ノッチではなく実機の env(safe-area-inset-*) を配置基準にするため
+   *
+   * @param insets 実機セーフエリア（null で解除し仮想ノッチ基準へ戻す）
+   * @returns なし
+   */
+  public setDeviceSafeArea(insets: SafeAreaInsets | null): void {
+    this.deviceSafeArea = insets ? { ...insets } : null;
   }
 
   /**
@@ -699,6 +714,7 @@ export class VPadRuntime {
       this.viewportHeight,
       this.project.canvas.orientation,
       this.project.canvas.notchPolicy,
+      this.deviceSafeArea,
     );
     const absPos = toAbsolutePosition(
       ctrl.transform.x,

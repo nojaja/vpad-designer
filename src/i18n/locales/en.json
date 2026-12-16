@@ -132,6 +132,7 @@
     "thumbZoneTitle": "Toggle Thumb Zone",
     "annotationsTitle": "Toggle Annotations",
     "fullscreenTitle": "Fullscreen",
+    "homeScreenHint": "Use \"Add to Home Screen\" from the Share menu and launch from there for fullscreen without browser bars",
     "updatedToRev": "Updated to v{{rev}}",
     "runtimeReset": "Runtime reset"
   },

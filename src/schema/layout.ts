@@ -1,4 +1,11 @@
-import type { ControlBehavior, ControlLayer, ControlType, InventorySlotLayoutMode, RectBounds } from './types.ts';
+import type {
+  ControlBehavior,
+  ControlLayer,
+  ControlType,
+  InventorySlotLayoutMode,
+  RectBounds,
+  SafeAreaInsets,
+} from './types.ts';
 
 /**
  * 1. 処理名: 2D座標点型
@@ -34,13 +41,14 @@ const LAYER_ANCHOR_FACTORS: Record<ControlLayer, { xFactor: number; yFactor: num
  */
 /**
  * 1. 処理名: ノッチ方針に基づく配置可能エリア算出
- * 2. 処理概要: notchPolicy が 'exclude' の場合はノッチ領域を除いた配置可能矩形を返し、それ以外は全面を返す
+ * 2. 処理概要: notchPolicy が 'exclude' の場合はノッチ領域（実機セーフエリア指定時はその4辺）を除いた配置可能矩形を返し、それ以外は全面を返す
  * 3. 実装理由: ノッチ除外モード時にアンカー起点および左利きミラー反転をノッチ除外領域基準で行うため
  *
  * @param width キャンバス幅
  * @param height キャンバス高さ
  * @param orientation 画面の向き
  * @param notchPolicy ノッチ領域の扱い
+ * @param deviceInsets 実機セーフエリア（論理キャンバス基準、省略時は仮想ノッチ基準）
  * @returns 配置可能エリア矩形
  */
 export function getUsableBounds(
@@ -48,9 +56,18 @@ export function getUsableBounds(
   height: number,
   orientation: 'portrait' | 'landscape',
   notchPolicy?: 'exclude' | 'include',
+  deviceInsets?: SafeAreaInsets | null,
 ): RectBounds {
   if (notchPolicy !== 'exclude') {
     return { x: 0, y: 0, w: width, h: height };
+  }
+  if (deviceInsets) {
+    return {
+      x: deviceInsets.left,
+      y: deviceInsets.top,
+      w: Math.max(0, width - deviceInsets.left - deviceInsets.right),
+      h: Math.max(0, height - deviceInsets.top - deviceInsets.bottom),
+    };
   }
   const notch = computeNotchRect(width, height, orientation);
   if (orientation === 'portrait') {

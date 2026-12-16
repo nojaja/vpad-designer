@@ -110,15 +110,16 @@ export interface ClientAckPayload {
   * **「新規接続」ボタン:** ブラウザのカメラAPI（`getUserMedia({ video: { facingMode: 'environment' } })`）を起動し、インラインのQRスキャナー（`jsQR`）でPC側の共有QRコードを読み取る。有効な `roomId`（`?mode=client&room=...` 形式URLまたはルームID文字列）を検出したらカメラを停止して `roomId` を保存し、そのまま接続して待機状態へ移行する。カメラ非対応・権限拒否・非HTTPS環境向けにキャンセルボタンおよびルームID/URL手入力フォールバックを提供する。
 * **起動時全画面表示:**
   * クライアント起動時（および初回タッチ時）に Fullscreen API（`requestFullscreen`）を呼び出し、全画面表示へ移行する。ブラウザ制約により自動移行できない場合でも、初回タッチおよびステータスチップの全画面ボタンから即座に全画面化できる。
+  * iPhone Safari は要素の Fullscreen API に非対応のため、ホーム画面Webアプリ（`apple-mobile-web-app-capable` + `black-translucent`）としての起動を推奨し、Safari タブ内で開いている場合は接続前画面に「ホーム画面に追加」の案内を表示する（詳細: [`mobile-device-safe-area.md`](./mobile-device-safe-area.md) §3.6）。
 * **実機サイズ適応レイアウト（レイヤー起点ベース配置）:**
-  * ヘッダーや解説パネルは一切表示せず、`100dvh × 100vw`＋`env(safe-area-inset-*)` でコントローラーを画面いっぱいに表示する。
+  * ヘッダーや解説パネルは一切表示せず、パディングなしの `100dvh × 100vw` コンテナの実測サイズでキャンバスを物理画面の端まで全面描画する。操作部品は実機の `env(safe-area-inset-*)` の内側を起点に配置し、仮想ノッチは描画しない（詳細: [`mobile-device-safe-area.md`](./mobile-device-safe-area.md)）。
   * 既存の全画面表示仕様に準拠し、各種モバイルブラウザでスクロール・ピンチズーム・長押しメニューを完全抑止（`touch-action: none`, `user-select: none`）。
   * クライアントの論理キャンバスサイズは実機ビューポートサイズに動的に合わせ、各コントローラUI部品を所属レイヤーの起点（`left`: 左下 / `center`: 中央下 / `right`: 右下 / `top-left`: 左上 / `top-center`: 中央上 / `top-right`: 右上）から配置する。
 * **端末回転・向き固定（`allowOrientationSwitch`）対応:**
   * `canvas.allowOrientationSwitch === false` かつ `canvas.orientation === 'landscape'`（または `'portrait'`）の場合、実機が縦持ち状態（または異なる向き）であっても、画面を90度回転させて指定向きの表示画面として強制表示し、ポインター入力座標も回転に合わせて逆変換する。
   * `allowOrientationSwitch !== false` の場合は実機の現在サイズに合わせてそのまま全画面配置する。
 * **極小フローティングステータスチップ:**
-  * 画面上端中央（親指操作と干渉しない安全位置）に極小ピルを表示：`● LIVE v3` / リセット（`↺`）/ 表示オプション（グリッド・サムゾーン・注釈の簡易切替）/ 全画面要求ボタン（Fullscreen API対応端末向け）。
+  * 画面上端中央（`env(safe-area-inset-top)` の内側、親指操作と干渉しない安全位置）に極小ピルを表示：`● LIVE v3` / リセット（`↺`）/ 表示オプション（グリッド・サムゾーン・注釈の簡易切替）/ 全画面要求ボタン（Fullscreen API対応端末向け）。
 * **更新フィードバック:**
   * PC側で新たに「実行」が押されて `syncSnapshot` を受信すると、ランタイムを最新レイアウトへ即時差し替え、画面上部に短時間のトースト（`Updated to v4`）を表示する。
 
@@ -130,3 +131,4 @@ export interface ClientAckPayload {
 - [ ] PC側で「停止」→ 部品位置やプロパティを変更しても、スマホ画面は変更されず前回の実行設定を維持すること。
 - [ ] PC側で再度「実行」を押下すると、接続中のスマホ実機画面が自動的に最新レイアウトへ更新され、PC側に同期完了（ACK）が表示されること。
 - [ ] スマホ実機で開いた際、ブラウザの不要なスクロールや拡大が起きず、コントローラーフレームが全画面フィット表示されること。
+- [ ] スマホ実機でキャンバスが物理画面の端まで描画され（黒帯なし）、仮想ノッチが二重表示されないこと（[`mobile-device-safe-area.md`](./mobile-device-safe-area.md) の受入条件を満たすこと）。

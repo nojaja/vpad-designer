@@ -29,7 +29,7 @@ PCブラウザで起動した際の標準モード（Host）。一般的なデ�
 | 3 | **サムゾーン** | トグル | 端末の向きに応じた親指可動域ヒートマップ（快適：緑／ストレッチ：黄）の表示ON/OFF。 | 有効 |
 | 4 | **設計注釈** | トグル | 各部品の `annotation` タグおよびフローティング入力領域ガイドの表示ON/OFF。 | 有効 |
 | 5 | **HUD** | トグル | Game HUD（左上モックHUD・配置済み `ui_hud` 部品）の表示ON/OFF。 | 有効 |
-| 5b | **Safe Area** | トグル | スマホの物理・OS制約を回避する Safe Area 枠・`Safe Area Insets` 領域・ノッチ／Dynamic Island領域（縦持ち：上端中央、横持ち：左端中央）の表示ON/OFF。 | 有効 |
+| 5b | **Safe Area** | トグル | スマホの物理・OS制約を回避する Safe Area 枠・`Safe Area Insets` 領域・ノッチ／Dynamic Island領域（縦持ち：上端中央、横持ち：左端中央）の表示ON/OFF。スマホ実機クライアントでは実機ノッチがあるため仮想ノッチは描画しない（[`mobile-device-safe-area.md`](./mobile-device-safe-area.md)）。 | 有効 |
 | 6 | **上書き / 別名保存** | アクション | File System Access API による `.vpad.json` の上書き保存（`Ctrl+S`）および別名保存。 | 有効 |
 | 6b | **設計書** | アクション | 他の開発エージェント・実装者向けに認識相違を防ぐ Markdown 設計書（`.vpad-spec.md`）を出力する。 | 有効 |
 | 7 | **開く** | アクション | File System Access API による `.vpad.json` の読み込み。併設メニューから「サンプル12種」を直接開ける。 | 無効（停止後に操作） |

@@ -178,4 +178,33 @@ describe('schema/layout レイヤー起点座標計算', () => {
     const mirroredX = mirrorXInUsableArea(rightBtnAbs.x, usable);
     expect(mirroredX).toBe(82);
   });
+
+  test.each([
+    {
+      label: 'exclude は実機セーフエリア4辺を除外する',
+      policy: 'exclude' as const,
+      insets: { top: 0, right: 34, bottom: 0, left: 47 },
+      expected: { x: 47, y: 0, w: 844 - 47 - 34, h: 390 },
+    },
+    {
+      label: 'exclude は上下インセットも除外する',
+      policy: 'exclude' as const,
+      insets: { top: 10, right: 47, bottom: 21, left: 47 },
+      expected: { x: 47, y: 10, w: 844 - 94, h: 390 - 31 },
+    },
+    {
+      label: 'include は実機セーフエリア指定時も全面',
+      policy: 'include' as const,
+      insets: { top: 0, right: 34, bottom: 0, left: 47 },
+      expected: { x: 0, y: 0, w: 844, h: 390 },
+    },
+    {
+      label: 'インセットが画面より大きくても幅・高さは負にならない',
+      policy: 'exclude' as const,
+      insets: { top: 300, right: 500, bottom: 300, left: 500 },
+      expected: { x: 500, y: 300, w: 0, h: 0 },
+    },
+  ])('getUsableBounds 実機セーフエリア指定: $label', ({ policy, insets, expected }) => {
+    expect(getUsableBounds(844, 390, 'landscape', policy, insets)).toEqual(expected);
+  });
 });

@@ -132,6 +132,7 @@
     "thumbZoneTitle": "サムゾーン切替",
     "annotationsTitle": "注釈切替",
     "fullscreenTitle": "全画面",
+    "homeScreenHint": "共有メニューの「ホーム画面に追加」から起動すると、ブラウザのバーなしで全画面表示になります",
     "updatedToRev": "v{{rev}} へ更新しました",
     "runtimeReset": "ランタイムをリセットしました"
   },
