@@ -1,4 +1,4 @@
-import type { Room } from 'trystero';
+import { getRelaySockets, type Room } from 'trystero';
 import type { VPadProject } from '../schema/types.ts';
 import { validateProject } from '../schema/validator.ts';
 
@@ -177,6 +177,74 @@ export function validateSnapshotPayload(raw: unknown): SyncSnapshotPayload | nul
     displayOptions: obj.displayOptions as SyncDisplayOptions,
     project: validation.project,
   };
+}
+
+/**
+ * 1. 処理名: リレーWebSocket集計結果型
+ * 2. 処理概要: 各NostrリレーWebSocketの接続状態別件数を保持する
+ * 3. 実装理由: Host/Client双方でリレー接続状況を数値・状態で可視化するため
+ */
+export interface RelaySocketSummary {
+  totalRelays: number;
+  openRelays: number;
+  connectingRelays: number;
+  closedRelays: number;
+}
+
+/**
+ * 1. 処理名: 同期セッションエラー型
+ * 2. 処理概要: trystero room.onError で検知したエラーコード・詳細メッセージ・発生時刻を保持する
+ * 3. 実装理由: リレー失敗やWebRTC(ICE/DTLS)失敗をUIへ正確に伝えるため
+ */
+export interface SyncSessionError {
+  code: string;
+  message: string;
+  occurredAt: number;
+}
+
+/**
+ * 1. 処理名: リレーWebSocket接続状態集計
+ * 2. 処理概要: readyState（0:CONNECTING, 1:OPEN, 2/3:CLOSING/CLOSED）に応じて接続数を集計する
+ * 3. 実装理由: リレー未接続とP2P失敗を明確に切り分けるため
+ *
+ * @param sockets リレーURLをキーとするWebSocket相当オブジェクトマップ
+ * @returns リレー接続数サマリー
+ */
+export function summarizeRelaySockets(sockets: Record<string, { readyState: number }>): RelaySocketSummary {
+  let openRelays = 0;
+  let connectingRelays = 0;
+  let closedRelays = 0;
+  const entries = Object.values(sockets);
+  for (const sock of entries) {
+    if (sock.readyState === 1) {
+      openRelays += 1;
+    } else if (sock.readyState === 0) {
+      connectingRelays += 1;
+    } else {
+      closedRelays += 1;
+    }
+  }
+  return {
+    totalRelays: entries.length,
+    openRelays,
+    connectingRelays,
+    closedRelays,
+  };
+}
+
+/**
+ * 1. 処理名: 現在のリレー接続状況取得
+ * 2. 処理概要: trystero の getRelaySockets() を安全に呼び出して接続数サマリーを返す
+ * 3. 実装理由: 共有モーダルや待機カードから1秒ポーリングで最新リレー状況を取得するため
+ *
+ * @returns リレー接続数サマリー
+ */
+export function getRelaySocketSummary(): RelaySocketSummary {
+  try {
+    return summarizeRelaySockets(getRelaySockets());
+  } catch {
+    return { totalRelays: 0, openRelays: 0, connectingRelays: 0, closedRelays: 0 };
+  }
 }
 
 /**

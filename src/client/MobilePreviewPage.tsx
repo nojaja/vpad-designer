@@ -5,7 +5,12 @@ import { InputRouter } from '../runtime/InputRouter.ts';
 import { startRuntimeLoop } from '../runtime/runLoop.ts';
 import { VPadRuntime } from '../runtime/VPadRuntime.ts';
 import type { SafeAreaInsets, VPadProject } from '../schema/types.ts';
-import type { SyncDisplayOptions } from '../sync/protocol.ts';
+import {
+  getRelaySocketSummary,
+  type RelaySocketSummary,
+  type SyncDisplayOptions,
+  type SyncSessionError,
+} from '../sync/protocol.ts';
 import { type ClientConnectionStatus, TrysteroClientSession } from '../sync/trysteroClient.ts';
 import { resolveInitialActiveRoomId, resolveInitialReconnectRoomId, saveLastRoomId } from './clientConnection.ts';
 import {
@@ -236,6 +241,7 @@ function ConnectionSelectCard(props: ConnectionSelectCardProps) {
 interface WaitingSnapshotCardProps {
   roomId: string;
   status: ClientConnectionStatus;
+  lastError: SyncSessionError | null;
   onRetry: () => void;
   onBack: () => void;
 }
@@ -302,18 +308,24 @@ function getWaitingBannerClass(info: WaitingStatusInfo): string {
  * @returns JSX要素
  */
 function WaitingSnapshotCard(props: WaitingSnapshotCardProps) {
-  const { roomId, status, onRetry, onBack } = props;
+  const { roomId, status, lastError, onRetry, onBack } = props;
   const { t } = useTranslation();
   const [elapsedSec, setElapsedSec] = useState(0);
+  const [relaySummary, setRelaySummary] = useState<RelaySocketSummary>(() => getRelaySocketSummary());
 
   useEffect(() => {
     const timer = window.setInterval(() => {
       setElapsedSec((prev) => prev + 1);
+      setRelaySummary(getRelaySocketSummary());
     }, 1000);
     return () => window.clearInterval(timer);
   }, []);
 
-  const info = resolveWaitingStatus(status, elapsedSec);
+  const info = resolveWaitingStatus(status, elapsedSec, {
+    totalRelays: relaySummary.totalRelays,
+    openRelays: relaySummary.openRelays,
+    lastErrorCode: lastError?.code ?? null,
+  });
   const step1State = info.hasHostPeer ? 'done' : status === 'connecting' ? 'active' : 'pending';
   const step2State = info.hasHostPeer ? 'done' : 'pending';
   const step3State = info.hasHostPeer ? 'active' : 'pending';
@@ -327,10 +339,23 @@ function WaitingSnapshotCard(props: WaitingSnapshotCardProps) {
         </span>
       </div>
 
+      <div className="mt-1.5 flex items-center justify-between text-[11px] text-slate-400">
+        <span>{t('client.relayStatusLabel')}</span>
+        <span className={`font-mono ${relaySummary.openRelays > 0 ? 'text-emerald-400' : 'text-amber-400'}`}>
+          {t('client.relayCount', { open: relaySummary.openRelays, total: relaySummary.totalRelays })}
+        </span>
+      </div>
+
       <div className={`mt-2.5 flex items-center gap-2 rounded-lg border px-3 py-2 ${getWaitingBannerClass(info)}`}>
         <span className={`h-2 w-2 shrink-0 rounded-full ${getStatusDotClass(status)}`} />
         <span className="leading-snug">{t(info.statusMessageKey)}</span>
       </div>
+
+      {lastError && (
+        <div className="mt-2 rounded border border-red-800/60 bg-red-950/40 px-2.5 py-1.5 font-mono text-[10px] text-red-200">
+          [{lastError.code}] {lastError.message}
+        </div>
+      )}
 
       <ul className="mt-3 space-y-1.5 text-[11px]">
         <WaitingStepRow label={t('client.stepJoinRelay')} state={step1State} />
@@ -378,6 +403,7 @@ interface ClientPreSnapshotViewProps {
   activeRoomId: string | null;
   sessionKey: number;
   status: ClientConnectionStatus;
+  lastError: SyncSessionError | null;
   isScanning: boolean;
   reconnectRoomId: string | null;
   onConnect: (roomId: string) => void;
@@ -400,6 +426,7 @@ function ClientPreSnapshotView(props: ClientPreSnapshotViewProps) {
     activeRoomId,
     sessionKey,
     status,
+    lastError,
     isScanning,
     reconnectRoomId,
     onConnect,
@@ -414,6 +441,7 @@ function ClientPreSnapshotView(props: ClientPreSnapshotViewProps) {
         key={`${activeRoomId}-${sessionKey}`}
         roomId={activeRoomId}
         status={status}
+        lastError={lastError}
         onRetry={onRetry}
         onBack={onBackToSelect}
       />
@@ -454,6 +482,7 @@ export function MobilePreviewPage(props: MobilePreviewPageProps) {
   const [sessionKey, setSessionKey] = useState(0);
   const [isScanning, setIsScanning] = useState(false);
   const [status, setStatus] = useState<ClientConnectionStatus>('disconnected');
+  const [lastError, setLastError] = useState<SyncSessionError | null>(null);
   const [rev, setRev] = useState<number | null>(null);
   const [project, setProject] = useState<VPadProject | null>(null);
   const [displayOpts, setDisplayOpts] = useState<SyncDisplayOptions>(displayOptsRef.current);
@@ -480,8 +509,10 @@ export function MobilePreviewPage(props: MobilePreviewPageProps) {
       setStatus('disconnected');
       return;
     }
+    setLastError(null);
     const session = new TrysteroClientSession(activeRoomId, {
       onSnapshot: (payload) => {
+        setLastError(null);
         setProject(payload.project);
         setRev(payload.rev);
         setDisplayOpts(payload.displayOptions);
@@ -489,6 +520,7 @@ export function MobilePreviewPage(props: MobilePreviewPageProps) {
       },
       onDisplayOptions: (opts) => setDisplayOpts(opts),
       onStatusChange: (nextStatus) => setStatus(nextStatus),
+      onError: (err) => setLastError(err),
     });
     return () => session.destroy();
   }, [activeRoomId, sessionKey]);
@@ -673,6 +705,7 @@ export function MobilePreviewPage(props: MobilePreviewPageProps) {
           activeRoomId={activeRoomId}
           sessionKey={sessionKey}
           status={status}
+          lastError={lastError}
           isScanning={isScanning}
           reconnectRoomId={reconnectRoomId}
           onConnect={connectToRoom}

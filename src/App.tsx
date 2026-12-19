@@ -8,7 +8,7 @@ import { PropertyPanel } from './editor/PropertyPanel.tsx';
 import { ShareModal } from './editor/ShareModal.tsx';
 import { useEditorStore } from './editor/store/editorStore.ts';
 import { Toolbar } from './editor/Toolbar.tsx';
-import { type ConnectedPeerInfo, generateRoomId } from './sync/protocol.ts';
+import { type ConnectedPeerInfo, generateRoomId, type SyncSessionError } from './sync/protocol.ts';
 import { TrysteroHostSession } from './sync/trysteroHost.ts';
 
 /**
@@ -23,6 +23,7 @@ function EditorHostApp() {
   const [shareOpen, setShareOpen] = useState(false);
   const [roomId, setRoomId] = useState<string | null>(null);
   const [peers, setPeers] = useState<ConnectedPeerInfo[]>([]);
+  const [hostError, setHostError] = useState<SyncSessionError | null>(null);
   const hostRef = useRef<TrysteroHostSession | null>(null);
 
   const toastMessage = useEditorStore((s) => s.toastMessage);
@@ -39,6 +40,7 @@ function EditorHostApp() {
 
   useEffect(() => {
     if (!roomId) return;
+    setHostError(null);
     const session = new TrysteroHostSession(
       roomId,
       () => {
@@ -48,6 +50,8 @@ function EditorHostApp() {
           : { rev: 0, project: s.draftDocument, displayOptions: s.displayOptions };
       },
       (nextPeers) => setPeers(nextPeers),
+      undefined,
+      (err) => setHostError(err),
     );
     hostRef.current = session;
     return () => {
@@ -82,6 +86,7 @@ function EditorHostApp() {
 
   const handleRegenerateRoom = () => {
     setPeers([]);
+    setHostError(null);
     setRoomId(generateRoomId(8));
     setToast({ key: 'toast.roomRegenerated' });
   };
@@ -107,6 +112,7 @@ function EditorHostApp() {
           roomId={roomId}
           runRevision={lastRunSnapshot ? runRevision : 0}
           peers={peers}
+          lastError={hostError}
           onClose={() => setShareOpen(false)}
           onForceResend={handleForceResend}
           onRegenerateRoom={handleRegenerateRoom}

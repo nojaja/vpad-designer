@@ -1,0 +1,76 @@
+name: Build and Deploy to Cloudflare Pages
+
+on:
+  push:
+    branches:
+      # リリースブランチ名が異なる場合は変更してください（例: main）
+      - release
+  pull_request:
+    branches:
+      - release
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  deployments: write
+
+concurrency:
+  group: cloudflare-pages-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: Build and QA Check
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v5
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v5
+        with:
+          node-version: '22'
+          cache: 'npm'
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Run quality checks
+        run: |
+          npm run type-check
+          npm run check:biome
+          npm run lint
+          npm run depcruise
+          npm run cpd
+          npm run test:dedup
+          npm run test:ci
+
+      - name: Build application
+        run: npm run build
+
+      - name: Upload build artifact
+        if: (github.ref == 'refs/heads/release' && github.event_name == 'push') || github.event_name == 'workflow_dispatch'
+        uses: actions/upload-artifact@v4
+        with:
+          name: dist
+          path: dist
+
+  deploy:
+    name: Deploy to Cloudflare Pages
+    if: (github.ref == 'refs/heads/release' && github.event_name == 'push') || github.event_name == 'workflow_dispatch'
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download build artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: dist
+          path: dist
+
+      - name: Deploy to Cloudflare Pages
+        uses: cloudflare/wrangler-action@v3
+        with:
+          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          # Cloudflare Pages のプロジェクト名が異なる場合は変更してください
+          command: pages deploy dist --project-name=vpad-designer --branch=release
