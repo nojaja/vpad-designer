@@ -73,4 +73,4 @@ jobs:
           apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           # Cloudflare Pages のプロジェクト名が異なる場合は変更してください
-          command: pages deploy dist --project-name=vpad-designer --branch=release
+          command: pages deploy dist --project-name=vpad-designer
